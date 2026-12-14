@@ -73,6 +73,20 @@
             "business",
             "first"
           ],
+          "choice_aliases": {
+            "economy": [
+              "经济舱",
+              "经济"
+            ],
+            "business": [
+              "商务舱",
+              "商务"
+            ],
+            "first": [
+              "头等舱",
+              "头等"
+            ]
+          },
           "free_text": false,
           "prompt": null
         },
@@ -91,6 +105,7 @@
       "risk": "low",
       "tool": "search_flights",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "search_flights",
         "enrich_boundary": {
@@ -194,6 +209,20 @@
             "business",
             "first"
           ],
+          "choice_aliases": {
+            "economy": [
+              "经济舱",
+              "经济"
+            ],
+            "business": [
+              "商务舱",
+              "商务"
+            ],
+            "first": [
+              "头等舱",
+              "头等"
+            ]
+          },
           "free_text": false,
           "prompt": null
         },
@@ -212,6 +241,7 @@
       "risk": "high",
       "tool": "book_flight",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "book_flight",
         "enrich_boundary": {
@@ -286,6 +316,7 @@
       "risk": "high",
       "tool": "cancel_flight",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "cancel_flight",
         "enrich_boundary": {
@@ -371,6 +402,7 @@
       "risk": "high",
       "tool": "change_flight",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "change_flight",
         "enrich_boundary": {
@@ -444,6 +476,7 @@
       "risk": "low",
       "tool": "check_flight_status",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "check_flight_status",
         "enrich_boundary": {
@@ -536,6 +569,26 @@
             "hard_sleeper",
             "soft_sleeper"
           ],
+          "choice_aliases": {
+            "second_class": [
+              "二等座",
+              "二等"
+            ],
+            "first_class": [
+              "一等座",
+              "一等"
+            ],
+            "business": [
+              "商务座",
+              "商务座席"
+            ],
+            "hard_sleeper": [
+              "硬卧"
+            ],
+            "soft_sleeper": [
+              "软卧"
+            ]
+          },
           "free_text": false,
           "prompt": null
         }
@@ -543,6 +596,7 @@
       "risk": "low",
       "tool": "search_trains",
       "rule_fast_path": "exact",
+      "group": null,
       "metadata": {
         "imported_from_tool": "search_trains",
         "enrich_boundary": {
@@ -649,6 +703,26 @@
             "hard_sleeper",
             "soft_sleeper"
           ],
+          "choice_aliases": {
+            "second_class": [
+              "二等座",
+              "二等"
+            ],
+            "first_class": [
+              "一等座",
+              "一等"
+            ],
+            "business": [
+              "商务座",
+              "商务座席"
+            ],
+            "hard_sleeper": [
+              "硬卧"
+            ],
+            "soft_sleeper": [
+              "软卧"
+            ]
+          },
           "free_text": false,
           "prompt": null
         },
@@ -667,6 +741,7 @@
       "risk": "high",
       "tool": "book_train",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "book_train",
         "enrich_boundary": {
@@ -742,6 +817,7 @@
       "risk": "high",
       "tool": "cancel_train",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "cancel_train",
         "enrich_boundary": {
@@ -859,6 +935,7 @@
       "risk": "low",
       "tool": "search_hotels",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "search_hotels",
         "enriched_by": "llm",
@@ -979,6 +1056,7 @@
       "risk": "high",
       "tool": "book_hotel",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "book_hotel",
         "enriched_by": "llm",
@@ -1045,6 +1123,7 @@
       "risk": "high",
       "tool": "cancel_hotel",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "cancel_hotel",
         "enrich_boundary": {
@@ -1129,6 +1208,7 @@
       "risk": "low",
       "tool": "search_attractions",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "search_attractions",
         "enriched_by": "llm",
@@ -1194,6 +1274,7 @@
       "risk": "low",
       "tool": "get_attraction_detail",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "get_attraction_detail",
         "enrich_boundary": {
@@ -1299,6 +1380,7 @@
       "risk": "low",
       "tool": "plan_itinerary",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "plan_itinerary",
         "enrich_boundary": {
@@ -1371,6 +1453,7 @@
       "risk": "low",
       "tool": "get_weather",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "get_weather",
         "enrich_boundary": {
@@ -1464,6 +1547,7 @@
       "risk": "low",
       "tool": "search_restaurants",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "search_restaurants",
         "enrich_boundary": {
@@ -1570,6 +1654,7 @@
       "risk": "medium",
       "tool": "book_restaurant",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "book_restaurant",
         "enrich_boundary": {
@@ -1645,6 +1730,7 @@
       "risk": "medium",
       "tool": "cancel_restaurant",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "cancel_restaurant",
         "enrich_boundary": {
@@ -1727,6 +1813,25 @@
             "business",
             "six_seat"
           ],
+          "choice_aliases": {
+            "economy": [
+              "经济型",
+              "快车",
+              "经济"
+            ],
+            "comfort": [
+              "舒适型",
+              "舒适"
+            ],
+            "business": [
+              "商务型",
+              "商务车"
+            ],
+            "six_seat": [
+              "六座",
+              "六座车"
+            ]
+          },
           "free_text": false,
           "prompt": null
         }
@@ -1734,6 +1839,7 @@
       "risk": "medium",
       "tool": "hail_ride",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "hail_ride",
         "enriched_by": "llm",
@@ -1789,6 +1895,7 @@
       "risk": "medium",
       "tool": "cancel_ride",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "cancel_ride",
         "enrich_boundary": {
@@ -1884,6 +1991,7 @@
       "risk": "medium",
       "tool": "rent_car",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "rent_car",
         "enrich_boundary": {
@@ -1977,6 +2085,25 @@
             "senior",
             "student"
           ],
+          "choice_aliases": {
+            "adult": [
+              "成人票",
+              "成人"
+            ],
+            "child": [
+              "儿童票",
+              "儿童"
+            ],
+            "senior": [
+              "老人票",
+              "老年票",
+              "老人"
+            ],
+            "student": [
+              "学生票",
+              "学生"
+            ]
+          },
           "free_text": false,
           "prompt": null
         }
@@ -1984,6 +2111,7 @@
       "risk": "high",
       "tool": "buy_attraction_ticket",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "buy_attraction_ticket",
         "enriched_by": "llm",
@@ -2049,6 +2177,7 @@
       "risk": "high",
       "tool": "cancel_attraction_ticket",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "cancel_attraction_ticket",
         "enrich_boundary": {
@@ -2133,6 +2262,7 @@
       "risk": "medium",
       "tool": "apply_visa",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "apply_visa",
         "enrich_boundary": {
@@ -2205,6 +2335,7 @@
       "risk": "low",
       "tool": "check_visa_status",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "check_visa_status",
         "enrich_boundary": {
@@ -2312,6 +2443,7 @@
       "risk": "high",
       "tool": "buy_travel_insurance",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "buy_travel_insurance",
         "enrich_boundary": {
@@ -2396,6 +2528,7 @@
       "risk": "low",
       "tool": "currency_convert",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "currency_convert",
         "enriched_by": "llm",
@@ -2461,6 +2594,7 @@
       "risk": "low",
       "tool": "translate_phrase",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "translate_phrase",
         "enriched_by": "llm",
@@ -2535,6 +2669,26 @@
             "walking",
             "cycling"
           ],
+          "choice_aliases": {
+            "transit": [
+              "公交",
+              "坐公交",
+              "公共交通"
+            ],
+            "driving": [
+              "驾车",
+              "开车",
+              "自驾"
+            ],
+            "walking": [
+              "步行",
+              "走路"
+            ],
+            "cycling": [
+              "骑行",
+              "骑车"
+            ]
+          },
           "free_text": false,
           "prompt": null
         }
@@ -2542,6 +2696,7 @@
       "risk": "low",
       "tool": "navigate_route",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "navigate_route",
         "enrich_boundary": {
@@ -2613,6 +2768,7 @@
       "risk": "low",
       "tool": "check_traffic",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "check_traffic",
         "enrich_boundary": {
@@ -2698,6 +2854,7 @@
       "risk": "low",
       "tool": "find_nearby",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "find_nearby",
         "enrich_boundary": {
@@ -2771,6 +2928,7 @@
       "risk": "low",
       "tool": "set_travel_reminder",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "set_travel_reminder",
         "enrich_boundary": {
@@ -2830,6 +2988,26 @@
             "cancelled",
             "all"
           ],
+          "choice_aliases": {
+            "upcoming": [
+              "即将出行",
+              "待出行",
+              "未出行"
+            ],
+            "completed": [
+              "已完成",
+              "已结束",
+              "历史"
+            ],
+            "cancelled": [
+              "已取消",
+              "取消的"
+            ],
+            "all": [
+              "全部",
+              "所有"
+            ]
+          },
           "free_text": false,
           "prompt": null
         },
@@ -2848,6 +3026,7 @@
       "risk": "low",
       "tool": "list_my_trips",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "list_my_trips",
         "enrich_boundary": {
@@ -2911,6 +3090,7 @@
       "risk": "low",
       "tool": "get_order_detail",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "get_order_detail",
         "enrich_boundary": {
@@ -2982,6 +3162,7 @@
       "risk": "high",
       "tool": "request_refund",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "request_refund",
         "enrich_boundary": {
@@ -3055,6 +3236,7 @@
       "risk": "medium",
       "tool": "contact_customer_service",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "contact_customer_service",
         "enrich_boundary": {
@@ -3128,6 +3310,7 @@
       "risk": "low",
       "tool": "search_travel_guides",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "search_travel_guides",
         "enrich_boundary": {
@@ -3198,6 +3381,16 @@
             "pickup",
             "dropoff"
           ],
+          "choice_aliases": {
+            "pickup": [
+              "接机",
+              "接我"
+            ],
+            "dropoff": [
+              "送机",
+              "送我去机场"
+            ]
+          },
           "free_text": false,
           "prompt": "请提供接机还是送机"
         },
@@ -3260,6 +3453,7 @@
       "risk": "medium",
       "tool": "book_airport_transfer",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "book_airport_transfer",
         "enrich_boundary": {
@@ -3331,6 +3525,20 @@
             "business",
             "first"
           ],
+          "choice_aliases": {
+            "economy": [
+              "经济舱",
+              "经济"
+            ],
+            "business": [
+              "商务舱",
+              "商务"
+            ],
+            "first": [
+              "头等舱",
+              "头等"
+            ]
+          },
           "free_text": false,
           "prompt": null
         }
@@ -3338,6 +3546,7 @@
       "risk": "low",
       "tool": "check_baggage_policy",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "check_baggage_policy",
         "enrich_boundary": {
@@ -3406,6 +3615,14 @@
             "id_card",
             "passport"
           ],
+          "choice_aliases": {
+            "id_card": [
+              "身份证"
+            ],
+            "passport": [
+              "护照"
+            ]
+          },
           "free_text": false,
           "prompt": null
         },
@@ -3424,6 +3641,7 @@
       "risk": "medium",
       "tool": "add_travel_companion",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "add_travel_companion",
         "enrich_boundary": {

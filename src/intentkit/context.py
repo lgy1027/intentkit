@@ -47,6 +47,7 @@ from .recognizers.base import StageResult
 from .normalize import extract_typed, normalize_value
 from .slots import (
     extract_slots_detailed,
+    ground_backend_slots,
     missing_required,
     normalize_slots,
     validate_slots,
@@ -420,6 +421,7 @@ def build_result(
                 "slots": slots,
                 "missing_slots": missing,
                 "awaiting_slot": missing[0],
+                "origin_text": clarify_text,
                 "confidence": confidence,
                 "attempts": _safe_int(prior_state.get("attempts"))
                 if isinstance(prior_state, dict)
@@ -431,6 +433,7 @@ def build_result(
             "slots": slots,
             "missing_slots": missing,
             "awaiting_slot": missing[0],
+            "origin_text": clarify_text,
             "confidence": confidence,
             "attempts": _safe_int(prior_state.get("attempts"))
             if isinstance(prior_state, dict)
@@ -472,6 +475,17 @@ def build_result(
 
 
 @dataclass
+class PendingAdjudicationRequest:
+    """Yielded by the context generator when heuristic pending
+    handling is not decisive: the driver asks the main backend for
+    a four-state verdict (FILL_OR_CORRECT / CANCEL / SWITCH_INTENT /
+    CANCEL_AND_SWITCH) and sends the verdict dict (or None) back."""
+
+    request: RecognitionRequest
+    pending: dict
+
+
+@dataclass
 class ContextOutcome:
     """Either a finished result, or fall through to recognition --
     possibly with a precomputed stage result (topic-switch probe)
@@ -492,6 +506,8 @@ class ContextHandler:
         policy: Optional[DecisionPolicy] = None,
         now_fn: Optional[Callable[[], Any]] = None,
         probe_is_backend: bool = False,
+        adjudicator: Optional[Callable] = None,
+        async_adjudicator: Optional[Callable] = None,
     ):
         self.taxonomy = taxonomy
         # Reference clock for relative date/time slot normalization;
@@ -507,6 +523,10 @@ class ContextHandler:
         # switch verdict overrides the value-shaped guard below:
         # the caller explicitly paid for a model decision.
         self.probe_is_backend = probe_is_backend
+        # Four-state pending adjudicator (main backend); None means
+        # heuristic-only with conservative no-swallow degradation.
+        self.adjudicator = adjudicator
+        self.async_adjudicator = async_adjudicator
 
     def _now(self):
         return self.now_fn() if self.now_fn is not None else None
@@ -523,14 +543,25 @@ class ContextHandler:
     def handle(self, request: RecognitionRequest) -> ContextOutcome:
         gen = self._handle_gen(request)
         try:
-            yielded = next(gen)  # probe needed: run it synchronously
+            yielded = next(gen)
         except StopIteration as done:
             return done.value
-        try:
-            gen.send(self.probe(yielded))
-        except StopIteration as done:
-            return done.value
-        raise RuntimeError("context handler yielded more than once")
+        while True:
+            if isinstance(yielded, PendingAdjudicationRequest):
+                verdict = None
+                if self.adjudicator is not None:
+                    try:
+                        verdict = self.adjudicator(
+                            yielded.request, yielded.pending)
+                    except Exception:
+                        verdict = None
+                answer = verdict
+            else:
+                answer = self.probe(yielded)
+            try:
+                yielded = gen.send(answer)
+            except StopIteration as done:
+                return done.value
 
     async def handle_async(
         self, request: RecognitionRequest, async_probe
@@ -543,12 +574,27 @@ class ContextHandler:
             yielded = next(gen)
         except StopIteration as done:
             return done.value
-        stage = await async_probe(yielded)
-        try:
-            gen.send(stage)
-        except StopIteration as done:
-            return done.value
-        raise RuntimeError("context handler yielded more than once")
+        while True:
+            if isinstance(yielded, PendingAdjudicationRequest):
+                verdict = None
+                if self.async_adjudicator is not None:
+                    verdict = await self.async_adjudicator(
+                        yielded.request, yielded.pending)
+                elif self.adjudicator is not None:
+                    import asyncio as _asyncio
+                    try:
+                        verdict = await _asyncio.to_thread(
+                            self.adjudicator,
+                            yielded.request, yielded.pending)
+                    except Exception:
+                        verdict = None
+                answer = verdict
+            else:
+                answer = await async_probe(yielded)
+            try:
+                yielded = gen.send(answer)
+            except StopIteration as done:
+                return done.value
 
     def _handle_gen(self, request: RecognitionRequest):
         """Generator form of the context check: yields the request
@@ -558,6 +604,47 @@ class ContextHandler:
         paths cannot drift."""
         state = request.state if isinstance(request.state, dict) else {}
         text = request.text
+        if request.allowed_intents is not None:
+            # Whitelist revocation: a flow whose intent fell out of
+            # the allowed set (role downgrade mid-conversation)
+            # must not confirm, fill, resume or change-of-mind.
+            # Strip it and recognize the reply fresh.
+            state = dict(state)
+            request.state = state
+            pending = state.get("pending_confirm")
+            if isinstance(pending, dict) and not request.allows(
+                    pending.get("intent")):
+                state.pop("pending_confirm", None)
+            if state.get("active_intent") and not request.allows(
+                    state.get("active_intent")):
+                for key in ("active_intent", "slots", "missing_slots",
+                            "awaiting_slot", "confidence", "attempts",
+                            "origin_text"):
+                    state.pop(key, None)
+            clarify = state.get("pending_clarify")
+            if isinstance(clarify, dict) \
+                    and isinstance(clarify.get("candidates"), list):
+                kept = [
+                    c for c in clarify["candidates"]
+                    if isinstance(c, dict)
+                    and request.allows(c.get("intent"))]
+                if kept:
+                    state["pending_clarify"] = {
+                        **clarify, "candidates": kept}
+                else:
+                    state.pop("pending_clarify", None)
+            suspended = state.get("suspended")
+            if isinstance(suspended, dict):
+                sp = suspended.get("pending_confirm")
+                suspended_intent = suspended.get("active_intent") or (
+                    sp.get("intent") if isinstance(sp, dict) else None)
+                if suspended_intent and not request.allows(
+                        suspended_intent):
+                    state.pop("suspended", None)
+            if state.get("last_intent") and not request.allows(
+                    state.get("last_intent")):
+                state.pop("last_intent", None)
+                state.pop("last_slots", None)
         # One probe per distinct text per turn: clarify may probe for
         # a switch and then fall through to collecting, which must
         # reuse the same stage instead of yielding a second time.
@@ -698,6 +785,188 @@ class ContextHandler:
             detail=f"{detail}: changed {sorted(fills)} for {spec.name}",
             slots_raw={**raw, **fill_raw})
 
+
+    # ------------------------------------------ pending adjudication
+    _NEW_ACTION = re.compile(
+        r"(帮我|我要|我想|请帮|查一下|查查|订一下|订张|订个|退掉|退款|"
+        r"打开|关掉|调到|调成|发给|发消息|提醒我|取消订单|搜一下|"
+        r"转给|打电话|买一下|卖掉|删除|分享给|挂号|预约|申请|放首|"
+        r"放一首|听首|看一下|看看)")
+
+    def _pending_features(self, text, strong_other=None) -> bool:
+        """Change / cancel / new-action markers: the reply may not
+        be a plain slot value, so heuristic filling must not swallow
+        it without adjudication."""
+        return bool(
+            _CHANGE_HINT.search(text) or _NEGATION_LEAD.search(text)
+            or _TOPIC_LEAD.search(text)
+            or any(w in text for w in ("算了", "不用了", "不要了",
+                                       "取消", "先别", "别再"))
+            or self._NEW_ACTION.search(text)
+            or strong_other is not None)
+
+    def _fill_candidate(self, spec, prior_slots, missing, awaiting,
+                        slot_spec, text):
+        """Heuristic fill candidate + residual coverage ratio.
+
+        Coverage = share of the compact reply accounted for by the
+        extracted values. The fast path requires short input, no
+        change/new-action features, a deterministic hit on a missing
+        slot, and coverage > 60% (Gemini-aligned gate); anything
+        else goes to four-state adjudication instead of swallowing
+        the sentence as a value."""
+        compact = _PUNCT.sub("", text)
+        fills, fill_raw = self._mixed_fills(
+            spec, prior_slots, missing, text)
+        kind = "mixed"
+        if not fills and slot_spec is not None \
+                and slot_spec.type not in ("string", "enum"):
+            value, ok = normalize_value(
+                slot_spec.type, text.strip(), self._now())
+            if ok:
+                fills = {awaiting: value}
+                fill_raw = ({awaiting: text.strip()}
+                            if value != text.strip() else {})
+                kind = "typed"
+        if not fills and slot_spec is not None \
+                and slot_spec.type == "string" and (
+                    slot_spec.name in ("time", "datetime", "date",
+                                       "start_time", "end_time",
+                                       "remind_at")
+                    or "时间" in (slot_spec.description or "")
+                    or "日期" in (slot_spec.description or "")):
+            for temporal in ("datetime", "time", "date"):
+                found = extract_typed(temporal, text, self._now())
+                if found is not None:
+                    fills = {awaiting: found[0]}
+                    fill_raw = {awaiting: found[1]}
+                    kind = "temporal"
+                    break
+        if not fills and slot_spec is not None and slot_spec.free_text \
+                and not slot_spec.pattern:
+            value = _VALUE_SUFFIX.sub(
+                "", _VALUE_PREFIX.sub("", text)).strip()
+            if value:
+                fills = {awaiting: value}
+                fill_raw = {}
+                kind = "free_text"
+        if not fills:
+            return {}, {}, 0.0, kind
+        detailed = extract_slots_detailed(spec, text, self._now())
+        covered = 0
+        for name, value in fills.items():
+            if name in detailed:
+                start, end = detailed[name][2]
+                covered += max(end - start, 0)
+            elif name in fill_raw:
+                covered += len(_PUNCT.sub("", str(fill_raw[name])))
+            else:
+                covered += len(_PUNCT.sub("", str(value)))
+        coverage = min(1.0, covered / max(len(compact), 1))
+        return fills, fill_raw, coverage, kind
+
+    def _fast_fill_ok(self, text, fills, missing, coverage,
+                      strong_other=None) -> bool:
+        compact = _PUNCT.sub("", text)
+        return bool(
+            fills
+            and any(name in missing for name in fills)
+            and len(compact) <= 24
+            and coverage > 0.60
+            and not self._pending_features(text, strong_other))
+
+    def _adjudicate_gen(self, request, spec, prior_slots, missing,
+                        state, kind):
+        """Yield a four-state adjudication request; returns the
+        validated verdict dict or None."""
+        if self.adjudicator is None and self.async_adjudicator is None:
+            return None
+        pending = {
+            "kind": kind,
+            "intent": spec.name,
+            "slots": prior_slots,
+            "missing_slots": list(missing),
+            "origin_text": state.get("origin_text") or "",
+            "recent_entities": state.get("recent_entities") or [],
+        }
+        verdict = yield PendingAdjudicationRequest(request, pending)
+        if not isinstance(verdict, dict):
+            return None
+        if verdict.get("verdict") not in (
+                "FILL_OR_CORRECT", "CANCEL", "SWITCH_INTENT",
+                "CANCEL_AND_SWITCH"):
+            return None
+        confidence = verdict.get("confidence")
+        if isinstance(confidence, (int, float)) \
+                and not isinstance(confidence, bool) \
+                and confidence < 0.40:
+            return None
+        return verdict
+
+    def _apply_verdict(self, verdict, spec, prior_slots, prior_raw,
+                       confidence, text, state, request):
+        """Apply a four-state verdict. Returns ContextOutcome or
+        None (verdict unusable -> conservative heuristic path)."""
+        kind = verdict["verdict"]
+        if kind == "CANCEL":
+            return ContextOutcome(result=self._cancelled(spec.name))
+        origin = state.get("origin_text") or ""
+        combined = (origin + " " + text).strip()
+        if kind == "FILL_OR_CORRECT":
+            grounded, grounded_raw, _dropped = ground_backend_slots(
+                spec, verdict.get("slots") or {},
+                verdict.get("slots_raw") or {}, combined, self._now())
+            slots = validate_slots(
+                spec, {**prior_slots, **grounded})
+            slots, raw = self._clean(spec, slots)
+            return ContextOutcome(result=self._decide_filled(
+                spec, slots, confidence, state,
+                detail=f"pending adjudication FILL_OR_CORRECT "
+                       f"for {spec.name}",
+                slots_raw={**prior_raw, **grounded_raw, **raw}))
+        # SWITCH_INTENT / CANCEL_AND_SWITCH
+        target = self.taxonomy.get(verdict.get("intent"))
+        if target is None or not request.allows(target.name):
+            return None
+        detailed = extract_slots_detailed(target, text, self._now())
+        extracted = {n: v for n, (v, _r, _s) in detailed.items()}
+        grounded, grounded_raw, _dropped = ground_backend_slots(
+            target, verdict.get("slots") or {},
+            verdict.get("slots_raw") or {}, combined, self._now())
+        inherited = {
+            s.name: prior_slots[s.name]
+            for s in target.required_slots()
+            if s.name in prior_slots}
+        entity_pool = {}
+        for entity in state.get("recent_entities") or []:
+            if isinstance(entity, dict) and entity.get("type"):
+                entity_pool[entity["type"]] = entity.get("value")
+        inherited.update({
+            s.name: entity_pool[s.name]
+            for s in target.required_slots()
+            if s.name in entity_pool and s.name not in inherited})
+        slots = validate_slots(target, {
+            **inherited, **extracted, **grounded})
+        slots, raw = self._clean(target, slots)
+        result = self._decide_filled(
+            target, slots,
+            max(confidence, float(verdict.get("confidence") or 0.9)),
+            state,
+            detail=f"pending adjudication {kind}: "
+                   f"{spec.name} -> {target.name}",
+            slots_raw={**grounded_raw, **raw})
+        if kind == "CANCEL_AND_SWITCH":
+            result.metadata = {**result.metadata,
+                               "cancelled_intent": spec.name}
+        else:
+            # SWITCH suspends the pending flow for later resume.
+            missing = missing_required(spec, prior_slots)
+            result.next_state = {
+                **result.next_state,
+                "suspended": self._suspend_collecting(
+                    state, spec, prior_slots, missing, confidence)}
+        return ContextOutcome(result=result)
+
     # ---------------------------------------------------------- confirm
     def _handle_confirm_gen(self, pending, text, state, request, cache):
         spec = self.taxonomy.get(pending.get("intent"))
@@ -717,6 +986,24 @@ class ContextHandler:
         # Change / switch / topic / deny all need the probe to tell
         # "算了换成牛肉面" (change) from "算了不订了" (deny) from
         # "先查一下版本" (topic switch, suspend the confirm).
+        # Impure confirm replies (change/switch/cancel+command)
+        # go to four-state adjudication when a backend is present;
+        # pure affirm/deny never pay for it.
+        if (self.adjudicator is not None
+                or self.async_adjudicator is not None) \
+                and cancel_kind(text) != "cancel" \
+                and _normalize_reply(text) not in DENY_PHRASES \
+                and self._pending_features(text):
+            verdict = yield from self._adjudicate_gen(
+                request, spec, prior_slots,
+                missing_required(spec, prior_slots), state,
+                kind="confirm")
+            if verdict is not None:
+                outcome = self._apply_verdict(
+                    verdict, spec, prior_slots, prior_raw, confidence,
+                    text, state, request)
+                if outcome is not None:
+                    return outcome
         needs_probe = bool(
             _CHANGE_HINT.search(text) or _NEGATION_LEAD.search(text)
             or _TOPIC_LEAD.search(text) or _is_deny(text, spec)
@@ -873,7 +1160,7 @@ class ContextHandler:
             scored = []
             for spec, item in options:
                 best = 0
-                for word in [spec.label] + spec.keywords + spec.examples:
+                for word in [spec.label, *spec.keywords, *spec.examples]:
                     if word and len(word) >= 2 and word in text:
                         best = max(best, len(word))
                 scored.append((best, spec, item))
@@ -1108,9 +1395,41 @@ class ContextHandler:
         ):
             topic_top = top
 
+        # Pending adjudication gate (Gemini-aligned): heuristic
+        # filling fast-paths only on short, feature-free replies
+        # whose extracted values cover >60% of the text. Everything
+        # else -- change/cancel/new-action markers, long replies,
+        # low coverage, no deterministic hit -- goes to the main
+        # backend's four-state verdict instead of being swallowed
+        # as a slot value or a bare cancel. Cancel shortcuts above
+        # already required purity (residual zero after stripping).
+        strong_other = self._probe_top(stage, exclude=spec.name, text=text)
+        fills, fill_raw, coverage, _kind = self._fill_candidate(
+            spec, prior_slots, missing, awaiting, slot_spec, text)
+        if (value_lead and fills
+                and len(_PUNCT.sub("", text)) <= 24) or \
+                self._fast_fill_ok(text, fills, missing, coverage,
+                                   strong_other):
+            return ContextOutcome(result=self._filled(
+                spec, prior_slots, fills, state, confidence,
+                slots_raw={**prior_raw, **fill_raw}))
+        if self.adjudicator is not None \
+                or self.async_adjudicator is not None:
+            verdict = yield from self._adjudicate_gen(
+                request, spec, prior_slots, missing, state,
+                kind="collecting")
+            if verdict is not None:
+                outcome = self._apply_verdict(
+                    verdict, spec, prior_slots, prior_raw, confidence,
+                    text, state, request)
+                if outcome is not None:
+                    return outcome
+            # Verdict unavailable/unusable: fall through to the
+            # conservative heuristic path below (no free-text
+            # swallowing of feature-bearing replies).
+
         # Change / switch: "地址不用改了，改收件人电话138…" /
         # "算了发消息吧" / "不查了，订单…直接取消".
-        strong_other = self._probe_top(stage, exclude=spec.name, text=text)
         if _CHANGE_HINT.search(text) or _NEGATION_LEAD.search(text):
             if strong_other is not None:
                 switched = self._switch_result(
@@ -1168,6 +1487,18 @@ class ContextHandler:
         # 联系我了" / "不请了，项目赶进度") cancels the flow; it is
         # not a slot value and not a topic switch.
         if not value_lead and _is_deny(text, spec, loose=False):
+            # Cancel purity: a denial carrying a new command in its
+            # residual clause must not short-circuit to cancel when
+            # no adjudicator resolved it -- recognize fresh with the
+            # pending flow suspended instead of swallowing it.
+            clauses = [c for c in re.split(r"[，,；;]", text) if c.strip()]
+            residual_command = any(
+                self._NEW_ACTION.search(c) for c in clauses[1:])
+            if residual_command and strong_other is not None:
+                return ContextOutcome(
+                    precomputed=stage,
+                    suspended=self._suspend_collecting(
+                        state, spec, prior_slots, missing, confidence))
             return ContextOutcome(result=self._cancelled(spec.name))
         if cancel_kind(text) == "switch":
             # "算了，我要退款": abandon the pending flow, recognize
@@ -1194,54 +1525,33 @@ class ContextHandler:
                 suspended=self._suspend_collecting(
                     state, spec, prior_slots, missing, confidence))
 
-        # Structured + mixed fill: typed/enum/pattern extraction for
-        # some missing slots, residual text for the free-text one(s)
-        # ("客厅26度" / "成都希尔顿，明天入住" / "给张三，主题是…").
-        fills, fill_raw = self._mixed_fills(spec, prior_slots, missing, text)
-        if fills:
-            return ContextOutcome(result=self._filled(
-                spec, prior_slots, fills, state, confidence,
-                slots_raw={**prior_raw, **fill_raw}))
-
-        # Typed whole-reply fill: the reply IS the value in raw
-        # wording ("三百块" / "下午三点" / "两个人").
-        if slot_spec is not None and slot_spec.type not in ("string", "enum"):
-            value, ok = normalize_value(
-                slot_spec.type, text.strip(), self._now())
-            if ok:
-                raw = {awaiting: text.strip()} if value != text.strip() else {}
+        # Reference fill from result entities: "把这个金额还了" /
+        # "用它换保温杯" -- a missing slot whose name matches a
+        # recent entity type (or a known synonym) takes its value.
+        # Read-only mapping; entities are host projections, never
+        # raw tool returns (state.normalize_context_entities).
+        if _REFERENCE_HINT.search(text):
+            entity_fills = self._entity_fills(state, missing)
+            if entity_fills:
                 return ContextOutcome(result=self._filled(
-                    spec, prior_slots, {awaiting: value}, state, confidence,
-                    slots_raw={**prior_raw, **raw}))
-
-        # String slot that is really temporal ("明天早上7点" for a
-        # time slot whose enrich pattern only accepts HH:MM): extract
-        # the temporal value instead of re-asking forever.
-        if slot_spec is not None and slot_spec.type == "string" and (
-                slot_spec.name in ("time", "datetime", "date",
-                                   "start_time", "end_time", "remind_at")
-                or "时间" in (slot_spec.description or "")
-                or "日期" in (slot_spec.description or "")):
-            for temporal in ("datetime", "time", "date"):
-                found = extract_typed(temporal, text, self._now())
-                if found is not None:
-                    return ContextOutcome(result=self._filled(
-                        spec, prior_slots, {awaiting: found[0]}, state,
-                        confidence,
-                        slots_raw={**prior_raw, awaiting: found[1]}))
-
-        # Free-text fill: the whole reply is the value ("晴天").
-        # Pattern slots are excluded: their value must match the
-        # pattern, not be whatever sentence arrived.
-        if slot_spec is not None and slot_spec.free_text \
-                and not slot_spec.pattern:
-            value = _VALUE_SUFFIX.sub("", _VALUE_PREFIX.sub("", text)).strip()
-            # A labelled segment for a different slot is not this
-            # slot's value; mixed fill above already claimed those.
-            if value:
-                return ContextOutcome(result=self._filled(
-                    spec, prior_slots, {awaiting: value}, state, confidence,
+                    spec, prior_slots, entity_fills, state, confidence,
                     slots_raw=prior_raw))
+
+        # Heuristic fill (candidate computed at the gate above).
+        # Without an adjudicator, degradation is conservative: a
+        # feature-bearing or long reply is never swallowed whole as
+        # a free-text value; structured fills that complete the
+        # missing slots still land.
+        if fills:
+            swallow_risk = (
+                _kind == "free_text" and not value_lead
+                and (self._pending_features(text, strong_other)
+                     or len(_PUNCT.sub("", text)) > 24
+                     or coverage <= 0.60))
+            if not swallow_risk:
+                return ContextOutcome(result=self._filled(
+                    spec, prior_slots, fills, state, confidence,
+                    slots_raw={**prior_raw, **fill_raw}))
 
         # Could not fill: re-ask a bounded number of times, then give up
         attempts = _safe_int(state.get("attempts")) + 1
@@ -1260,6 +1570,32 @@ class ContextHandler:
             trace=[TraceStep("context", f"still awaiting {awaiting}, attempt {attempts}")],
             prior_state={**state, "attempts": attempts},
         ))
+
+    @staticmethod
+    def _entity_fills(state, missing) -> dict:
+        entities = state.get("recent_entities") \
+            if isinstance(state, dict) else None
+        if not isinstance(entities, list):
+            return {}
+        synonyms = {
+            "amount": ("amount", "money", "balance", "bill_amount",
+                       "total", "price"),
+            "order_id": ("order_id", "order", "order_no"),
+            "item": ("item", "product", "goods", "gift"),
+            "bill_type": ("bill_type", "bill", "utility"),
+            "points": ("points", "point", "score"),
+        }
+        by_type = {}
+        for entity in entities:
+            if isinstance(entity, dict) and entity.get("type"):
+                by_type[entity["type"]] = entity.get("value")
+        fills = {}
+        for name in missing:
+            for alias in synonyms.get(name, (name,)):
+                if alias in by_type and by_type[alias] not in (None, ""):
+                    fills[name] = by_type[alias]
+                    break
+        return fills
 
     @staticmethod
     def _suspend_collecting(state, spec, slots, missing, confidence) -> dict:
@@ -1638,6 +1974,8 @@ class ContextHandler:
             trace=[TraceStep("context", detail)],
             prior_state={**state, "attempts": 0},
             clarify_candidates=clarify_candidates,
+            clarify_text=(state.get("origin_text")
+                          if isinstance(state, dict) else "") or "",
         )
 
     @staticmethod

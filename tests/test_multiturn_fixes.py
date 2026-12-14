@@ -223,7 +223,11 @@ class TestConfirmAffirmDeny(unittest.TestCase):
             self.assertEqual(r2.action, Action.FALLBACK, reply)
             self.assertEqual(r2.metadata.get("cancelled_intent"),
                              "order_food", reply)
-            self.assertEqual(r2.next_state, {}, reply)
+            # Flow state cleaned; recent_entities memory may remain.
+            self.assertNotIn("pending_confirm",
+                             r2.next_state.get("context", {}), reply)
+            self.assertNotIn("active_intent",
+                             r2.next_state.get("context", {}), reply)
             # New request after rejection starts clean.
             r3 = engine.recognize("查订单AB123456", state=r2.next_state)
             self.assertEqual(r3.intent, "query_order", reply)

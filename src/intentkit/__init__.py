@@ -2,6 +2,9 @@
 
 Top level exports only the runtime contract: Engine, Taxonomy,
 models, recognizer backends/protocols, policy, importer, state.
+Internal helpers (snapshot internals, enrich metadata keys,
+schema_hash, resolve_groups, SessionState) are deliberately NOT
+re-exported here; import them from their submodules if needed.
 Offline tools (enrich / evaluate / calibration) live in
 ``intentkit.tools`` and are NOT loaded by ``import intentkit``.
 Optional backends live in ``intentkit.recognizers.plugins``;
@@ -10,17 +13,12 @@ here. There are no compatibility aliases or deprecated names:
 this is a new project and the current names/formats are the only
 ones (v0.3.0 removed every backward-compatibility layer).
 """
-from .engine import Engine
+from .engine import Engine, NamespaceNotFoundError
 from .feedback import LogSink, MaskFn, Outcome
-from .groups import IntentGroup, resolve_groups
+from .groups import IntentGroup
 from .importer import import_tools, normalize_intent_name, tools_to_taxonomy_dict
 from .models import (
-    META_ENRICH_BOUNDARY,
-    META_ENRICH_SELF_CHECK,
-    META_ENRICHED_BY,
     META_IMPORT_WARNINGS,
-    META_IMPORTED_FROM_TOOL,
-    RULE_FAST_PATH_LEVELS,
     Action,
     Candidate,
     IntentMetadata,
@@ -32,6 +30,7 @@ from .models import (
     TraceStep,
 )
 from .policy import DecisionPolicy
+from .snapshot import ReloadError
 from .recognizers import (
     AsyncRecognizer,
     Calibrator,
@@ -41,10 +40,14 @@ from .recognizers import (
     RuleRecognizer,
     StageResult,
 )
-from .state import STATE_VERSION, SessionState
+from .state import (
+    STATE_VERSION,
+    InMemoryReplayGuard,
+    ReplayGuard,
+)
 from .taxonomy import UNKNOWN, Taxonomy
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 
 __all__ = [
     "Action",
@@ -56,23 +59,21 @@ __all__ = [
     "FastPathRecognizer",
     "IntentGroup",
     "IntentMetadata",
+    "InMemoryReplayGuard",
     "IntentSpec",
     "LLMRecognizer",
     "LogSink",
     "MaskFn",
-    "META_ENRICH_BOUNDARY",
-    "META_ENRICH_SELF_CHECK",
-    "META_ENRICHED_BY",
-    "RULE_FAST_PATH_LEVELS",
     "META_IMPORT_WARNINGS",
-    "META_IMPORTED_FROM_TOOL",
+    "NamespaceNotFoundError",
     "Outcome",
     "RecognitionRequest",
+    "ReloadError",
+    "ReplayGuard",
     "RecognitionResult",
     "Recognizer",
     "RuleRecognizer",
     "STATE_VERSION",
-    "SessionState",
     "SlotSpec",
     "StageResult",
     "SubIntentResult",
@@ -81,6 +82,5 @@ __all__ = [
     "UNKNOWN",
     "import_tools",
     "normalize_intent_name",
-    "resolve_groups",
     "tools_to_taxonomy_dict",
 ]

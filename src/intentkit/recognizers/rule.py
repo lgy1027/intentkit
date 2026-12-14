@@ -243,6 +243,8 @@ class RuleRecognizer:
         for entry in self._narrowed(
                 self._indexed(taxonomy), taxonomy, text, lowered):
             spec = entry.spec
+            if not request.allows(spec.name):
+                continue
             level = spec.fast_path_level
             # (score, evidence, match_start or None if negation-exempt)
             hits: list[tuple[float, str, int | None]] = []

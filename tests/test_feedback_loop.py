@@ -356,9 +356,11 @@ class JsonlSinkAndLoopTests(unittest.TestCase):
                         comparison["before"]["accuracy"])
         # Feed the confirmed utterance back as an example; the rule
         # layer now catches it (clarify for the missing song slot).
-        applied = apply_enrich_candidates(
-            eng.taxonomy, enrich_candidates(rows))
-        self.assertEqual(applied.added, {"play_music": ["来点音乐吧"]})
+        # v0.4: candidates land via atomic reload, not in-place
+        # taxonomy mutation.
+        candidates = enrich_candidates(rows)
+        self.assertEqual(candidates, {"play_music": ["来点音乐吧"]})
+        eng.reload(feedback_examples=candidates)
         again = eng.recognize("来点音乐吧")
         self.assertEqual(again.intent, "play_music")
 

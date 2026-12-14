@@ -11,6 +11,7 @@ implementation serves both paths.
 """
 from __future__ import annotations
 
+import re
 import uuid
 from datetime import datetime
 from typing import Any, Callable
@@ -27,6 +28,17 @@ from .policy import DecisionPolicy
 from .slots import extract_slots_detailed, missing_required, validate_slots
 from .taxonomy import Taxonomy
 
+# Hard cap on queued sub-intents. Beyond this the compound request
+# is more than one user turn can safely carry: overflow items are
+# returned as explicit unfulfilled FALLBACK entries, never queued
+# silently and never executed.
+MAX_QUEUE_DEPTH = 3
+_BLOCKERS = (Action.CLARIFY, Action.CONFIRM, Action.HUMAN)
+# Utterances that signal the in-flight item finished / move on.
+_PROGRESSION = re.compile(
+    r"(看完了|查完了|好了|完成了|接下来|下一个|继续|也[^，。；;]{0,6}了|"
+    r"已[^，。；;]{0,6}|呢[？?]?$)")
+
 
 class QueueManager:
     def __init__(
@@ -42,12 +54,17 @@ class QueueManager:
         self.policy = policy or DecisionPolicy()
 
     def compound_result_gen(self, text, entries, strong, history, state,
-                         metadata, probe_notes=None) -> RecognitionResult:
+                         metadata, probe_notes=None,
+                         whole_result=None) -> RecognitionResult:
         """Accept the split, or fall back to single recognition.
         Strong splits keep failed segments as explicit unfulfilled
-        items; weak splits were already all-validated per segment."""
+        items; weak splits were already all-validated per segment.
+        Whole-first callers pass ``whole_result`` so a rejected
+        split reuses it instead of re-recognizing the utterance."""
         if len(entries) < 2:
             if not entries:
+                if whole_result is not None:
+                    return whole_result
                 return (yield ("single", text, history, state, metadata))
             result = entries[0][1]
             if probe_notes:
@@ -60,9 +77,13 @@ class QueueManager:
                                    "residual_probe": probe_notes}
             return result
         if not any(segment_valid(r) for _p, r in entries):
+            if whole_result is not None:
+                return whole_result
             return (yield ("single", text, history, state, metadata))
         if not strong and not weak_split_ok(self.taxonomy,
                 [p for p, _r in entries], [r for _p, r in entries]):
+            if whole_result is not None:
+                return whole_result
             return (yield ("single", text, history, state, metadata))
         base = uuid.uuid4().hex[:6]
         items = []
@@ -117,6 +138,16 @@ class QueueManager:
                     "confidence": sub.confidence}}
             items.append((sub, flow))
         items = self._inherit_across_items(items)
+        overflow_ids = []
+        if len(items) > MAX_QUEUE_DEPTH:
+            overflow = items[MAX_QUEUE_DEPTH:]
+            items = items[:MAX_QUEUE_DEPTH]
+            for sub, _flow in overflow:
+                sub.action = Action.FALLBACK
+                sub.status = "fallback"
+                sub.clarify_question = None
+                overflow_ids.append(sub.id)
+            items = items + overflow
         trace = [TraceStep(
             "multi", f"split into {len(items)} segments: "
             + ", ".join(s.intent or "unknown" for s, _f in items))]
@@ -125,10 +156,17 @@ class QueueManager:
                       f"{n['evidence']!r} -> {n['signal_intent']}: "
                       f"{n['outcome']}")
             for n in (probe_notes or [])]
+        extra = {}
+        if probe_notes:
+            extra["residual_probe"] = probe_notes
+        if overflow_ids:
+            extra["queue_overflow"] = overflow_ids
+        allowed = (metadata or {}).get("allowed_intents")
         return self.queue_result(
             items, trace, completed=[],
-            metadata_extra=({"residual_probe": probe_notes}
-                            if probe_notes else None))
+            metadata_extra=extra or None,
+            allowed=set(allowed)
+            if isinstance(allowed, (list, tuple)) else None)
 
     # ---------------------------------------------------------- queue
     @staticmethod
@@ -139,56 +177,112 @@ class QueueManager:
     def _deserialize_queue(state: dict):
         queue = state.get("queue") or {}
         items = []
-        for raw in queue.get("items") or []:
+        for raw in (queue.get("items") or [])[:MAX_QUEUE_DEPTH]:
             if not isinstance(raw, dict) or not raw.get("id"):
                 continue
             flow = raw.get("flow_state")
             items.append((SubIntentResult.from_dict(raw),
                           flow if isinstance(flow, dict) else {}))
         completed = queue.get("completed")
-        return items, completed if isinstance(completed, list) else []
+        in_flight = queue.get("in_flight")
+        return (items,
+                completed if isinstance(completed, list) else [],
+                in_flight if isinstance(in_flight, list) else [])
+
+    @staticmethod
+    def _apply_allowed(items, allowed) -> list[str]:
+        """Demote disallowed queue items to explicit fallback.
+        Returns revoked intent names. A revoked item is never
+        delivered as execute/confirm/clarify and never rides in
+        state as a pending flow."""
+        revoked = []
+        if allowed is None:
+            return revoked
+        for sub, _flow in items:
+            if sub.intent and sub.intent not in allowed \
+                    and sub.action != Action.FALLBACK:
+                revoked.append(sub.intent)
+                sub.action = Action.FALLBACK
+                sub.status = "fallback"
+                sub.clarify_question = None
+        return revoked
 
     def queue_result(self, items, trace, completed,
-                      metadata_extra=None) -> RecognitionResult:
-        """Deliver items up to the first blocker (clarify/confirm/
-        human); the rest ride in next_state["queue"]."""
-        blocker = next(
-            (i for i, (s, _f) in enumerate(items)
-             if s.action in (Action.CLARIFY, Action.CONFIRM, Action.HUMAN)),
-            None)
-        # All sub-intents are visible upfront (the caller sees the
-        # whole plan and every unfulfilled item); only EXECUTE items
-        # BEFORE the blocker may run now.
+                      metadata_extra=None, top_index=0,
+                      in_flight=None, allowed=None) -> RecognitionResult:
+        """Deliver the queue head; gate ONLY on queue[0].
+
+        Head-independent gating (multi-turn attribution): a low-risk
+        EXECUTE head must not be reported as confirm/clarify merely
+        because a later item blocks -- the caller runs the head now
+        and the blocker question is asked when it becomes the head.
+        EXECUTE items delivered before the first blocker are marked
+        in_flight (delivered, completion not yet signalled) and ride
+        in state until the caller signals queue_done / progression;
+        the remaining depth is exposed in state and metadata.
+        ``top_index`` is the item the top-level intent/action describe:
+        0 for a fresh compound, the next pending item after a queue
+        turn resolves the previous head.
+        """
+        # Depth cap on what may ride in state (visible overflow was
+        # already demoted to fallback by compound_result_gen).
+        revoked = self._apply_allowed(items, allowed)
+        if revoked:
+            trace = list(trace) + [TraceStep(
+                "allowed_intents",
+                f"revoked queued intent(s): {revoked}")]
+            metadata_extra = {
+                **(metadata_extra or {}),
+                "allowed_intents_revoked": revoked}
         visible = items
-        remaining = items[blocker:] if blocker is not None else []
-        done_ids = completed + [s.id for s, _f in items[:blocker]] \
-            if blocker is not None else completed + [s.id for s, _f in items]
-        first = visible[0][0]
-        if blocker is not None:
-            action = items[blocker][0].action
-            question = items[blocker][0].clarify_question
-            if question and blocker > 0:
-                spec = self.taxonomy.get(items[blocker][0].intent)
-                label = spec.label if spec else items[blocker][0].intent
-                if label and label not in question:
-                    question = f"关于「{label}」:{question}"
-            next_state = {"queue": {
+        blocker = next(
+            (i for i, (s, _f) in enumerate(visible)
+             if s.action in _BLOCKERS), None)
+        delivered = visible if blocker is None else visible[:blocker]
+        remaining = [] if blocker is None else visible[blocker:]
+        remaining = remaining[:MAX_QUEUE_DEPTH]
+        flight = list(in_flight or [])
+        for sub, _f in delivered:
+            if sub.action == Action.EXECUTE:
+                sub.status = "in_flight"
+                if sub.id not in flight:
+                    flight.append(sub.id)
+            elif sub.action == Action.FALLBACK:
+                sub.status = "fallback"
+        for sub, _f in remaining:
+            if sub.status not in ("in_flight", "fallback"):
+                sub.status = "pending"
+        done_ids = list(completed)
+        top_index = max(0, min(top_index, len(visible) - 1)) if visible else 0
+        first = visible[top_index][0] if visible else SubIntentResult(id="main")
+        action = first.action
+        question = first.clarify_question \
+            if action in _BLOCKERS else None
+        if question and top_index > 0:
+            spec = self.taxonomy.get(first.intent)
+            label = spec.label if spec else first.intent
+            if label and label not in question:
+                question = f"关于「{label}」:{question}"
+        last = next((s for s, _f in reversed(visible)
+                     if s.action == Action.EXECUTE), None)
+        next_state: dict[str, Any] = {}
+        if last is not None:
+            next_state.update({
+                "last_intent": last.intent, "last_slots": last.slots,
+                "last_confidence": last.confidence})
+        if remaining or flight:
+            next_state["queue"] = {
                 "items": [self._serialize_item(s, f) for s, f in remaining],
                 "completed": done_ids,
-            }}
-        else:
-            action = Action.EXECUTE if any(
-                s.action == Action.EXECUTE for s, _f in visible) \
-                else Action.FALLBACK
-            question = None
-            last = next((s for s, _f in reversed(visible)
-                         if s.action == Action.EXECUTE), None)
-            next_state = ({"last_intent": last.intent,
-                           "last_slots": last.slots,
-                           "last_confidence": last.confidence}
-                          if last else {})
+                "in_flight": flight,
+                "remaining": len(remaining),
+                "depth": len(remaining) + len(flight),
+            }
         metadata = {
             "queue_completed": done_ids,
+            "queue_in_flight": flight,
+            "queue_remaining": len(remaining),
+            "queue_depth": len(remaining) + len(flight),
             "unfulfilled": [s.id for s, _f in visible
                             if s.action == Action.FALLBACK],
         }
@@ -197,28 +291,73 @@ class QueueManager:
         return RecognitionResult(
             intent=first.intent, confidence=first.confidence,
             action=action, slots=first.slots, slots_raw=first.slots_raw,
-            missing_slots=(items[blocker][0].missing_slots
-                           if blocker is not None else first.missing_slots),
+            missing_slots=first.missing_slots,
             intents=[s for s, _f in visible],
             clarify_question=question, source="multi",
             next_state=next_state, trace=trace, metadata=metadata,
         )
 
+    # Slot-name families for cross-clause shared entities: the
+    # first clause establishes 明天/北京， the second clause's tool
+    # calls the same entity start_date/to_city. Conservative,
+    # direction-aware families only (origin never fills
+    # destination); inheritance requires a unique pool value.
+    _SLOT_FAMILIES = (
+        frozenset({"date", "start_date", "depart_date",
+                   "travel_date", "check_in_date", "begin_date",
+                   "service_date"}),
+        frozenset({"time", "start_time", "depart_time",
+                   "departure_time"}),
+        frozenset({"to_city", "destination", "destination_city",
+                   "arrival_city", "city"}),
+        frozenset({"from_city", "origin", "origin_city",
+                   "departure_city"}),
+        frozenset({"amount", "money", "price", "total_amount"}),
+        frozenset({"order_id", "order_no", "order_number"}),
+    )
+
     def _inherit_across_items(self, items):
-        """Slot inheritance across queue items by name: a later
-        item missing a required slot an earlier item already
-        established （这单评价五星 -> order_id from the invoice item)
-        inherits it instead of re-asking. Completing an item this
-        way re-enters the same action rules: high-risk confirms,
-        confident low-risk executes, otherwise it stays clarify
-        with its collecting flow updated."""
+        """Slot inheritance across queue items: a later item
+        missing a required slot an earlier item already established
+        （这单评价五星 -> order_id from the invoice item) inherits it
+        instead of re-asking. Three sources, in order: same slot
+        name, same slot-name family （明天/北京 shared across
+        clauses under different parameter names), and extraction
+        from earlier segment wording with this item's slot
+        definitions (the shared entity was said once, in clause
+        one). Completing an item this way re-enters the same
+        action rules: high-risk confirms, confident low-risk
+        executes, otherwise it stays clarify with its collecting
+        flow updated."""
         pool: dict = {}
+        prior_texts: list[str] = []
         out = []
         for sub, flow in items:
-            if sub.missing_slots and pool:
+            if sub.missing_slots and (pool or prior_texts):
                 spec = self.taxonomy.get(sub.intent)
                 inherited = {
                     n: pool[n] for n in sub.missing_slots if n in pool}
+                if spec is not None:
+                    for name in sub.missing_slots:
+                        if name in inherited:
+                            continue
+                        family = next(
+                            (f for f in self._SLOT_FAMILIES
+                             if name in f), None)
+                        if family:
+                            values = {pool[n] for n in family
+                                      if n in pool}
+                            if len(values) == 1:
+                                inherited[name] = values.pop()
+                    still = [n for n in sub.missing_slots
+                             if n not in inherited]
+                    if still and prior_texts:
+                        detailed = extract_slots_detailed(
+                            spec, "，".join(prior_texts),
+                            self.now_fn())
+                        for name in still:
+                            if name in detailed:
+                                inherited[name] = detailed[name][0]
                 if spec is not None and inherited:
                     sub.slots = validate_slots(
                         spec, {**sub.slots, **inherited})
@@ -247,18 +386,58 @@ class QueueManager:
                                 "missing_slots": sub.missing_slots,
                                 "awaiting_slot": sub.missing_slots[0]}
             pool.update(sub.slots or {})
+            if sub.text:
+                prior_texts.append(sub.text)
             out.append((sub, flow))
         return out
 
     def precheck(self, text, state, metadata):
-        """Whole-queue cancel + dependency fill. Returns a finished
-        result, or (items, completed) to continue processing."""
-        items, completed = self._deserialize_queue(state)
-        if not items:
-            return None, items, completed
+        """Whole-queue cancel, dependency fill, completion signals.
+
+        Advance signals are explicit: ``metadata["queue_done"]``
+        (ids the caller finished), ``metadata["queue_advance"]``
+        (truthy: in-flight items are done), an empty-text resume
+        with queue_fill, or a progression utterance ("看完了" /
+        "接下来呢") when only in-flight items remain. Returns a
+        finished result, or (items, completed, in_flight) to
+        continue processing the head item."""
+        items, completed, in_flight = self._deserialize_queue(state)
+        if not items and not in_flight:
+            return None, items, completed, in_flight
+        metadata = metadata or {}
+        done_signal = metadata.get("queue_done")
+        if isinstance(done_signal, (list, tuple, set)):
+            finished = [i for i in done_signal if i in in_flight]
+            in_flight = [i for i in in_flight if i not in finished]
+            completed = completed + [i for i in finished
+                                     if i not in completed]
+        elif metadata.get("queue_advance"):
+            completed = completed + [i for i in in_flight
+                                     if i not in completed]
+            in_flight = []
+        allowed = metadata.get("allowed_intents")
+        allowed_set = set(allowed) if isinstance(
+            allowed, (list, tuple)) else None
+        revoked = self._apply_allowed(items, allowed_set)
+        if revoked:
+            # Head (or a later item) fell out of the whitelist:
+            # surface the revocation explicitly and point the top
+            # level at the next still-allowed pending item. The
+            # utterance is not applied to a different item.
+            next_index = next(
+                (i for i, (sub, _f) in enumerate(items)
+                 if sub.action != Action.FALLBACK), 0)
+            return self.queue_result(
+                items,
+                [TraceStep("allowed_intents",
+                           f"revoked queued intent(s): {revoked}")],
+                completed, top_index=next_index,
+                in_flight=in_flight,
+                allowed=allowed_set), items, completed, in_flight
         if cancel_kind(text) == "cancel":
             for sub, _f in items:
                 sub.action = Action.FALLBACK
+                sub.status = "fallback"
                 sub.clarify_question = None
             result = RecognitionResult(
                 intent=None, confidence=0.95, action=Action.FALLBACK,
@@ -267,10 +446,12 @@ class QueueManager:
                 trace=[TraceStep("multi", "whole queue cancelled")],
                 metadata={"cancelled_queue": [s.id for s, _f in items],
                           "queue_completed": completed,
+                          "queue_in_flight": [],
+                          "queue_remaining": 0,
                           "unfulfilled": [s.id for s, _f in items]},
             )
-            return result, items, completed
-        fill = (metadata or {}).get("queue_fill")
+            return result, items, completed, in_flight
+        fill = metadata.get("queue_fill")
         if isinstance(fill, dict):
             for sub, _f in items:
                 values = fill.get(sub.id)
@@ -292,18 +473,49 @@ class QueueManager:
                             sub.action = Action.EXECUTE
                             sub.clarify_question = None
         if not text.strip():
-            # Dependency fill (or a bare resume): advance without
-            # consuming a user utterance.
+            # Dependency fill / completion signal / bare resume:
+            # advance without consuming a user utterance.
             return self.queue_result(
-                items, [TraceStep("multi", "queue resumed")], completed), \
-                items, completed
-        return None, items, completed
+                items, [TraceStep("multi", "queue resumed")], completed,
+                in_flight=in_flight), items, completed, in_flight
+        if not items and in_flight:
+            # Only delivered EXECUTE items remain. A progression
+            # utterance acknowledges them; anything else is a fresh
+            # request and the in-flight bookkeeping is dropped
+            # explicitly in metadata by the caller-visible result.
+            if _PROGRESSION.search(text):
+                last_intent = state.get("last_intent")
+                spec = self.taxonomy.get(last_intent)
+                sub = SubIntentResult(
+                    id=in_flight[-1], text=text, intent=last_intent,
+                    confidence=0.95, action=Action.EXECUTE,
+                    slots=state.get("last_slots") or {},
+                    status="completed")
+                result = RecognitionResult(
+                    intent=last_intent, confidence=0.95,
+                    action=Action.EXECUTE, slots=sub.slots,
+                    intents=[sub], source="multi",
+                    next_state={
+                        "last_intent": last_intent,
+                        "last_slots": sub.slots,
+                        "last_confidence": 0.95} if spec else {},
+                    trace=[TraceStep(
+                        "multi", "in-flight queue acknowledged")],
+                    metadata={
+                        "queue_completed": completed + in_flight,
+                        "queue_in_flight": [], "queue_remaining": 0,
+                        "unfulfilled": []})
+                return result, items, completed, in_flight
+            return None, [], completed, []
+        return None, items, completed, in_flight
 
-    def turn_finish(self, items, completed, single, trace):
-        """Fold the single-intent result for the blocking item back
-        into the queue: resolved/cancelled -> advance; still blocked
-        -> stay; a different intent -> topic switch, queue dropped
-        explicitly (never silently)."""
+    def turn_finish(self, items, completed, single, trace,
+                    in_flight=None, allowed=None):
+        """Fold the single-intent result for the head item back into
+        the queue: resolved/cancelled -> advance (top-level describes
+        the next pending item); still blocked -> stay on the head; a
+        different intent -> topic switch, queue dropped explicitly
+        (never silently)."""
         current, _flow = items[0]
         clarify_options = []
         flow = items[0][1]
@@ -316,12 +528,17 @@ class QueueManager:
         if cancelled == current.intent or (
                 single.intent is None and single.action == Action.FALLBACK
                 and single.source == "state"):
-            # Confirm denied / flow abandoned: only this item dies.
+            # Confirm denied / flow abandoned: only this item dies,
+            # the queue advances to the next pending item.
             current.action = Action.FALLBACK
+            current.status = "fallback"
             current.clarify_question = None
             trace.append(TraceStep(
                 "multi", f"{current.id} cancelled, queue continues"))
-            return self.queue_result(items, trace, completed)
+            return self.queue_result(
+                items, trace, completed,
+                top_index=1 if len(items) > 1 else 0,
+                in_flight=in_flight, allowed=allowed)
         if single.intent == current.intent \
                 or single.intent in clarify_options:
             updated = SubIntentResult(
@@ -334,29 +551,40 @@ class QueueManager:
                 pending_slots=[m for m in current.pending_slots
                                if m not in single.slots],
             )
+            resolved = single.action == Action.EXECUTE
             return self.queue_result(
                 self._inherit_across_items(
                     [(updated, single.next_state)] + items[1:]),
-                trace, completed)
+                trace, completed,
+                top_index=1 if resolved and len(items) > 1 else 0,
+                in_flight=in_flight, allowed=allowed)
         if single.intent is None and single.action == Action.FALLBACK:
             # Reply not understood and not an answer: stay on the
-            # blocker and re-ask rather than dropping the queue.
+            # head and re-ask rather than dropping the queue.
             trace.append(TraceStep("multi", "reply not an answer; re-ask"))
-            return self.queue_result(items, trace, completed)
+            return self.queue_result(items, trace, completed,
+                                     in_flight=in_flight,
+                                     allowed=allowed)
         single.metadata = {**(single.metadata or {}),
                            "dropped_queue": [s.id for s, _f in items],
-                           "queue_completed": completed}
+                           "queue_completed": completed,
+                           "queue_remaining": 0}
         return single
 
     def turn_gen(self, text, history, state, metadata):
-        """One queue turn. Yields a ("single", ...) job for the
-        blocking item; returns the folded queue result."""
-        result, items, completed = self.precheck(text, state, metadata)
+        """One queue turn. Yields a ("single", ...) job for the head
+        item; returns the folded queue result."""
+        result, items, completed, in_flight = self.precheck(
+            text, state, metadata)
         if result is not None:
             return result
         if not items:
             return (yield ("single", text, history, {}, metadata))
         single = yield ("single", text, history, items[0][1], metadata)
+        allowed = (metadata or {}).get("allowed_intents")
         return self.turn_finish(
             items, completed, single,
-            [TraceStep("multi", f"queue turn on {items[0][0].id}")])
+            [TraceStep("multi", f"queue turn on {items[0][0].id}")],
+            in_flight=in_flight,
+            allowed=set(allowed)
+            if isinstance(allowed, (list, tuple)) else None)

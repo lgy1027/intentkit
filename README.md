@@ -15,6 +15,13 @@
 意图定义在框架里,工具定义在外面,中间一层薄映射——意图是用户想干
 什么,工具是系统怎么干,两者不是一一对应的。
 
+![intentkit v0.4 架构](docs/architecture.png)
+
+整体架构核心未变(契约 + 意图定义 + 评估闭环、工具外置、框架
+无状态);v0.4 演进的是生产级边界层:安全(state 信封 /
+allowed_intents / 防重放)、namespace 隔离、原子热更新、P95
+性能。设计理由与 ADR 见 [docs/DESIGN.md](docs/DESIGN.md)。
+
 ## 特性
 
 - **契约先行**:输入话语 + 上下文状态,输出结构化决策;框架无状态,
@@ -32,7 +39,12 @@
   分级门禁,新工具集零人工补数据即可上线;
 - **评估与回流闭环**:JSONL 标注集评估、置信度校准、线上日志
   → 疑似错误 → 标注 → 回灌示例;
-- **大 taxonomy 瘦身**:意图分组两级路由,prompt token 约 -45%。
+- **大 taxonomy 瘦身**:意图分组两级路由,prompt token 约 -45%;
+- **多租户与热更新**:namespace 硬隔离 + `allowed_intents`
+  白名单裁剪;注册表是不可变快照,`reload` 旁路构建校验后
+  原子替换(在飞请求不撕裂、读无锁),保留最近 5 个快照可
+  `rollback`;enrich 产物按工具 schema 哈希增量复用,
+  门禁不过旧快照继续服务。
 
 ## 契约
 
@@ -58,10 +70,10 @@
 - `intent: null` = unknown/超出范围,不是错误;
 - `action`:execute / clarify / confirm / fallback / human;
 - 框架无状态:调用方把 `next_state` 存下来,下一轮原样传回。
-- `next_state` 是唯一格式 `{"v": 1, "context": {...},
-  "queue": {...}?}`(空状态是 `{}`),调用方当不透明值存取。
-  无 `v`、版本不识别、或带未知顶层键的 state 一律整包丢弃
-  并在 trace 说明,不猜、不升级。
+- `next_state` 带信封 `{"v": 1, "ns": ..., "schema_hash": ...,
+  "exp": ..., "nonce": ..., "context": {...}, "queue": {...}?}`
+  (空状态是 `{}`),调用方当不透明值存取。验签失败/跨 namespace
+  严格拒绝,过期/结构漂移平滑重置,高危确认防重放。
 
 **state 安全**:state 要经过不可信通道时(HTTP 请求体、MCP 工具参数、
 前端回传),必须给 Engine 传 `state_secret`(或给 wsgi/mcp 适配器设
@@ -69,11 +81,24 @@
 伪造/篡改的 state 会被整包丢弃。生产部署只要 state 出服务端就必须设。
 不设 secret 时默认调用方在服务端保管 state(库内嵌场景);即便如此,
 `pending_confirm` 执行前也会复查意图在册、必填槽齐全、槽值合法。
+空字符串密钥会直接报错、占位符密钥(如 `secret`/`changeme`)会
+强警告——它们等于没签名。wsgi/mcp 适配器在没拿到密钥时会发出
+`UserWarning`,不要忽略。
+
+> ⚠️ **多副本部署必读**:高风险确认的防重放默认是进程内
+> `InMemoryReplayGuard`(内存 LRU)。**多进程/多副本部署时每个
+> 副本各记各的,同一份确认 state 打到不同副本可重放执行。**
+> 生产多副本必须注入共享存储实现(如 Redis `SET NX` + 过期):
+> `Engine(..., replay_guard=MyRedisGuard())`,接口只需
+> `consume(nonce, ttl) -> bool`。单进程可直接用默认实现。
 
 ## 快速开始
 
 ```bash
-pip install intentkit        # 或从源码: pip install .
+# 注意:PyPI 上的 intentkit 是另一个项目(见 docs/PACKAGE-NAME.md),
+# 本项目尚未发布到 PyPI,请从 GitHub 安装:
+pip install git+https://github.com/lgy1027/intentkit.git
+# 或克隆后从源码: pip install .
 ```
 
 最小示例(规则后端,零依赖直接跑;接 LLM 见下):
@@ -101,6 +126,25 @@ r = engine.recognize("我要退款，订单AB123456")
 # apply_refund / confirm(高风险一律确认) / {"order_id": "AB123456"}
 ```
 
+注册工具、白名单、高风险确认、热更新与回滚串联(15 行内):
+
+```python
+from intentkit import Engine, Taxonomy
+engine = Engine(Taxonomy())
+engine.register_tools([
+ {"name": "apply_refund", "description": "申请退款", "inputSchema": {"type": "object", "required": ["order_id"], "properties": {"order_id": {"type": "string", "description": "订单号"}}}},
+ {"name": "query_weather", "description": "查询天气", "inputSchema": {"type": "object", "properties": {}}}])
+tax = Taxonomy.from_dict(engine.taxonomy.to_dict())
+refund = tax.get("apply_refund"); refund.risk = "high"
+refund.examples, refund.keywords = ["我要退款"], ["退款"]
+refund.slots[0].pattern = r"(AB\d+)"
+tax.get("query_weather").examples = ["查天气"]
+engine.reload(taxonomy=tax)                # 原子热更新
+r = engine.recognize("我要退款，订单AB123456", allowed_intents=["apply_refund"])
+engine.reload(feedback_examples={"apply_refund": ["退钱吧"]})
+engine.rollback()                          # 回到上一快照
+```
+
 接 LLM 主后端只需传 `recognizer=LLMRecognizer(chat_fn)`,
 `chat_fn` 是 `(system_prompt, user_prompt) -> str`。完整演示与评估:
 
@@ -112,11 +156,34 @@ PYTHONPATH=src python3 examples/vertical-service/run_eval.py
 PYTHONPATH=src python3 -m unittest discover -s tests
 ```
 
+接 LLM 只需环境变量(OpenAI 兼容端点,标准库发请求,零依赖):
+
+```bash
+export INTENTKIT_LLM_BASE_URL=https://api.deepseek.com/v1
+export INTENTKIT_LLM_MODEL=deepseek-flash
+export INTENTKIT_LLM_API_KEY=...        # 你的 key,只走环境变量
+export INTENTKIT_STATE_SECRET=$(python3 -c "import secrets;print(secrets.token_hex(32))")
+```
+
 ```python
+import json, os, urllib.request
 from intentkit import Engine, LLMRecognizer, Taxonomy
 
+def chat_fn(system, user):
+    req = urllib.request.Request(
+        os.environ["INTENTKIT_LLM_BASE_URL"].rstrip("/") + "/chat/completions",
+        data=json.dumps({"model": os.environ["INTENTKIT_LLM_MODEL"],
+                         "temperature": 0,
+                         "messages": [{"role": "system", "content": system},
+                                      {"role": "user", "content": user}]}).encode(),
+        headers={"Content-Type": "application/json",
+                 "Authorization": "Bearer " + os.environ["INTENTKIT_LLM_API_KEY"]})
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        return json.load(resp)["choices"][0]["message"]["content"]
+
 taxonomy = Taxonomy.load("examples/voice-assistant/intents.json")
-engine = Engine(taxonomy, recognizer=LLMRecognizer(chat_fn))
+engine = Engine(taxonomy, recognizer=LLMRecognizer(chat_fn),
+                state_secret=os.environ["INTENTKIT_STATE_SECRET"])
 
 result = engine.recognize("我想听歌", state={})
 # action=clarify, clarify_question="想听什么歌?"
@@ -482,10 +549,15 @@ print(apply_enrich_candidates(taxonomy, enrich_candidates(rows)).to_dict())
 |---|---|
 | 单轮准确率(规则+LLM) | 0.957–0.992(八场景) |
 | 单轮准确率(enrich 后纯规则) | 0.385–0.498,合计 0.515 |
-| 多轮剧本整段通过(LLM) | 153/320(修复前 65/320) |
+| 多轮剧本整段通过(LLM) | 236/320 = 73.8%(gold 口径修正+多轮修复后;修复前 65/320) |
 | 高风险漏确认 | 0(三档均为 0) |
 | 两级路由 prompt token | -45.1%,准确率差 ≤0.004 |
 | 日志回流样本内修复率 | 0.77–0.94 |
+
+出处:deepseek-flash,temperature 0,2026-12-13 建集、
+2026-12-14 修复复测;2142 条单轮 + 320 条多轮,均为独立编写的
+合成说法(非真实用户日志),同源合成集只作回归基线,不代表
+生产准确率。
 
 诚实边界,写在前面:
 
@@ -494,8 +566,39 @@ print(apply_enrich_candidates(taxonomy, enrich_candidates(rows)).to_dict())
   主力是 LLM 后端;
 - 测试集为独立编写的合成说法,不是真实用户日志;真实覆盖率要靠
   日志回流闭环在生产中迭代;
-- 多轮整段通过率仍只有约一半,cancel/确认拒绝的口径与复合
-  无连接词漏拆是已知短板,报告里逐项列了失败模式。
+- 多轮整段通过率 73.8%,剩余失败以槽位对齐(必填口径/
+  枚举归一)与指代宿主投影缺失为主,归因见
+  [docs/MULTI-TURN-ATTRIBUTION.md](docs/MULTI-TURN-ATTRIBUTION.md)。
+
+## 公平基准:与原生 Function Calling 对比
+
+"为什么不直接让主 Agent 用 Function Calling 选工具?"我们做了
+同模型、同工具描述的公平对比(强提示 FC:高风险清单+确认规则
+写进系统提示;八场景分层 256 条单轮,deepseek-flash)。
+完整报告:[docs/BENCHMARK-FC.md](docs/BENCHMARK-FC.md)。
+
+- **任务上限持平**:任务准确率三组同为 0.953——FC 先选前置
+  只读查询、多走一轮也能办成,intentkit 不声称上限更高;
+- **首步直达 +7pp**:第一步选对动作工具 0.949 vs FC 0.879,
+  差在步数与可控性,不在最终能不能办成;
+- **高风险拦截 76.6% → 92.2%,误执行 0**:FC 靠提示自觉确认
+  (64 条高风险中 1 条被直接执行),intentkit 确认是协议层
+  确定性门控;
+- **两级路由省 token**:优化后复跑总 token/请求 2,383 vs
+  FC 7,390,严格准确率 0.953 不降;
+- **延迟账本(P95 优化后复跑)**:全量档 P50 1.67s /
+  P95 **2.88s**(FC 2.94s,0.93 调用/请求);两级路由
+  P50 2.77s / P95 **3.97s**(1.73 调用/请求)。延迟敏感选
+  全量档,成本敏感选两级路由——明确取舍,不是免费午餐。
+  尾延迟诊断与优化验收见
+  [docs/P95-DIAGNOSIS.md](docs/P95-DIAGNOSIS.md)。
+
+透明边界:intentkit prompt 带每意图至多 3 条 enrich 示例,
+FC 组没有;合成说法、单模型单次运行,数字是量级参考。
+出处:deepseek-flash,temperature 0,2026-12-14;八场景分层
+256 条单轮(160 常规 / 64 高风险 / 32 unknown,固定种子
+20261214);准确率/token 为并发 4 主跑口径,延迟为单并发
+(concurrency=1)32 条/组顺序执行口径。
 
 ## 参照场景
 
@@ -549,7 +652,8 @@ driver 分别用同步/异步单意图管线满足 yield),不会双份漂移。
                  ├─ context.py    待填槽位/取消/切换/确认
                  ├─ queue.py      多意图队列推进/序列化
                  ├─ probe.py      残余探针决策(信号扫描在 multi.py)
-                 ├─ state.py      SessionState v1 + HMAC 签名/验签
+                 ├─ snapshot.py   不可变快照/原子热更新/回滚
+                 ├─ state.py      SessionState v1 + 信封/HMAC/ReplayGuard
                  ├─ slots.py      槽位抽取/校验/grounding
                  ├─ policy.py     决策策略(纯函数)
                  ├─ groups.py     路由分组(group 字段/自动聚类)
@@ -577,7 +681,8 @@ src/intentkit/
   context.py      待填槽位/取消/切换/确认
   queue.py        多意图队列推进/序列化
   probe.py        残余探针决策逻辑
-  state.py        SessionState 结构/版本 + 签名/验签
+  snapshot.py     不可变快照/原子热更新/回滚
+  state.py        SessionState 结构/版本 + 信封/签名/ReplayGuard
   policy.py       决策策略(纯函数)
   slots.py        槽位抽取/校验/grounding
   normalize.py    槽位类型规范化/抽取(中文数字/金额/日期时间)
@@ -589,7 +694,7 @@ src/intentkit/
   tools/          离线工具:enrich / evaluate / calibration / feedback
   adapters/       可选适配
 examples/         basic.py + 三个参照场景
-tests/            298 个单元测试,零依赖
+tests/            387 个单元测试,零依赖
 ```
 
 顶层 `import intentkit` 只导出运行时契约(Engine/Taxonomy/模型/
@@ -610,13 +715,20 @@ deprecated 名字:新项目,当前名字与格式就是唯一名字与格式。
   Platt 置信度校准、话题切换探针改规则默认;槽位规范化、
   异步 API、多意图拆分+队列、残余扫描探针、换工具自动
   enrichment、架构解耦重构;
-- **v0.3.0(当前,破坏性清理)**:删除全部向后兼容层——旧导入
+- **v0.3.0(破坏性清理)**:删除全部向后兼容层——旧导入
   shim 与顶层 deprecated 名、兼容别名、state 扁平镜像与旧
   格式升级、metadata 迁移、EngineConfig 双通道、taxonomy
   旧形状、frozen 插件。当前格式为唯一格式;
 - **日志回流**:log_sink 记录 + outcome 回传 + 疑似错误筛选/
   标注合并/enrich 回灌闭环(见「日志回流闭环」节);
-- **后续**:按评估结果决定小模型/决策模型后端与级联。
+- **v0.4.0(当前,生产级边界层)**:Pending 四态裁决、队头独立
+  门控、allowed_intents 白名单、state 信封(TTL/schema_hash/
+  ReplayGuard)、namespace 硬隔离、原子热更新快照、枚举双语
+  归一、必填分级、结果实体投影、P95 优化(整句优先/片段
+  并行/max_llm_calls)、公平 FC 基准。多轮整段 73.8%;
+- **后续(v0.5)**:真实数据接入优先,其次 PyPI 发布(包名待定,
+  见 docs/PACKAGE-NAME.md);embedding 外部复用按规模触发,
+  话术模板化做内核外可选渲染器。
 
 ## 文档索引
 
@@ -626,6 +738,10 @@ deprecated 名字:新项目,当前名字与格式就是唯一名字与格式。
 - [docs/DESIGN-v1.md](docs/DESIGN-v1.md) — 设计 v1:契约、定义格式、流程、里程碑
 - [docs/USAGE.md](docs/USAGE.md) — 使用说明:安装、定义意图、装配、action 处理、换工具、评估回流、FAQ
 - [docs/VALIDATION-8-SCENARIOS.md](docs/VALIDATION-8-SCENARIOS.md) — 八场景验证与修复复测报告
+- [docs/MULTI-TURN-ATTRIBUTION.md](docs/MULTI-TURN-ATTRIBUTION.md) — 多轮失败归因与 v0.4 基线
+- [docs/BENCHMARK-FC.md](docs/BENCHMARK-FC.md) — 与原生 Function Calling 的公平基准
+- [docs/P95-DIAGNOSIS.md](docs/P95-DIAGNOSIS.md) — 尾延迟诊断与优化验收
+- [docs/PACKAGE-NAME.md](docs/PACKAGE-NAME.md) — PyPI 包名冲突记录
 - [docs/MULTI-INTENT.md](docs/MULTI-INTENT.md) — 多意图调研、选型与残余探针
 - [docs/SLOT-NORMALIZATION.md](docs/SLOT-NORMALIZATION.md) — 槽位类型与规范化诊断/设计
 - [docs/mcp-adapter.md](docs/mcp-adapter.md) — MCP stdio 适配器(Hermes/OpenClaw 等)

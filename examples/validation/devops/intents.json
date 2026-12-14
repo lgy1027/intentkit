@@ -51,6 +51,23 @@
             "staging",
             "dev"
           ],
+          "choice_aliases": {
+            "prod": [
+              "生产",
+              "生产环境",
+              "线上"
+            ],
+            "staging": [
+              "预发",
+              "预发布",
+              "预发环境"
+            ],
+            "dev": [
+              "开发",
+              "开发环境",
+              "dev环境"
+            ]
+          },
           "free_text": false,
           "prompt": "请提供目标环境"
         },
@@ -77,6 +94,22 @@
             "canary",
             "blue_green"
           ],
+          "choice_aliases": {
+            "rolling": [
+              "滚动",
+              "滚动发布",
+              "滚动更新"
+            ],
+            "canary": [
+              "灰度",
+              "灰度发布",
+              "金丝雀"
+            ],
+            "blue_green": [
+              "蓝绿",
+              "蓝绿发布"
+            ]
+          },
           "free_text": false,
           "prompt": null
         }
@@ -84,6 +117,7 @@
       "risk": "high",
       "tool": "deploy_service",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "deploy_service",
         "enrich_boundary": {
@@ -155,6 +189,23 @@
             "staging",
             "dev"
           ],
+          "choice_aliases": {
+            "prod": [
+              "生产",
+              "生产环境",
+              "线上"
+            ],
+            "staging": [
+              "预发",
+              "预发布",
+              "预发环境"
+            ],
+            "dev": [
+              "开发",
+              "开发环境",
+              "dev环境"
+            ]
+          },
           "free_text": false,
           "prompt": null
         },
@@ -173,6 +224,7 @@
       "risk": "high",
       "tool": "rollback_deployment",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "rollback_deployment",
         "enrich_boundary": {
@@ -242,6 +294,23 @@
             "staging",
             "dev"
           ],
+          "choice_aliases": {
+            "prod": [
+              "生产",
+              "生产环境",
+              "线上"
+            ],
+            "staging": [
+              "预发",
+              "预发布",
+              "预发环境"
+            ],
+            "dev": [
+              "开发",
+              "开发环境",
+              "dev环境"
+            ]
+          },
           "free_text": false,
           "prompt": null
         }
@@ -249,6 +318,7 @@
       "risk": "high",
       "tool": "restart_service",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "restart_service",
         "enrich_boundary": {
@@ -331,6 +401,23 @@
             "staging",
             "dev"
           ],
+          "choice_aliases": {
+            "prod": [
+              "生产",
+              "生产环境",
+              "线上"
+            ],
+            "staging": [
+              "预发",
+              "预发布",
+              "预发环境"
+            ],
+            "dev": [
+              "开发",
+              "开发环境",
+              "dev环境"
+            ]
+          },
           "free_text": false,
           "prompt": null
         }
@@ -338,6 +425,7 @@
       "risk": "medium",
       "tool": "scale_service",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "scale_service",
         "enriched_by": "llm",
@@ -412,6 +500,23 @@
             "staging",
             "dev"
           ],
+          "choice_aliases": {
+            "prod": [
+              "生产",
+              "生产环境",
+              "线上"
+            ],
+            "staging": [
+              "预发",
+              "预发布",
+              "预发环境"
+            ],
+            "dev": [
+              "开发",
+              "开发环境",
+              "dev环境"
+            ]
+          },
           "free_text": false,
           "prompt": null
         }
@@ -419,6 +524,7 @@
       "risk": "low",
       "tool": "view_logs",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "view_logs",
         "enrich_boundary": {
@@ -503,6 +609,7 @@
       "risk": "low",
       "tool": "search_logs",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "search_logs",
         "enrich_boundary": {
@@ -574,6 +681,23 @@
             "staging",
             "dev"
           ],
+          "choice_aliases": {
+            "prod": [
+              "生产",
+              "生产环境",
+              "线上"
+            ],
+            "staging": [
+              "预发",
+              "预发布",
+              "预发环境"
+            ],
+            "dev": [
+              "开发",
+              "开发环境",
+              "dev环境"
+            ]
+          },
           "free_text": false,
           "prompt": null
         }
@@ -581,6 +705,7 @@
       "risk": "low",
       "tool": "check_service_status",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "check_service_status",
         "enrich_boundary": {
@@ -641,6 +766,23 @@
             "staging",
             "dev"
           ],
+          "choice_aliases": {
+            "prod": [
+              "生产",
+              "生产环境",
+              "线上"
+            ],
+            "staging": [
+              "预发",
+              "预发布",
+              "预发环境"
+            ],
+            "dev": [
+              "开发",
+              "开发环境",
+              "dev环境"
+            ]
+          },
           "free_text": false,
           "prompt": null
         },
@@ -659,6 +801,7 @@
       "risk": "low",
       "tool": "list_services",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "list_services",
         "enrich_boundary": {
@@ -731,6 +874,30 @@
             "latency",
             "error_rate"
           ],
+          "choice_aliases": {
+            "cpu": [
+              "CPU",
+              "cpu使用率"
+            ],
+            "memory": [
+              "内存",
+              "内存使用率"
+            ],
+            "qps": [
+              "QPS",
+              "请求量",
+              "每秒请求数"
+            ],
+            "latency": [
+              "延迟",
+              "响应时间",
+              "延时"
+            ],
+            "error_rate": [
+              "错误率",
+              "报错率"
+            ]
+          },
           "free_text": false,
           "prompt": null
         },
@@ -749,6 +916,7 @@
       "risk": "low",
       "tool": "get_metrics",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "get_metrics",
         "enrich_boundary": {
@@ -808,6 +976,20 @@
             "warning",
             "info"
           ],
+          "choice_aliases": {
+            "critical": [
+              "严重",
+              "紧急"
+            ],
+            "warning": [
+              "警告",
+              "告警"
+            ],
+            "info": [
+              "提示",
+              "信息"
+            ]
+          },
           "free_text": false,
           "prompt": null
         },
@@ -826,6 +1008,7 @@
       "risk": "low",
       "tool": "view_alerts",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "view_alerts",
         "enrich_boundary": {
@@ -887,6 +1070,7 @@
       "risk": "medium",
       "tool": "acknowledge_alert",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "acknowledge_alert",
         "enrich_boundary": {
@@ -958,6 +1142,7 @@
       "risk": "medium",
       "tool": "silence_alert",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "silence_alert",
         "enrich_boundary": {
@@ -1029,6 +1214,20 @@
             "P2",
             "P3"
           ],
+          "choice_aliases": {
+            "P0": [
+              "一级"
+            ],
+            "P1": [
+              "二级"
+            ],
+            "P2": [
+              "三级"
+            ],
+            "P3": [
+              "四级"
+            ]
+          },
           "free_text": false,
           "prompt": null
         },
@@ -1047,6 +1246,7 @@
       "risk": "medium",
       "tool": "create_incident",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "create_incident",
         "enrich_boundary": {
@@ -1117,6 +1317,20 @@
             "P2",
             "P3"
           ],
+          "choice_aliases": {
+            "P0": [
+              "一级"
+            ],
+            "P1": [
+              "二级"
+            ],
+            "P2": [
+              "三级"
+            ],
+            "P3": [
+              "四级"
+            ]
+          },
           "free_text": false,
           "prompt": null
         }
@@ -1124,6 +1338,7 @@
       "risk": "medium",
       "tool": "escalate_incident",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "escalate_incident",
         "enrich_boundary": {
@@ -1195,6 +1410,7 @@
       "risk": "low",
       "tool": "run_health_check",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "run_health_check",
         "enrich_boundary": {
@@ -1281,6 +1497,7 @@
       "risk": "low",
       "tool": "query_database",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "query_database",
         "enrich_boundary": {
@@ -1351,6 +1568,7 @@
       "risk": "high",
       "tool": "execute_sql",
       "rule_fast_path": "exact",
+      "group": null,
       "metadata": {
         "imported_from_tool": "execute_sql",
         "enrich_boundary": {
@@ -1424,6 +1642,7 @@
       "risk": "medium",
       "tool": "backup_database",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "backup_database",
         "enrich_boundary": {
@@ -1498,6 +1717,7 @@
       "risk": "high",
       "tool": "restore_database",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "restore_database",
         "enrich_boundary": {
@@ -1567,6 +1787,23 @@
             "staging",
             "dev"
           ],
+          "choice_aliases": {
+            "prod": [
+              "生产",
+              "生产环境",
+              "线上"
+            ],
+            "staging": [
+              "预发",
+              "预发布",
+              "预发环境"
+            ],
+            "dev": [
+              "开发",
+              "开发环境",
+              "dev环境"
+            ]
+          },
           "free_text": false,
           "prompt": null
         }
@@ -1574,6 +1811,7 @@
       "risk": "high",
       "tool": "delete_database",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "delete_database",
         "enrich_boundary": {
@@ -1644,6 +1882,23 @@
             "redis",
             "mongodb"
           ],
+          "choice_aliases": {
+            "mysql": [
+              "MySQL"
+            ],
+            "postgres": [
+              "Postgres",
+              "PostgreSQL",
+              "pg"
+            ],
+            "redis": [
+              "Redis"
+            ],
+            "mongodb": [
+              "MongoDB",
+              "Mongo"
+            ]
+          },
           "free_text": false,
           "prompt": null
         },
@@ -1659,6 +1914,23 @@
             "staging",
             "dev"
           ],
+          "choice_aliases": {
+            "prod": [
+              "生产",
+              "生产环境",
+              "线上"
+            ],
+            "staging": [
+              "预发",
+              "预发布",
+              "预发环境"
+            ],
+            "dev": [
+              "开发",
+              "开发环境",
+              "dev环境"
+            ]
+          },
           "free_text": false,
           "prompt": null
         }
@@ -1666,6 +1938,7 @@
       "risk": "medium",
       "tool": "create_database",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "create_database",
         "enrich_boundary": {
@@ -1738,6 +2011,21 @@
             "TXT",
             "MX"
           ],
+          "choice_aliases": {
+            "A": [
+              "A记录"
+            ],
+            "CNAME": [
+              "别名记录",
+              "CNAME记录"
+            ],
+            "TXT": [
+              "TXT记录"
+            ],
+            "MX": [
+              "MX记录"
+            ]
+          },
           "free_text": false,
           "prompt": "请提供记录类型"
         },
@@ -1764,6 +2052,20 @@
             "update",
             "delete"
           ],
+          "choice_aliases": {
+            "add": [
+              "添加",
+              "新增"
+            ],
+            "update": [
+              "修改",
+              "更新"
+            ],
+            "delete": [
+              "删除",
+              "删掉"
+            ]
+          },
           "free_text": false,
           "prompt": null
         }
@@ -1771,6 +2073,7 @@
       "risk": "high",
       "tool": "manage_dns",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "manage_dns",
         "enriched_by": "llm",
@@ -1825,6 +2128,7 @@
       "risk": "medium",
       "tool": "renew_ssl_certificate",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "renew_ssl_certificate",
         "enrich_boundary": {
@@ -1887,6 +2191,7 @@
       "risk": "low",
       "tool": "check_ssl_expiry",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "check_ssl_expiry",
         "enrich_boundary": {
@@ -1971,6 +2276,7 @@
       "risk": "low",
       "tool": "view_ci_pipeline",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "view_ci_pipeline",
         "enrich_boundary": {
@@ -2042,6 +2348,7 @@
       "risk": "medium",
       "tool": "trigger_ci_build",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "trigger_ci_build",
         "enrich_boundary": {
@@ -2103,6 +2410,7 @@
       "risk": "medium",
       "tool": "cancel_ci_build",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "cancel_ci_build",
         "enrich_boundary": {
@@ -2195,6 +2503,7 @@
       "risk": "medium",
       "tool": "create_pull_request",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "create_pull_request",
         "enrich_boundary": {
@@ -2265,6 +2574,7 @@
       "risk": "high",
       "tool": "merge_pull_request",
       "rule_fast_path": "exact",
+      "group": null,
       "metadata": {
         "imported_from_tool": "merge_pull_request",
         "enrich_boundary": {
@@ -2338,6 +2648,7 @@
       "risk": "low",
       "tool": "review_code",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "review_code",
         "enrich_boundary": {
@@ -2418,6 +2729,7 @@
       "risk": "low",
       "tool": "create_branch",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "create_branch",
         "enrich_boundary": {
@@ -2491,6 +2803,7 @@
       "risk": "high",
       "tool": "delete_branch",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "delete_branch",
         "enrich_boundary": {
@@ -2582,6 +2895,17 @@
             "set",
             "delete"
           ],
+          "choice_aliases": {
+            "set": [
+              "设置",
+              "修改",
+              "更新"
+            ],
+            "delete": [
+              "删除",
+              "移除"
+            ]
+          },
           "free_text": false,
           "prompt": null
         },
@@ -2597,6 +2921,23 @@
             "staging",
             "dev"
           ],
+          "choice_aliases": {
+            "prod": [
+              "生产",
+              "生产环境",
+              "线上"
+            ],
+            "staging": [
+              "预发",
+              "预发布",
+              "预发环境"
+            ],
+            "dev": [
+              "开发",
+              "开发环境",
+              "dev环境"
+            ]
+          },
           "free_text": false,
           "prompt": null
         }
@@ -2604,6 +2945,7 @@
       "risk": "high",
       "tool": "manage_env_vars",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "manage_env_vars",
         "enrich_boundary": {
@@ -2677,6 +3019,7 @@
       "risk": "high",
       "tool": "rotate_secret",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "rotate_secret",
         "enrich_boundary": {
@@ -2766,6 +3109,7 @@
       "risk": "medium",
       "tool": "provision_server",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "provision_server",
         "enrich_boundary": {
@@ -2839,6 +3183,7 @@
       "risk": "high",
       "tool": "destroy_server",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "destroy_server",
         "enrich_boundary": {
@@ -2912,6 +3257,7 @@
       "risk": "high",
       "tool": "ssh_exec_command",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "ssh_exec_command",
         "enrich_boundary": {
@@ -2985,6 +3331,7 @@
       "risk": "low",
       "tool": "check_disk_usage",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "check_disk_usage",
         "enrich_boundary": {
@@ -3056,6 +3403,24 @@
             "tmp",
             "docker_images"
           ],
+          "choice_aliases": {
+            "cache": [
+              "缓存"
+            ],
+            "logs": [
+              "日志",
+              "log"
+            ],
+            "tmp": [
+              "临时文件",
+              "临时目录"
+            ],
+            "docker_images": [
+              "Docker镜像",
+              "镜像",
+              "docker镜像"
+            ]
+          },
           "free_text": false,
           "prompt": null
         }
@@ -3063,6 +3428,7 @@
       "risk": "medium",
       "tool": "clear_disk_cache",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "clear_disk_cache",
         "enrich_boundary": {
@@ -3157,6 +3523,7 @@
       "risk": "medium",
       "tool": "schedule_maintenance",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "schedule_maintenance",
         "enrich_boundary": {
@@ -3241,6 +3608,7 @@
       "risk": "low",
       "tool": "view_audit_log",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "view_audit_log",
         "enrich_boundary": {
@@ -3302,6 +3670,22 @@
             "deny",
             "delete"
           ],
+          "choice_aliases": {
+            "allow": [
+              "允许",
+              "放行",
+              "放通"
+            ],
+            "deny": [
+              "拒绝",
+              "禁止",
+              "拦截"
+            ],
+            "delete": [
+              "删除",
+              "移除"
+            ]
+          },
           "free_text": false,
           "prompt": "请提供操作"
         },
@@ -3338,6 +3722,14 @@
             "tcp",
             "udp"
           ],
+          "choice_aliases": {
+            "tcp": [
+              "TCP"
+            ],
+            "udp": [
+              "UDP"
+            ]
+          },
           "free_text": false,
           "prompt": null
         }
@@ -3345,6 +3737,7 @@
       "risk": "high",
       "tool": "manage_firewall_rule",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "manage_firewall_rule",
         "enrich_boundary": {

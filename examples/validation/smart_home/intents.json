@@ -53,6 +53,7 @@
       "risk": "low",
       "tool": "turn_on_light",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "turn_on_light",
         "enrich_boundary": {
@@ -125,6 +126,7 @@
       "risk": "low",
       "tool": "turn_off_light",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "turn_off_light",
         "enrich_boundary": {
@@ -206,6 +208,18 @@
             "brighter",
             "dimmer"
           ],
+          "choice_aliases": {
+            "brighter": [
+              "亮一点",
+              "调亮",
+              "更亮"
+            ],
+            "dimmer": [
+              "暗一点",
+              "调暗",
+              "更暗"
+            ]
+          },
           "free_text": false,
           "prompt": null
         }
@@ -213,6 +227,7 @@
       "risk": "low",
       "tool": "set_light_brightness",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "set_light_brightness",
         "enrich_boundary": {
@@ -286,6 +301,7 @@
       "risk": "low",
       "tool": "set_light_color",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "set_light_color",
         "enrich_boundary": {
@@ -357,6 +373,7 @@
       "risk": "low",
       "tool": "turn_on_ac",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "turn_on_ac",
         "enrich_boundary": {
@@ -420,6 +437,7 @@
       "risk": "low",
       "tool": "turn_off_ac",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "turn_off_ac",
         "enrich_boundary": {
@@ -492,6 +510,7 @@
       "risk": "low",
       "tool": "set_ac_temperature",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "set_ac_temperature",
         "enrich_boundary": {
@@ -565,6 +584,29 @@
             "fan",
             "auto"
           ],
+          "choice_aliases": {
+            "cool": [
+              "制冷",
+              "冷风",
+              "冷气"
+            ],
+            "heat": [
+              "制热",
+              "热风",
+              "暖气"
+            ],
+            "dry": [
+              "除湿",
+              "抽湿"
+            ],
+            "fan": [
+              "送风",
+              "风扇"
+            ],
+            "auto": [
+              "自动"
+            ]
+          },
           "free_text": false,
           "prompt": "请提供空调模式"
         }
@@ -572,6 +614,7 @@
       "risk": "low",
       "tool": "set_ac_mode",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "set_ac_mode",
         "enrich_boundary": {
@@ -640,6 +683,21 @@
             "sheer",
             "all"
           ],
+          "choice_aliases": {
+            "cloth": [
+              "布帘",
+              "窗帘"
+            ],
+            "sheer": [
+              "纱帘",
+              "白纱"
+            ],
+            "all": [
+              "全部",
+              "所有窗帘",
+              "都打开"
+            ]
+          },
           "free_text": false,
           "prompt": null
         }
@@ -647,6 +705,7 @@
       "risk": "low",
       "tool": "open_curtain",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "open_curtain",
         "enrich_boundary": {
@@ -717,6 +776,21 @@
             "sheer",
             "all"
           ],
+          "choice_aliases": {
+            "cloth": [
+              "布帘",
+              "窗帘"
+            ],
+            "sheer": [
+              "纱帘",
+              "白纱"
+            ],
+            "all": [
+              "全部",
+              "所有窗帘",
+              "都关上"
+            ]
+          },
           "free_text": false,
           "prompt": null
         }
@@ -724,6 +798,7 @@
       "risk": "low",
       "tool": "close_curtain",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "close_curtain",
         "enrich_boundary": {
@@ -799,6 +874,7 @@
       "risk": "low",
       "tool": "set_curtain_position",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "set_curtain_position",
         "enrich_boundary": {
@@ -860,6 +936,7 @@
       "risk": "medium",
       "tool": "lock_door",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "lock_door",
         "enrich_boundary": {
@@ -920,6 +997,7 @@
       "risk": "high",
       "tool": "unlock_door",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "unlock_door",
         "enrich_boundary": {
@@ -979,6 +1057,7 @@
       "risk": "medium",
       "tool": "open_window",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "open_window",
         "enrich_boundary": {
@@ -1040,6 +1119,7 @@
       "risk": "low",
       "tool": "close_window",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "close_window",
         "enrich_boundary": {
@@ -1105,6 +1185,7 @@
       "risk": "low",
       "tool": "start_robot_vacuum",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "start_robot_vacuum",
         "enrich_boundary": {
@@ -1154,6 +1235,7 @@
       "risk": "low",
       "tool": "stop_robot_vacuum",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "stop_robot_vacuum",
         "enrich_boundary": {
@@ -1236,6 +1318,7 @@
       "risk": "low",
       "tool": "play_music",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "play_music",
         "enrich_boundary": {
@@ -1286,6 +1369,7 @@
       "risk": "low",
       "tool": "pause_music",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "pause_music",
         "enrich_boundary": {
@@ -1366,6 +1450,22 @@
             "down",
             "mute"
           ],
+          "choice_aliases": {
+            "up": [
+              "大声点",
+              "调大",
+              "音量加"
+            ],
+            "down": [
+              "小声点",
+              "调小",
+              "音量减"
+            ],
+            "mute": [
+              "静音",
+              "关声音"
+            ]
+          },
           "free_text": false,
           "prompt": null
         }
@@ -1373,6 +1473,7 @@
       "risk": "low",
       "tool": "set_volume",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "set_volume",
         "enrich_boundary": {
@@ -1435,6 +1536,7 @@
       "risk": "low",
       "tool": "turn_on_tv",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "turn_on_tv",
         "enrich_boundary": {
@@ -1495,6 +1597,7 @@
       "risk": "low",
       "tool": "turn_off_tv",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "turn_off_tv",
         "enrich_boundary": {
@@ -1557,6 +1660,7 @@
       "risk": "low",
       "tool": "switch_tv_channel",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "switch_tv_channel",
         "enrich_boundary": {
@@ -1631,6 +1735,7 @@
       "risk": "low",
       "tool": "set_timer",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "set_timer",
         "enriched_by": "llm",
@@ -1688,6 +1793,7 @@
       "risk": "low",
       "tool": "cancel_timer",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "cancel_timer",
         "enrich_boundary": {
@@ -1762,6 +1868,7 @@
       "risk": "low",
       "tool": "set_reminder",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "set_reminder",
         "import_warnings": [
@@ -1838,6 +1945,7 @@
       "risk": "low",
       "tool": "query_weather",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "query_weather",
         "import_warnings": [
@@ -1903,6 +2011,7 @@
       "risk": "low",
       "tool": "query_indoor_temperature",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "query_indoor_temperature",
         "enrich_boundary": {
@@ -1964,6 +2073,7 @@
       "risk": "low",
       "tool": "query_device_status",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "query_device_status",
         "enrich_boundary": {
@@ -2025,6 +2135,7 @@
       "risk": "medium",
       "tool": "activate_scene",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "activate_scene",
         "enrich_boundary": {
@@ -2097,6 +2208,7 @@
       "risk": "medium",
       "tool": "create_scene",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "create_scene",
         "enrich_boundary": {
@@ -2169,6 +2281,7 @@
       "risk": "low",
       "tool": "set_alarm",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "set_alarm",
         "import_warnings": [
@@ -2233,6 +2346,7 @@
       "risk": "low",
       "tool": "cancel_alarm",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "cancel_alarm",
         "enrich_boundary": {
@@ -2295,6 +2409,7 @@
       "risk": "medium",
       "tool": "navigate_to",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "navigate_to",
         "enrich_boundary": {
@@ -2355,6 +2470,7 @@
       "risk": "low",
       "tool": "query_traffic",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "query_traffic",
         "enrich_boundary": {
@@ -2426,6 +2542,7 @@
       "risk": "medium",
       "tool": "call_contact",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "call_contact",
         "enrich_boundary": {
@@ -2497,6 +2614,7 @@
       "risk": "medium",
       "tool": "send_message",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "send_message",
         "enrich_boundary": {
@@ -2569,6 +2687,7 @@
       "risk": "low",
       "tool": "set_seat_heating",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "set_seat_heating",
         "enriched_by": "llm",
@@ -2622,6 +2741,7 @@
       "risk": "low",
       "tool": "query_air_quality",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "query_air_quality",
         "enrich_boundary": {

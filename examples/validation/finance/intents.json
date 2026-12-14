@@ -43,6 +43,7 @@
       "risk": "low",
       "tool": "query_balance",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "query_balance",
         "enrich_boundary": {
@@ -106,6 +107,7 @@
       "risk": "low",
       "tool": "query_account_detail",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "query_account_detail",
         "enrich_boundary": {
@@ -201,6 +203,7 @@
       "risk": "high",
       "tool": "transfer_money",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "transfer_money",
         "enrich_boundary": {
@@ -276,6 +279,7 @@
       "risk": "low",
       "tool": "query_transfer_record",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "query_transfer_record",
         "import_warnings": [
@@ -339,6 +343,26 @@
             "phone",
             "broadband"
           ],
+          "choice_aliases": {
+            "water": [
+              "水费"
+            ],
+            "electricity": [
+              "电费"
+            ],
+            "gas": [
+              "燃气费",
+              "煤气费"
+            ],
+            "phone": [
+              "话费",
+              "手机费"
+            ],
+            "broadband": [
+              "宽带费",
+              "网费"
+            ]
+          },
           "free_text": false,
           "prompt": "请提供账单类型"
         },
@@ -368,6 +392,7 @@
       "risk": "high",
       "tool": "pay_bill",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "pay_bill",
         "enrich_boundary": {
@@ -429,6 +454,26 @@
             "phone",
             "broadband"
           ],
+          "choice_aliases": {
+            "water": [
+              "水费"
+            ],
+            "electricity": [
+              "电费"
+            ],
+            "gas": [
+              "燃气费",
+              "煤气费"
+            ],
+            "phone": [
+              "话费",
+              "手机费"
+            ],
+            "broadband": [
+              "宽带费",
+              "网费"
+            ]
+          },
           "free_text": false,
           "prompt": "请提供账单类型"
         }
@@ -436,6 +481,7 @@
       "risk": "low",
       "tool": "query_bill",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "query_bill",
         "enrich_boundary": {
@@ -509,6 +555,7 @@
       "risk": "high",
       "tool": "buy_fund",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "buy_fund",
         "enrich_boundary": {
@@ -605,6 +652,7 @@
       "risk": "high",
       "tool": "redeem_fund",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "redeem_fund",
         "enrich_boundary": {
@@ -667,6 +715,7 @@
       "risk": "low",
       "tool": "query_fund_holdings",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "query_fund_holdings",
         "enrich_boundary": {
@@ -730,6 +779,7 @@
       "risk": "low",
       "tool": "query_fund_nav",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "query_fund_nav",
         "enrich_boundary": {
@@ -814,6 +864,7 @@
       "risk": "high",
       "tool": "place_stock_order",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "place_stock_order",
         "enrich_boundary": {
@@ -898,6 +949,7 @@
       "risk": "high",
       "tool": "sell_stock",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "sell_stock",
         "enrich_boundary": {
@@ -957,6 +1009,7 @@
       "risk": "low",
       "tool": "query_stock_price",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "query_stock_price",
         "enrich_boundary": {
@@ -1009,6 +1062,7 @@
       "risk": "low",
       "tool": "query_stock_holdings",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "query_stock_holdings",
         "enrich_boundary": {
@@ -1082,6 +1136,7 @@
       "risk": "medium",
       "tool": "open_deposit",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "open_deposit",
         "enrich_boundary": {
@@ -1134,6 +1189,7 @@
       "risk": "low",
       "tool": "query_deposit",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "query_deposit",
         "enrich_boundary": {
@@ -1206,6 +1262,7 @@
       "risk": "high",
       "tool": "withdraw_deposit",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "withdraw_deposit",
         "enrich_boundary": {
@@ -1290,6 +1347,7 @@
       "risk": "medium",
       "tool": "apply_loan",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "apply_loan",
         "enrich_boundary": {
@@ -1339,6 +1397,7 @@
       "risk": "low",
       "tool": "query_loan",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "query_loan",
         "enrich_boundary": {
@@ -1402,6 +1461,7 @@
       "risk": "high",
       "tool": "repay_loan",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "repay_loan",
         "enrich_boundary": {
@@ -1467,6 +1527,7 @@
       "risk": "low",
       "tool": "query_credit_card_bill",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "query_credit_card_bill",
         "enrich_boundary": {
@@ -1542,6 +1603,7 @@
       "risk": "high",
       "tool": "repay_credit_card",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "repay_credit_card",
         "enrich_boundary": {
@@ -1593,6 +1655,7 @@
       "risk": "low",
       "tool": "query_credit_limit",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "query_credit_limit",
         "enrich_boundary": {
@@ -1655,6 +1718,7 @@
       "risk": "medium",
       "tool": "freeze_card",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "freeze_card",
         "enrich_boundary": {
@@ -1715,6 +1779,7 @@
       "risk": "medium",
       "tool": "unfreeze_card",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "unfreeze_card",
         "enrich_boundary": {
@@ -1775,6 +1840,7 @@
       "risk": "high",
       "tool": "report_lost_card",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "report_lost_card",
         "enrich_boundary": {
@@ -1835,6 +1901,7 @@
       "risk": "low",
       "tool": "query_exchange_rate",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "query_exchange_rate",
         "enrich_boundary": {
@@ -1915,6 +1982,18 @@
             "buy",
             "sell"
           ],
+          "choice_aliases": {
+            "buy": [
+              "购汇",
+              "买入",
+              "买"
+            ],
+            "sell": [
+              "结汇",
+              "卖出",
+              "卖"
+            ]
+          },
           "free_text": false,
           "prompt": null
         }
@@ -1922,6 +2001,7 @@
       "risk": "high",
       "tool": "exchange_currency",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "exchange_currency",
         "enrich_boundary": {
@@ -1972,6 +2052,7 @@
       "risk": "low",
       "tool": "query_gold_price",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "query_gold_price",
         "enrich_boundary": {
@@ -2045,6 +2126,7 @@
       "risk": "high",
       "tool": "buy_gold",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "buy_gold",
         "enrich_boundary": {
@@ -2126,6 +2208,18 @@
             "above",
             "below"
           ],
+          "choice_aliases": {
+            "above": [
+              "高于",
+              "超过",
+              "涨到"
+            ],
+            "below": [
+              "低于",
+              "跌破",
+              "跌到"
+            ]
+          },
           "free_text": false,
           "prompt": null
         }
@@ -2133,6 +2227,7 @@
       "risk": "low",
       "tool": "set_price_alert",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "set_price_alert",
         "enrich_boundary": {
@@ -2197,6 +2292,7 @@
       "risk": "low",
       "tool": "cancel_price_alert",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "cancel_price_alert",
         "enrich_boundary": {
@@ -2279,6 +2375,7 @@
       "risk": "low",
       "tool": "query_transaction_history",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "query_transaction_history",
         "import_warnings": [
@@ -2345,6 +2442,7 @@
       "risk": "low",
       "tool": "query_income_expense",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "query_income_expense",
         "enrich_boundary": {
@@ -2418,6 +2516,7 @@
       "risk": "low",
       "tool": "set_budget",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "set_budget",
         "enrich_boundary": {
@@ -2478,6 +2577,7 @@
       "risk": "low",
       "tool": "query_budget",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "query_budget",
         "enrich_boundary": {
@@ -2530,6 +2630,7 @@
       "risk": "medium",
       "tool": "apply_credit_card",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "apply_credit_card",
         "enrich_boundary": {
@@ -2580,6 +2681,7 @@
       "risk": "low",
       "tool": "query_points",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "query_points",
         "enrich_boundary": {
@@ -2653,6 +2755,7 @@
       "risk": "medium",
       "tool": "redeem_points",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "redeem_points",
         "enrich_boundary": {
@@ -2725,6 +2828,7 @@
       "risk": "low",
       "tool": "query_wealth_product",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "query_wealth_product",
         "enrich_boundary": {
@@ -2797,6 +2901,7 @@
       "risk": "high",
       "tool": "buy_wealth_product",
       "rule_fast_path": "exact",
+      "group": null,
       "metadata": {
         "imported_from_tool": "buy_wealth_product",
         "enrich_boundary": {

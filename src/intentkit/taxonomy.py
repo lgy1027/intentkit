@@ -49,9 +49,12 @@ def _validate_slot(spec: IntentSpec, slot: SlotSpec) -> None:
         raise ValueError(f"intent {spec.name}: slot name must be a non-empty string")
     if not isinstance(slot.description, str):
         raise ValueError(f"{owner}: description must be a string")
-    for flag in ("required", "free_text"):
+    for flag in ("required", "free_text", "soft_required"):
         if not isinstance(getattr(slot, flag), bool):
             raise ValueError(f"{owner}: {flag} must be a bool")
+    if slot.default is not None and not isinstance(
+            slot.default, (str, int, float, bool)):
+        raise ValueError(f"{owner}: default must be a plain scalar or null")
     if slot.type not in SLOT_TYPES:
         raise ValueError(
             f"{owner}: type must be one of {SLOT_TYPES}, got {slot.type!r}"
@@ -69,6 +72,35 @@ def _validate_slot(spec: IntentSpec, slot: SlotSpec) -> None:
             raise ValueError(f"{owner}: choices must be a list of non-empty strings")
     if slot.prompt is not None and not isinstance(slot.prompt, str):
         raise ValueError(f"{owner}: prompt must be a string or null")
+    aliases = slot.choice_aliases
+    if aliases is None:
+        slot.choice_aliases = {}
+        aliases = slot.choice_aliases
+    if not isinstance(aliases, dict):
+        raise ValueError(f"{owner}: choice_aliases must be an object")
+    seen_alias: dict[str, str] = {}
+    for code, surfaces in aliases.items():
+        if not slot.choices or code not in slot.choices:
+            raise ValueError(
+                f"{owner}: choice_aliases key {code!r} is not a choice")
+        if isinstance(surfaces, tuple):
+            surfaces = list(surfaces)
+            aliases[code] = surfaces
+        if not isinstance(surfaces, list) or not all(
+                isinstance(a, str) and a.strip() for a in surfaces):
+            raise ValueError(
+                f"{owner}: choice_aliases[{code!r}] must be a list of "
+                f"non-empty strings")
+        for alias in surfaces:
+            if alias in slot.choices and alias != code:
+                raise ValueError(
+                    f"{owner}: alias {alias!r} collides with another "
+                    f"choice code")
+            owner_code = seen_alias.setdefault(alias.lower(), code)
+            if owner_code != code:
+                raise ValueError(
+                    f"{owner}: alias {alias!r} maps to both "
+                    f"{owner_code!r} and {code!r}")
 
 
 class Taxonomy:
@@ -175,7 +207,7 @@ class Taxonomy:
             if not spec.examples:
                 warnings.append(f"{spec.name}: no examples")
             for slot in spec.slots:
-                if slot.required and not slot.prompt:
+                if slot.blocking and not slot.prompt:
                     warnings.append(
                         f"{spec.name}.{slot.name}: required slot without prompt"
                     )

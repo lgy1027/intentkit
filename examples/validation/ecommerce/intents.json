@@ -43,6 +43,7 @@
       "risk": "low",
       "tool": "query_order",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "query_order",
         "enrich_boundary": {
@@ -106,6 +107,7 @@
       "risk": "low",
       "tool": "query_logistics",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "query_logistics",
         "enriched_by": "llm",
@@ -160,6 +162,32 @@
             "cancelled",
             "after_sales"
           ],
+          "choice_aliases": {
+            "pending_payment": [
+              "待付款",
+              "未付款"
+            ],
+            "pending_shipment": [
+              "待发货",
+              "未发货"
+            ],
+            "shipped": [
+              "已发货",
+              "运输中"
+            ],
+            "completed": [
+              "已完成",
+              "已收货"
+            ],
+            "cancelled": [
+              "已取消",
+              "取消"
+            ],
+            "after_sales": [
+              "售后",
+              "售后中"
+            ]
+          },
           "free_text": false,
           "prompt": null
         },
@@ -178,6 +206,7 @@
       "risk": "low",
       "tool": "list_orders",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "list_orders",
         "enrich_boundary": {
@@ -250,6 +279,7 @@
       "risk": "high",
       "tool": "cancel_order",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "cancel_order",
         "enrich_boundary": {
@@ -333,6 +363,7 @@
       "risk": "high",
       "tool": "apply_refund",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "apply_refund",
         "enrich_boundary": {
@@ -419,6 +450,7 @@
       "risk": "high",
       "tool": "apply_return_refund",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "apply_return_refund",
         "enrich_boundary": {
@@ -481,6 +513,7 @@
       "risk": "low",
       "tool": "query_refund_progress",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "query_refund_progress",
         "enriched_by": "llm",
@@ -557,6 +590,7 @@
       "risk": "medium",
       "tool": "apply_exchange",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "apply_exchange",
         "enrich_boundary": {
@@ -631,6 +665,7 @@
       "risk": "medium",
       "tool": "modify_shipping_address",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "modify_shipping_address",
         "enrich_boundary": {
@@ -716,6 +751,7 @@
       "risk": "medium",
       "tool": "modify_receiver_info",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "modify_receiver_info",
         "enrich_boundary": {
@@ -776,6 +812,7 @@
       "risk": "low",
       "tool": "urge_shipment",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "urge_shipment",
         "enriched_by": "llm",
@@ -831,6 +868,7 @@
       "risk": "low",
       "tool": "urge_delivery",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "urge_delivery",
         "enrich_boundary": {
@@ -904,6 +942,7 @@
       "risk": "low",
       "tool": "query_product",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "query_product",
         "enrich_boundary": {
@@ -986,6 +1025,28 @@
             "sales",
             "rating"
           ],
+          "choice_aliases": {
+            "price_asc": [
+              "价格从低到高",
+              "最便宜",
+              "价格升序"
+            ],
+            "price_desc": [
+              "价格从高到低",
+              "最贵",
+              "价格降序"
+            ],
+            "sales": [
+              "销量",
+              "销量最高",
+              "卖得最好"
+            ],
+            "rating": [
+              "评分",
+              "好评",
+              "评价最高"
+            ]
+          },
           "free_text": false,
           "prompt": null
         }
@@ -993,6 +1054,7 @@
       "risk": "low",
       "tool": "search_product",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "search_product",
         "enrich_boundary": {
@@ -1054,6 +1116,7 @@
       "risk": "low",
       "tool": "compare_products",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "compare_products",
         "enrich_boundary": {
@@ -1127,6 +1190,7 @@
       "risk": "low",
       "tool": "query_stock",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "query_stock",
         "enriched_by": "llm",
@@ -1182,6 +1246,7 @@
       "risk": "low",
       "tool": "query_promotion",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "query_promotion",
         "enrich_boundary": {
@@ -1239,6 +1304,20 @@
             "used",
             "expired"
           ],
+          "choice_aliases": {
+            "unused": [
+              "未使用",
+              "可用"
+            ],
+            "used": [
+              "已使用",
+              "已用"
+            ],
+            "expired": [
+              "已过期",
+              "过期"
+            ]
+          },
           "free_text": false,
           "prompt": null
         }
@@ -1246,6 +1325,7 @@
       "risk": "low",
       "tool": "query_coupon",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "query_coupon",
         "enrich_boundary": {
@@ -1307,6 +1387,7 @@
       "risk": "low",
       "tool": "claim_coupon",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "claim_coupon",
         "enrich_boundary": {
@@ -1356,6 +1437,7 @@
       "risk": "low",
       "tool": "query_points",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "query_points",
         "enrich_boundary": {
@@ -1428,6 +1510,7 @@
       "risk": "high",
       "tool": "redeem_points",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "redeem_points",
         "enrich_boundary": {
@@ -1478,6 +1561,7 @@
       "risk": "low",
       "tool": "query_balance",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "query_balance",
         "enrich_boundary": {
@@ -1564,6 +1648,7 @@
       "risk": "low",
       "tool": "add_to_cart",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "add_to_cart",
         "enrich_boundary": {
@@ -1616,6 +1701,7 @@
       "risk": "low",
       "tool": "query_cart",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "query_cart",
         "enrich_boundary": {
@@ -1681,6 +1767,7 @@
       "risk": "high",
       "tool": "remove_from_cart",
       "rule_fast_path": "exact",
+      "group": null,
       "metadata": {
         "imported_from_tool": "remove_from_cart",
         "enrich_boundary": {
@@ -1743,6 +1830,7 @@
       "risk": "high",
       "tool": "checkout_cart",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "checkout_cart",
         "enrich_boundary": {
@@ -1827,6 +1915,7 @@
       "risk": "high",
       "tool": "buy_now",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "buy_now",
         "enrich_boundary": {
@@ -1888,6 +1977,7 @@
       "risk": "low",
       "tool": "query_invoice",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "query_invoice",
         "enrich_boundary": {
@@ -1957,6 +2047,22 @@
             "company",
             "vat_special"
           ],
+          "choice_aliases": {
+            "personal": [
+              "个人",
+              "个人发票"
+            ],
+            "company": [
+              "公司",
+              "企业",
+              "公司发票"
+            ],
+            "vat_special": [
+              "增值税专用发票",
+              "专票",
+              "增值税专票"
+            ]
+          },
           "free_text": false,
           "prompt": null
         },
@@ -1986,6 +2092,7 @@
       "risk": "medium",
       "tool": "apply_invoice",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "apply_invoice",
         "enrich_boundary": {
@@ -2060,6 +2167,7 @@
       "risk": "medium",
       "tool": "modify_invoice_title",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "modify_invoice_title",
         "enrich_boundary": {
@@ -2121,6 +2229,7 @@
       "risk": "low",
       "tool": "transfer_to_human",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "transfer_to_human",
         "enrich_boundary": {
@@ -2192,6 +2301,7 @@
       "risk": "medium",
       "tool": "file_complaint",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "file_complaint",
         "enrich_boundary": {
@@ -2276,6 +2386,7 @@
       "risk": "medium",
       "tool": "submit_review",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "submit_review",
         "enrich_boundary": {
@@ -2336,6 +2447,7 @@
       "risk": "low",
       "tool": "query_after_sales_policy",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "query_after_sales_policy",
         "enrich_boundary": {
@@ -2410,6 +2522,7 @@
       "risk": "low",
       "tool": "query_warranty",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "query_warranty",
         "enrich_boundary": {
@@ -2483,6 +2596,7 @@
       "risk": "medium",
       "tool": "apply_repair",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "apply_repair",
         "enrich_boundary": {
@@ -2554,6 +2668,28 @@
             "wrong_item",
             "leaking"
           ],
+          "choice_aliases": {
+            "damaged": [
+              "损坏",
+              "破损",
+              "坏了"
+            ],
+            "missing_item": [
+              "少件",
+              "缺件",
+              "漏发"
+            ],
+            "wrong_item": [
+              "发错货",
+              "错发",
+              "发错"
+            ],
+            "leaking": [
+              "漏液",
+              "泄漏",
+              "漏了"
+            ]
+          },
           "free_text": false,
           "prompt": null
         },
@@ -2572,6 +2708,7 @@
       "risk": "medium",
       "tool": "report_damaged_item",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "report_damaged_item",
         "enriched_by": "llm",
@@ -2648,6 +2785,7 @@
       "risk": "medium",
       "tool": "reschedule_delivery",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "reschedule_delivery",
         "enrich_boundary": {
@@ -2712,6 +2850,7 @@
       "risk": "low",
       "tool": "query_pickup_code",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "query_pickup_code",
         "enrich_boundary": {
@@ -2785,6 +2924,7 @@
       "risk": "low",
       "tool": "query_store_info",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "query_store_info",
         "enrich_boundary": {
@@ -2867,6 +3007,7 @@
       "risk": "medium",
       "tool": "book_installation",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "book_installation",
         "enrich_boundary": {
@@ -2919,6 +3060,7 @@
       "risk": "low",
       "tool": "query_membership",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "query_membership",
         "enrich_boundary": {

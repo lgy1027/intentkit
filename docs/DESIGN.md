@@ -1,13 +1,24 @@
 # intentkit 设计文档
 
-> 适用版本：**0.3.0**。本文描述当前版本的定位、契约、意图定义格式、
+> 适用版本：**0.4.0**。本文描述当前版本的定位、契约、意图定义格式、
 > 识别流程、状态机、置信度与校准、安全边界，以及关键架构决策的理由。
 > 使用方法见 [USAGE.md](USAGE.md)，多意图细节见
 > [MULTI-INTENT.md](MULTI-INTENT.md)，槽位规范化细节见
 > [SLOT-NORMALIZATION.md](SLOT-NORMALIZATION.md)，验证数字见
-> [VALIDATION-8-SCENARIOS.md](VALIDATION-8-SCENARIOS.md)。
+> [VALIDATION-8-SCENARIOS.md](VALIDATION-8-SCENARIOS.md)，公平基准见
+> [BENCHMARK-FC.md](BENCHMARK-FC.md)。
 > [DESIGN-v1.md](DESIGN-v1.md) 是早期设计稿，保留作历史记录；
-> 与本文冲突时以本文和 0.3.0 代码为准。
+> 与本文冲突时以本文和 0.4.0 代码为准。
+
+![intentkit v0.4 架构](architecture.png)
+
+**整体架构核心未变**：契约 + 意图定义格式 + 评估闭环、工具定义
+外置（意图在内、工具在外）、框架无状态（state 由调用方持久化）。
+v0.4 演进的是**生产级边界层**——安全（state 信封、allowed_intents
+白名单、ReplayGuard 防重放）、隔离（namespace 硬隔离）、热更新
+（不可变快照原子替换）、性能（整句优先、片段并行、max_llm_calls
+硬上限）——以及多轮机制补强（Pending 四态裁决、队头独立门控、
+结果实体投影）。核心不变、边界加固，是这一版的全部故事。
 
 ## 1. 定位
 
@@ -104,7 +115,9 @@ result = engine.recognize("晴天", state=result.next_state)
 | `text` | `str` | ✓ | 用户本轮话语。超过 `Engine(max_text_chars=2000)`（默认）会被截断并在 trace 注明 |
 | `state` | `dict` | | 上一轮返回的 `next_state`，原样传回；首轮传 `{}` 或省略。当作不透明值存取，不要解析、不要改 |
 | `history` | `list[dict]` | | 可选对话历史，元素形如 `{"role": "user", "content": "..."}`，给 LLM 后端做指代理解；后端只取最近几轮且有长度上限 |
-| `metadata` | `dict` | | 可选元数据。框架识别的键：`queue_fill`（给队列子意图注入依赖槽位，§7.6）、`session_id`（日志回流时关联会话）；其余键框架不解释，随请求传给后端 |
+| `metadata` | `dict` | | 可选元数据。框架识别的键：`queue_fill`（给队列子意图注入依赖槽位，§7.6）、`session_id`（日志回流时关联会话）、`context_entities`（宿主投影的结果实体，§7.5）、`allowed_intents`（白名单的 metadata 入口）；其余键框架不解释，随请求传给后端 |
+| `allowed_intents` | `list[str]` | | 本轮可用意图白名单（RBAC/登录态/流程阶段裁剪）。两级路由与 prompt 拼装前过滤，规则/LLM/pending 裁决/残余探针/队列全覆盖，白名单外意图不可达；中途降权剥离 pending 流程、队列项降 fallback 永不执行。未知意图名抛 `ValueError`，空列表 = 无意图可达 |
+| `namespace` | `str` | | 目标 namespace（多租户硬隔离，§6.1）。不传落 `"default"`；未注册抛 `NamespaceNotFoundError`，不静默回退到别的租户注册表 |
 | `multi_intent` | `bool` | | 单次覆盖复合请求拆分开关；省略时用 `Engine(multi_intent=True)` 的默认值 |
 | `residual_probe` | `bool` | | 单次覆盖残余扫描探针开关；省略时用 `Engine(residual_probe=True)` 的默认值 |
 | `timeout` | `float` | | 仅 `recognize_async`：单次主后端调用超时（秒）。`None` 用 `Engine(backend_timeout=...)`，`<=0` 关闭。超时不抛异常，本轮降级为规则候选并写 trace；`CancelledError` 一律向上传播 |
@@ -118,9 +131,11 @@ calibrator=..., state_secret=..., ...)`），未知参数直接 `TypeError`。
 没有配置对象、没有 `**overrides` 第二通道（ADR-3）。
 
 线程安全：一个 Engine 可被多线程并发 `recognize()`——每轮状态只走
-参数/返回值，trace 随结果传递，不用共享可变属性。前提：taxonomy
-不得并发修改（`register()` 与识别并发不支持，换 taxonomy 就新建
-Engine），且 recognizer/`chat_fn` 本身线程安全。
+参数/返回值，trace 随结果传递，不用共享可变属性。taxonomy 是
+不可变快照的一部分（§6.1）：识别入口钉住当前快照引用整请求只读，
+`reload()` 旁路构建校验后原子替换指针，在飞请求不撕裂、读无锁；
+原地改 taxonomy 不再自动生效，变更走 `reload`。前提仅剩
+recognizer/`chat_fn` 本身线程安全。
 
 ### 2.2 输出
 
@@ -140,7 +155,7 @@ Engine），且 recognizer/`chat_fn` 本身线程安全。
 | `source` | `str` | 做最终判断的阶段，如 `rule`（规则快通道）、`llm`（主后端）、`state`（上下文层） |
 | `next_state` | `dict` | 下一轮要传回的状态，格式见 §2.3。调用方存下来、原样传回 |
 | `trace` | `list[TraceStep]` | 每阶段的 `stage`/`detail`/`latency_ms`，线上可观测；降级、丢弃、截断都在这里说明，不静默 |
-| `metadata` | `dict` | 附加信息，如 `cancelled_intent`（被取消的意图）、`unfulfilled`（未办成的子意图 id 列表）、`dropped_queue`（话题切换放弃的队列）、`residual_probe`（探针命中信息）、`log_id`（开启日志时） |
+| `metadata` | `dict` | 附加信息，如 `cancelled_intent`（被取消的意图）、`unfulfilled`（未办成的子意图 id 列表）、`dropped_queue`（话题切换放弃的队列）、`residual_probe`（探针命中信息）、`log_id`（开启日志时）、`namespace`/`registry_version`（本轮服务的快照）、`llm_calls`（`{used, limit, exceeded}` 调用预算账）、`state_reset_reason`（`expired`/`schema_drift` 平滑重置）、`state_rejected_reason`（验签/跨 ns 严格拒绝）、`replay_blocked`（高危确认重放被拦） |
 
 `action` 五选一：
 
@@ -195,18 +210,30 @@ Engine），且 recognizer/`chat_fn` 本身线程安全。
 唯一格式，空状态是 `{}`：
 
 ```json
-{"v": 1, "context": {...}, "queue": {...}, "_sig": "..."}
+{"v": 1, "ns": "default", "schema_hash": "…", "exp": 1765689600,
+ "nonce": "…", "context": {...}, "queue": {...}, "_sig": "..."}
 ```
 
 - `v`：格式版本，当前恒为 `1`（`intentkit.STATE_VERSION`）；
+- `ns` / `schema_hash` / `exp` / `nonce`：**state 信封**（§9.1）——
+  所属 namespace、结构契约哈希、过期时间戳、本次签发的随机 id，
+  全部进 HMAC 签名覆盖；
 - `context`：上下文命名空间，上下文层拥有（待确认、待补槽、待澄清、
-  上一意图等键，§7）；
-- `queue`：队列命名空间，仅复合请求进行中时出现，队列管理器拥有；
+  上一意图、`recent_entities` 结果实体缓冲等键，§7）；
+- `queue`：队列命名空间，仅复合请求进行中时出现，队列管理器拥有，
+  暴露 `remaining`/`in_flight`/`depth`；
 - `_sig`：HMAC 签名，仅配置了 `state_secret` 时出现（§9.1）。
 
-调用方不需要理解内部结构，存下来传回即可。**无 `v`、版本不识别、
-带未知顶层键、或命名空间形状不对的 state，整包丢弃**并在 trace
-说明、按空状态处理——不猜、不升级、没有旧格式兼容（ADR-3）。
+调用方不需要理解内部结构，存下来传回即可。校验顺序固定
+「安全拦截在前、平滑重置在后」：① HMAC 验签 → ② ns 匹配
+（①②失败严格整包拒绝，`metadata.state_rejected_reason`）→
+③ exp 过期 → ④ schema_hash 漂移（③④失败平滑清空
+pending/queue/recent_entities 按全新首轮处理，
+`metadata.state_reset_reason`）→ ⑤ 高危 confirm→execute 时
+ReplayGuard 消费 nonce。畸形 context（已知键类型不对）整包丢弃
+重置，永不抛异常。v0.3 无信封 state：未设密钥或同密钥签名时
+平滑接受续用；v0.4 新启用密钥时旧未签名 state 明确拒绝重置
+（迁移说明见 CHANGELOG）。
 
 ## 3. 意图定义格式
 
@@ -284,6 +311,8 @@ Engine），且 recognizer/`chat_fn` 本身线程安全。
 | `type` | | `"string"` | 值类型，见下。只有声明了非 string 类型的槽位会被规范化 |
 | `pattern` | | `None` | 正则抽取，一个捕获组（或与槽位同名的命名组）。优先于类型抽取器；加载期做 ReDoS 检查 |
 | `choices` | | `None` | 允许值枚举，抽到的值不在列表内会被拒绝。`type="enum"` 时必填 |
+| `choice_aliases` | | `{}` | 枚举双语别名 `code -> [中文说法]`（如 `annual -> [年假, 年休假]`）。抽取/校验/grounding 一律先归一到 code，LLM prompt 以 `annual(年假)` 对照呈现并要求填 code。importer 解析 schema 标签、enrich 自动生成补齐——Schema 英文枚举与中文说法不一致曾制造大批假 `missing_slots` |
+| `soft_required` | | `false` | 软必填：缺失不阻塞 execute/confirm。importer 把带 `default` 的字段与 `reason`/`remark`/`note` 类说明字段导入为软必填（导入期分级，不在运行态绕确认门控）；决定动作目标与影响范围的核心字段保持硬必填 |
 | `free_text` | | `false` | 自由文本槽位（歌名、搜索词）：系统明确在等这个槽位时，整句回复就是值 |
 | `prompt` | | `None` | 缺失时追问话术，如"想听什么歌?" |
 
@@ -349,7 +378,13 @@ trace，不丢槽。相对日期的参考时间用 `Engine(now_fn=...)` 注入
 工具清单的 `group`/`category` 透传为意图 `group`。MCP 风格
 `inputSchema` 与 OpenAI function 风格都吃，槽位类型从 JSON Schema 的
 type/format 推断。生成物是草稿：风险默认 `low`，示例/关键词/风险需要
-人工补或走自动 enrichment（§4.2）。
+人工补或走自动 enrichment（§4.2）。导入期做**必填分级**：
+带 `default` 的字段自动降非阻塞（默认值在槽位补全时填入）、
+`reason`/`remark`/`note` 类说明字段标 `soft_required`，
+只有核心字段保持硬必填——工具 schema 里误标的 required 不该
+在运行态堵住确认（§3.2）。枚举的中文标签
+（`x-enum-labels`/`enumDescriptions`/描述配对）解析为
+`choice_aliases`。
 
 畸形 schema 不静默丢弃：`required` 里不在 `properties` 的参数仍生成
 必填槽位，布尔/非对象 schema 容错处理，所有修复记录在
@@ -410,6 +445,18 @@ type/format 推断。生成物是草稿：风险默认 `low`，示例/关键词/
 
 话题切换探针默认只用规则快通道，不唤醒主后端——等槽位不该每轮花
 一次模型调用；`Engine(probe_with_backend=True)` 可开启后端探针。
+
+**Pending 四态裁决器**（v0.4，多轮归因后合并「填槽补抽」与
+「吞句防护」）：pending 态的启发式填槽先过快通道门禁——短输入、
+无改口/取消/新动作特征词、确定性抽中缺失槽、抽中值残余覆盖率
+>60%，四条全过才直接填；取消捷径加纯度检查（剥离取消词后残余
+为 0 才短路，「算了不查机票了，帮我订个酒店」不短路）。未过
+快通道的复杂句升级一次 LLM **四态裁决**：
+`FILL_OR_CORRECT`（补齐或覆盖改口）/ `CANCEL`（纯取消）/
+`SWITCH_INTENT`（放弃 pending、整句重入正常路由，pending 挂起）/
+`CANCEL_AND_SWITCH`（明示取消并把新请求送入路由）。无 LLM 后端
+时保守降级：特征句/长句/低覆盖不整句吞为自由文本槽值。简单回答
+仍走快通道，只有复杂 pending 句多一次极简 prompt 调用。
 
 上下文层能直接给出结果时（确认答复、补槽完成、取消等），本轮到此
 结束，不再走第 2–4 步；但补槽完成、改口等"组装出 execute"的路径
@@ -483,6 +530,19 @@ await；只实现同步 `recognize()` 的后端会被卸载到线程，不堵事
 八场景同素材 A/B：prompt token 合计 -45.1%，准确率差 ≤0.004，
 代价是调用数约翻倍、延迟上升（§10）。
 
+**延迟账本与 P95 优化**（v0.4，诊断见
+[P95-DIAGNOSIS.md](P95-DIAGNOSIS.md)）：尾延迟真凶不是单跳慢，
+是调用次数串行累加——带逗号长句被弱拆分试探出 6–10 跳。对策
+三件：**整句优先**（先整句识别，仅显式并列连接词/多动作特征且
+确有未覆盖残余才拆；探针只探强信号、残余段须请求形、至多试
+2 个信号）、**片段并行**（真拆 2–3 段并发上限 3，同步线程池/
+异步 gather，保序）、**收紧二次兜底**（仅 Stage1 分差过小或
+Stage2 低置信且含明确动作信号才全量复核，明确闲聊/域外短路
+unknown）。另有 `max_llm_calls` 硬上限（全量档 3、两级档 4，
+整句+片段+探针+pending 全计数），超限显式降级并在
+`metadata["llm_calls"]` 记账，不静默花费。验收：全量档 P95
+5.81s→2.88s、两级 11.16s→3.97s，准确率不降（§10）。
+
 级联（规则→小模型→LLM 长尾）是可选组合方式（插件
 `CascadeRecognizer`），不是默认；只有评估数据显示单后端不够时才上。
 
@@ -539,9 +599,10 @@ await；只实现同步 `recognize()` 的后端会被卸载到线程，不堵事
                                        ▼
   taxonomy ──► Engine（编排 + 封印，显式 kwargs 配置）
                  ├─ context.py    待填槽位/取消/切换/确认/改口/挂起
-                 ├─ queue.py      多意图队列推进/序列化
+                 ├─ queue.py      多意图队列推进/队头门控
                  ├─ probe.py      残余探针决策（信号扫描在 multi.py）
-                 ├─ state.py      SessionState v1 + HMAC 签名/验签
+                 ├─ snapshot.py   不可变快照/原子热更新/回滚
+                 ├─ state.py      SessionState v1 + 信封/HMAC/ReplayGuard
                  ├─ slots.py      槽位抽取/校验/grounding
                  ├─ policy.py     决策策略（纯函数）
                  ├─ groups.py     路由分组（group 字段/自动聚类）
@@ -566,7 +627,8 @@ await；只实现同步 `recognize()` 的后端会被卸载到线程，不堵事
 | `queue.py` | 队列命名空间的拥有者：复合结果组装、队列轮次推进、整队取消、依赖填充 | context（取消判定）、multi、policy、slots |
 | `probe.py` | 残余探针决策：何时探、拆分校验、强信号降级为明示 clarify/confirm | multi（信号扫描）、policy、slots |
 | `multi.py` | 复合拆分（强/弱连接词、条件句不拆）、残余信号扫描、段校验 | models |
-| `state.py` | `SessionState` 结构/版本 + `StateCodec` HMAC 签名/验签，state 的唯一拥有者 | 无 |
+| `snapshot.py` | 单 namespace 不可变 `NamespaceSnapshot`（注册表/编译规则/分组索引/enrich 产物/schema_hash/registry_version）与原子替换、回滚历史 | models、taxonomy、state（schema_hash） |
+| `state.py` | `SessionState` 结构/版本 + 信封（ns/schema_hash/exp/nonce）+ `StateCodec` HMAC 签名/验签 + `ReplayGuard` 协议，state 的唯一拥有者 | 无 |
 | `slots.py` | 槽位抽取（pattern/choices/类型）、校验、后端槽位 grounding、ReDoS 检查 | models、normalize |
 | `normalize.py` | 槽位类型规范化/抽取（中文数字/金额/日期时间） | 无 |
 | `policy.py` | 决策策略纯函数 + `needs_confirm()` 高风险规则唯一出处 | models、taxonomy（UNKNOWN） |
@@ -584,7 +646,39 @@ await；只实现同步 `recognize()` 的后端会被卸载到线程，不堵事
 policy/导入器/state），不加载离线工具——工具一律
 `from intentkit.tools import ...`，CLI 只有
 `python -m intentkit.tools.enrich`。没有兼容别名、没有 deprecated
-名字：当前名字与格式就是唯一名字与格式（ADR-3）。
+名字：当前名字与格式就是唯一名字与格式（ADR-3）。公共 API 收紧：
+`NamespaceSnapshot` 等内部类不进 `__all__`（子模块仍可导入），
+不把内部结构许诺成公共契约。
+
+### 6.1 Namespace 隔离与原子热更新
+
+一个 Engine 可托管多个 **namespace**（多 Agent/多业务线/
+prod-canary 灰度），`register_tools(tools, namespace=...)` /
+`load_namespace(...)` 注册，`recognize(..., namespace=...)` 路由，
+不传落 `"default"`。边界划死：
+
+- **Engine 级共享**：主后端连接池、规则快通道、policy、
+  ReplayGuard、HMAC 密钥（可按 ns 覆盖）；
+- **namespace 级硬隔离**：注册表、schema_hash、规则/enrich 产物、
+  分组索引、日志回流（条目强制带 `namespace` 标签，防跨团队
+  示例回灌污染）；
+- 跨 ns 的 state 严格拒绝；单 ns 契约变更只改自己的 schema_hash，
+  在飞 state 平滑重置，另一 ns 不受影响；ReplayGuard 键拼
+  `f"{ns}:{nonce}"`；未注册 ns 抛 `NamespaceNotFoundError`。
+
+**原子热更新**：每 ns 的注册表是不可变 `NamespaceSnapshot`。
+`engine.reload(...)` 在旁路构建候选快照（enrich 增量复用：
+缓存键 `hash(tool_raw_schema + enrich_prompt_version)`，未变工具
+不重付 LLM 调用；合并顺序固定为基础 Schema → 复用 enrich 产物
+→ 叠加最新回灌示例），全量校验与门禁通过后轻锁指针替换；
+门禁不过抛 `ReloadError` 中止，线上继续旧快照。`recognize`
+入口取一次引用整请求钉住，读无锁、在飞请求不撕裂、老请求自然
+GC。同 ns 的 reload/rollback 持 per-ns 写锁串行化。
+`registry_version` 每次安装必递增（回滚也递增、不复用旧号），
+与 `schema_hash` 解耦（ADR-9）。保留最近 5 个快照，
+`engine.rollback()` O(1) 指针切回、不重跑构建/enrich；回滚恢复
+旧 schema_hash 时，故障版 state 自然命中 schema_drift 平滑重置。
+日志回流回灌示例走 reload 热更新，不重启闭环。
 
 ## 7. 状态机
 
@@ -664,6 +758,16 @@ policy/导入器/state），不加载离线工具——工具一律
 动词候选优先于位置。LLM 后端同样拿到围栏化的上一轮意图/槽位
 上下文（§9.3），但继承的槽位由系统按名补齐，不让模型抄值。
 
+**结果实体投影**（v0.4）：「第一个」「那件羽绒服」类指代需要
+工具结果实体，但框架绝不解析原始工具返回值——宿主把可指代对象
+投影为极简结构经 `metadata={"context_entities": [{"type", "value",
+"display"}]}` 传入（type 对齐下游槽位名、value 是规范值、display
+供话术），已执行/待确认槽位自动成实体。`recent_entities` 定容
+10 条 FIFO 进签名 state，只是短期指代缓冲、不是记忆系统；
+只读映射不做业务校验（订单能否取消、库存、过期归宿主执行前
+自检）。诊断证实指代短板主要是宿主未投影（填齐 18/46 → 投影后
+38/46），不是框架机制。
+
 ### 7.6 多意图队列
 
 一句话多个请求（"查一下上海天气，顺便播报新闻"）走**拆分 + 队列**
@@ -674,11 +778,20 @@ policy/导入器/state），不加载离线工具——工具一律
   识别出意图，否则回退单意图——拆错宁可不拆。"查一下天气和新闻"
   不拆（并列宾语）；条件依赖（"如果不下雨就订票"）不拆，规划归
   Agent。段数上限 4。每段完整走四步单意图管线。
-- **队列推进**：按说话顺序排队。`execute` 项直接给出，第一个
-  `clarify`/`confirm` 项阻塞队列、只问它一个，用户答复后推进到
-  下一项；后续项的确认轮到它时才问。高风险子意图**单独确认**，
-  不打包；确认拒绝只取消它自己；整句取消取消整个队列；话题切换
-  放弃队列并明示 `dropped_queue`。
+- **队列推进与队头独立门控**（v0.4）：按说话顺序排队。顶层
+  intent/action/slots/question **只看队头 `queue[0]`**——confirm
+  风险、必填槽、动作输出严禁 `any(high_risk)` 聚合全队列，队尾
+  高风险不得污染队头（曾是 4 条多轮失败的根因）。`execute` 项
+  直接给出，第一个 `clarify`/`confirm` 项阻塞队列、只问它一个，
+  用户答复后推进到下一项；后续项的确认轮到它时才问。高风险子
+  意图**单独确认**，不打包；确认拒绝只取消它自己；整句取消取消
+  整个队列；话题切换放弃队列并明示 `dropped_queue`。深度封顶
+  3，超出明示 fallback + `queue_overflow` 不静默丢；子意图带
+  `status`（pending/in_flight/completed/fallback），推进信号
+  明确（`queue_done`/`queue_advance` 与「看完了/接下来」推进语），
+  `next_state["queue"]` 暴露剩余长度。跨子句共享实体（「查明天
+  去北京的天气，顺便订机票」的明天/北京）由队列推进时同名/
+  槽名族唯一值继承补齐，补齐后高风险仍 confirm。
 - **依赖**：槽位依赖（"订最便宜的那班"）标 `depends_on` +
   `pending_slots`，框架只标记排队、不解析依赖；Agent 执行完前置项
   后用 `metadata={"queue_fill": {子意图id: {槽位: 值}}}` 注入结果，
@@ -777,7 +890,24 @@ state 要经过不可信通道时（HTTP 请求体、MCP 工具参数、前端�
 不设 secret 时默认调用方在服务端保管 state（库内嵌场景）；即便
 如此，`pending_confirm` 执行前也会复查意图在册、必填槽齐全、
 槽值合法——伪造一个待确认状态也执行不了参数不全的动作。日志
-回流时 state 签名 `_sig` 永不入日志。
+回流时 state 签名 `_sig` 永不入日志。空/空白密钥直接抛
+`ValueError`、占位符密钥强警告、wsgi/mcp 适配器拿不到密钥发
+`UserWarning`——不静默裸奔。
+
+**信封：TTL / 漂移 / 防重放**（v0.4）。签名只防篡改，不防重放
+与版本漂移，信封补三件：`exp` 过期（普通 state 默认 1800s、
+`pending_confirm` 单独 300s，均可配置，`None` 关闭）；`schema_hash`
+只哈希**结构契约**（排序后意图名 + 风险 + 槽位名/类型/必填/
+枚举的规范 JSON，不含示例/描述/关键词/别名——日志回流追加示例
+不得重置线上活跃会话，ADR-8），契约变更时旧 state 平滑重置；
+`nonce` + `ReplayGuard` 防重放——只对高危 confirm→execute 跃迁
+在放行瞬间消费 nonce（传剩余有效期，pending 期间无关话不提前
+消费），同一确认 state 重试第二次被拒（fallback +
+`replay_blocked`），堵双执行；低风险轮次不受影响，正常重试
+不被误伤。默认 `InMemoryReplayGuard` 是进程内 LRU，
+**多副本部署必须注入共享存储**（如 Redis `SET NX`），接口只需
+`consume(nonce, ttl) -> bool`；不配 guard 降级为仅 TTL 校验，
+文档明示。校验顺序见 §2.3。
 
 ### 9.2 槽位 grounding（防 LLM 幻觉）
 
@@ -866,7 +996,10 @@ execute。理由：置信度量的是"听懂没有"，不是"能不能动手"—
 |---|---|
 | 单轮准确率（规则+LLM，首测） | 0.957–0.992（八场景） |
 | 单轮准确率（enrich 后纯规则，修复后合计） | **0.515**（逐场景 0.455–0.583） |
-| 多轮剧本整段通过（LLM 全量） | 153/320（修复前 65/320；两级路由 147/320） |
+| 多轮剧本整段通过（LLM 全量） | **236/320 = 73.8%**（v0.4：gold 口径修正 + Pending 四态裁决 + 队头门控 + 实体投影 + P95 优化后；旧口径 153/320，修复前 65/320） |
+| 多轮轮通过率 | 571/674 = 84.7% |
+| 公平 FC 基准（256 分层，同模型同描述） | 任务准确率与原生 FC 持平 0.953；首步直达 0.949 vs 0.879；高风险拦截 92.2% vs 76.6%、误执行 0 vs 1；两级路由总 token/请求 2,383 vs 7,390 |
+| 延迟 P95（单并发子集） | 全量档 2.88s（FC 2.94s）；两级路由 3.97s |
 | 高风险漏确认 | 0（规则/全量/两级三档均为 0；修复前规则档 9 例） |
 | 两级路由 prompt token（同素材 A/B） | -45.1%，准确率差 ≤0.004，调用数约翻倍 |
 | 日志回流样本内修复率（规则档失败样本） | 0.77–0.94 |
@@ -882,11 +1015,19 @@ execute。理由：置信度量的是"听懂没有"，不是"能不能动手"—
   在 ±0.005 内）不是同一批素材：enrich 素材变化（口语化示例+
   边界子句使单次 prompt 变长）与模型日间波动都会移动绝对值，
   路由的净效应只看同素材 A/B。
-- **多轮整段通过率仍只有约一半**（153/320）。已知短板：复合
-  无连接词子意图漏拆、近义混淆在组内仍靠模型、cancel/确认拒绝
-  的 gold 口径与契约（取消轮标 `intent=null` +
-  `metadata.cancelled_intent`）不一致封顶了整段通过率。报告里
-  逐项列了失败模式，不藏。
+- **多轮归因改变了结论**（[MULTI-TURN-ATTRIBUTION.md](MULTI-TURN-ATTRIBUTION.md)）：
+  旧口径 153/320 的最大失败桶是 gold 标注口径（取消/拒绝轮标
+  原意图），不是框架失败；修正后真实基线 194/320=60.6%，经
+  Pending 四态裁决、队头门控、枚举双语归一、宿主实体投影、
+  整句优先后到 236/320=73.8%。剩余失败以槽位对齐与近义混淆
+  为主。再硬抠合成剧本易过拟合，多轮基线就此封板，下一档
+  靠真实日志。
+- **公平 FC 基准的结论要诚实表述**（[BENCHMARK-FC.md](BENCHMARK-FC.md)）：
+  同模型框架不可能让模型变聪明，任务准确率持平正说明口径公平；
+  价值在确定性工程边界——首步直达 +7pp、高风险拦截率与误执行
+  归零、两级路由省 token，代价是两级路由用延迟换 token。
+  透明边界：intentkit prompt 带每意图至多 3 条 enrich 示例、
+  FC 组没有；合成说法、单模型，数字是量级参考。
 - enrich 每轮素材不同，逐场景规则档数字有 ±0.01 量级波动；
   上表是实际测得的那一轮。
 
@@ -1001,6 +1142,73 @@ calibration（Platt 校准）、feedback（日志回流分析）放在
 ...`），顶层没有便捷别名——这是 ADR-3 的一部分，便捷别名正是
 兼容层的入口。
 
+### ADR-6：多意图队列保留，修队头门控而非砍队列
+
+**决定**：跨轮多意图队列留在框架内，收紧边界：队头独立门控、
+深度封顶 3、推进信号明确（§7.6）。
+
+**为什么**：曾有评审主张拆分属 NLU、排队属 Agent 编排器，队列
+与补槽/改口/确认叠加状态组合爆炸，是多轮失败主因。167 条失败
+逐条归因推翻了它：队列只占 24 条且一半是漏拆（砍队列也存在），
+真正队列状态机失败约占总样本 3.7%，其中队头被队尾高风险污染
+是局部 bug。砍队列解决不了多轮短板（大头是 pending 填槽与
+状态冲突），保留 + 门控才是数据支持的解。
+
+### ADR-7：高风险确认是协议层硬门控，不是 metadata 透传
+
+**决定**：confirm 是契约一等公民，确定性状态机卡死；「哪些意图
+高危」由配置声明，不硬编码金额等业务规则（§9.5）。
+
+**为什么**：把确认交给各接入方自觉读 metadata，金融/医疗/运维
+场景必有人漏写或被多轮语境绕过。公平 FC 基准给了实证：高风险
+清单写进 FC 系统提示，仍漏拦 23.4% 且误执行 1 条；状态机硬
+门控拦截 92.2%、误执行 0。Prompt 是概率约束，协议是确定性
+边界——这是框架相对原生 FC 的核心价值之一。
+
+### ADR-8：schema_hash 只哈希结构契约
+
+**决定**：`schema_hash` 只取意图名 + 风险 + 槽位名/类型/必填/
+枚举，不含示例/描述/关键词/别名（§9.1）。
+
+**为什么**：日志回流热更新会持续追加示例、微调关键词；若哈希
+含素材，每次回灌都把线上活跃会话的 pending 状态瞬间重置。
+结构契约变更（增删意图、改槽位）才值得让旧 state 平滑重置，
+素材演进不该打断对话。
+
+### ADR-9：registry_version 与 schema_hash 解耦
+
+**决定**：`registry_version` 每次热更新/回滚必递增，管可观测、
+审计、回滚定位；`schema_hash` 仅结构契约变更时变，驱动 state
+漂移重置（§6.1）。
+
+**为什么**：两个量回答不同问题——「现在跑的是哪一版注册表」与
+「旧会话状态还能不能用」。合并成一个，要么追加示例也重置会话
+（ADR-8 的坑），要么版本不可追踪。解耦后追加示例版本递增可
+审计、活跃对话零中断。
+
+### ADR-10：确认/澄清话术不写死，结构化载荷为主
+
+**决定**：保留 clarify/confirm 动作与默认话术模板，但契约以
+结构化 `missing_slots`、槽位与确认载荷为准，宿主可完全接管
+渲染；话术模板化放 v0.5 做内核外可选渲染器。
+
+**为什么**：医疗严谨、车载极简、客服亲切，话术差异是宿主的
+语气/多语言/UI 层职责；框架写死文案会滑向对话管理/NLG 越界
+（§1.1 红线）。结构化载荷才是跨场景稳定的契约。
+
+### ADR-11：embedding 外部复用暂缓，按规模触发
+
+**决定**：云端 LLM 主后端下 embedding 保持可选插件与标准抽象，
+不做外部模型复用（external_provider）；单 namespace 突破
+150–200 工具或端侧混合场景出现时，再补 OpenAI 兼容
+`/v1/embeddings` 做 Stage 0 粗召回。
+
+**为什么**：embedding 主力是端侧严苛内存 + 实时语音前提下的
+最优解；云端 Agent 场景无常驻内存焦虑，40 工具两级路由已
+0.953 准确率、P95 3.97s，embedding 不是瓶颈。先发版拿真实
+反馈，比预先堆插件重要。真实数据接入（v0.5 P0）优先于一切
+新后端——合成集数字再好也替代不了真实说法。
+
 ## 12. 文档索引
 
 - [README.md](../README.md) — 快速开始、特性、契约速览
@@ -1008,6 +1216,10 @@ calibration（Platt 校准）、feedback（日志回流分析）放在
 - [MULTI-INTENT.md](MULTI-INTENT.md) — 多意图调研、选型与残余探针
 - [SLOT-NORMALIZATION.md](SLOT-NORMALIZATION.md) — 槽位类型与规范化诊断/设计
 - [VALIDATION-8-SCENARIOS.md](VALIDATION-8-SCENARIOS.md) — 八场景验证与修复复测报告
+- [MULTI-TURN-ATTRIBUTION.md](MULTI-TURN-ATTRIBUTION.md) — 多轮失败归因与 v0.4 基线
+- [BENCHMARK-FC.md](BENCHMARK-FC.md) — 与原生 Function Calling 的公平基准
+- [P95-DIAGNOSIS.md](P95-DIAGNOSIS.md) — 尾延迟诊断与优化验收
+- [PACKAGE-NAME.md](PACKAGE-NAME.md) — PyPI 包名冲突记录
 - [mcp-adapter.md](mcp-adapter.md) — MCP stdio 适配器
 - [AUDIT-2026-12-13.md](AUDIT-2026-12-13.md) — 安全审计报告（18 项，已全部修复）
 - [DESIGN-v1.md](DESIGN-v1.md) — 早期设计稿（历史记录）

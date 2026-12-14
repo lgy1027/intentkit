@@ -38,6 +38,7 @@ import argparse
 import json
 import os
 import sys
+import warnings
 import urllib.request
 from typing import Any, Optional, TextIO
 
@@ -91,11 +92,18 @@ TOOLS = [
 class MCPServer:
     """Transport-agnostic MCP request handler around one Engine."""
 
-    def __init__(self, engine: Engine, name: str = "intentkit", version: str = "0.2.0"):
+    def __init__(self, engine: Engine, name: str = "intentkit", version: str = "0.4.0"):
         if not engine.state_secret_set:
             secret = os.environ.get("INTENTKIT_STATE_SECRET", "")
             if secret:
                 engine.set_state_secret(secret)
+            else:
+                warnings.warn(
+                    "intentkit MCP adapter serving WITHOUT a state "
+                    "secret: model-supplied state is trusted as-is "
+                    "and can be forged. Set INTENTKIT_STATE_SECRET "
+                    "(long random value) in production.",
+                    UserWarning, stacklevel=2)
         self.engine = engine
         self.name = name
         self.version = version

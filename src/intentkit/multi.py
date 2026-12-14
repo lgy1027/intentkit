@@ -110,7 +110,8 @@ _REQUEST_STARTERS = _IMPERATIVE_PREFIXES + (
     "调", "发", "提醒", "取消", "改", "换", "切", "暂停", "播报", "翻译",
     "总结", "分析", "写", "读", "搜", "转", "投诉", "定个", "定", "设个",
     "设", "听", "看", "告诉", "通知", "安排", "预约", "开发票", "转人工",
-    "来一首", "放一首", "播放", "来点",
+    "来一首", "放一首", "播放", "来点", "找", "交", "记录", "分享",
+    "部署", "备份", "触发", "挂", "还", "买", "存", "冻结", "点",
 )
 # A signal directly after one of these is usually the primary verb's
 # object ("看看退款政策"), not a second request -- unless the signal
@@ -191,6 +192,9 @@ def request_like(segment: str) -> bool:
     a bare noun phrase)?"""
     seg = segment.strip(_STRIP).strip()
     if len(seg) < 2:
+        return False
+    if seg.startswith(("订单", "订号")):
+        # Slot fragment ("订单CD223344"), not the verb 订.
         return False
     if any(marker in seg for marker in _STATEMENT_MARKERS) and \
             not seg.startswith(_IMPERATIVE_PREFIXES):
@@ -285,7 +289,7 @@ def find_residual_signals(
     # covers the same intent near the same place.
     stem_specs: dict[str, list[IntentSpec]] = {}
     for spec in specs:
-        stems = {p[0] for p in spec.keywords + spec.examples if p}
+        stems = {p[0] for p in (*spec.keywords, *spec.examples) if p}
         for stem in stems:
             if stem in _VERB_INITIAL:
                 stem_specs.setdefault(stem, []).append(spec)

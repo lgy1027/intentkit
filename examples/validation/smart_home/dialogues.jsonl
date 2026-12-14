@@ -23,11 +23,11 @@
 {"id": "home-23", "kind": "confirm_reject", "turns": [{"text": "开启离家模式", "intent": "activate_scene", "action": "confirm"}, {"text": "先不要了", "intent": null, "action": "fallback"}]}
 {"id": "home-24", "kind": "confirm_reject", "turns": [{"text": "远程开锁", "intent": "unlock_door", "action": "confirm"}, {"text": "不是我说的，取消", "intent": null, "action": "fallback"}]}
 {"id": "home-25", "kind": "confirm_reject", "turns": [{"text": "打开大门锁", "intent": "unlock_door", "action": "confirm"}, {"text": "不要执行", "intent": null, "action": "fallback"}]}
-{"id": "home-26", "kind": "reference", "turns": [{"text": "打开客厅灯", "intent": "turn_on_light", "action": "execute"}, {"text": "把它调暗一点", "intent": "set_light_brightness", "action": "execute"}]}
-{"id": "home-27", "kind": "reference", "turns": [{"text": "卧室空调打开", "intent": "turn_on_ac", "action": "execute"}, {"text": "温度调到24", "intent": "set_ac_temperature", "action": "execute"}]}
-{"id": "home-28", "kind": "reference", "turns": [{"text": "播放轻音乐", "intent": "play_music", "action": "execute"}, {"text": "声音小一点", "intent": "set_volume", "action": "execute"}]}
-{"id": "home-29", "kind": "reference", "turns": [{"text": "电视打开", "intent": "turn_on_tv", "action": "execute"}, {"text": "换到新闻频道", "intent": "switch_tv_channel", "action": "execute"}]}
-{"id": "home-30", "kind": "reference", "turns": [{"text": "客厅窗帘打开", "intent": "open_curtain", "action": "execute"}, {"text": "开一半就行", "intent": "set_curtain_position", "action": "execute"}]}
+{"id": "home-26", "kind": "reference", "turns": [{"text": "打开客厅灯", "intent": "turn_on_light", "action": "execute"}, {"text": "把它调暗一点", "intent": "set_light_brightness", "action": "execute", "context_entities": [{"type": "room", "value": "客厅", "display": "客厅灯"}]}]}
+{"id": "home-27", "kind": "reference", "turns": [{"text": "卧室空调打开", "intent": "turn_on_ac", "action": "execute"}, {"text": "温度调到24", "intent": "set_ac_temperature", "action": "execute", "context_entities": [{"type": "room", "value": "卧室", "display": "卧室空调"}]}]}
+{"id": "home-28", "kind": "reference", "turns": [{"text": "播放轻音乐", "intent": "play_music", "action": "execute"}, {"text": "声音小一点", "intent": "set_volume", "action": "execute", "context_entities": [{"type": "device", "value": "音箱", "display": "播放轻音乐的音箱"}]}]}
+{"id": "home-29", "kind": "reference", "turns": [{"text": "电视打开", "intent": "turn_on_tv", "action": "execute"}, {"text": "换到新闻频道", "intent": "switch_tv_channel", "action": "execute", "context_entities": [{"type": "device", "value": "电视", "display": "电视"}]}]}
+{"id": "home-30", "kind": "reference", "turns": [{"text": "客厅窗帘打开", "intent": "open_curtain", "action": "execute"}, {"text": "开一半就行", "intent": "set_curtain_position", "action": "execute", "context_entities": [{"type": "room", "value": "客厅", "display": "客厅窗帘"}]}]}
 {"id": "home-31", "kind": "compound_queue", "turns": [{"text": "打开客厅灯，关上窗帘", "intent": "turn_on_light", "action": "execute"}, {"text": "窗帘已关，接下来呢", "intent": "close_curtain", "action": "execute"}]}
 {"id": "home-32", "kind": "compound_queue", "turns": [{"text": "开空调放音乐", "intent": "turn_on_ac", "action": "execute"}, {"text": "音乐也放上", "intent": "play_music", "action": "execute"}]}
 {"id": "home-33", "kind": "compound_queue", "turns": [{"text": "关电视关灯", "intent": "turn_off_tv", "action": "execute"}, {"text": "灯也关了", "intent": "turn_off_light", "action": "execute"}]}
