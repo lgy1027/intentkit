@@ -1,6 +1,7 @@
 # intentkit
 
-[English](README.en.md) · [设计文档](docs/DESIGN-v1.md) ·
+[English](README.en.md) · [设计文档](docs/DESIGN.md) · [新特性](docs/FEATURES.md) ·
+[使用说明](docs/USAGE.md) · [对接说明](docs/INTEGRATION.md) ·
 [八场景验证报告](docs/VALIDATION-8-SCENARIOS.md) ·
 [Changelog](CHANGELOG.md) · MIT License
 
@@ -619,9 +620,11 @@ deprecated 名字:新项目,当前名字与格式就是唯一名字与格式。
 
 ## 文档索引
 
-- [docs/DESIGN.md](docs/DESIGN.md) — 设计原则:定位、工具边界、通用性验证方式
+- [docs/DESIGN.md](docs/DESIGN.md) — 设计文档:定位、契约、定义格式、状态机、安全边界、ADR
+- [docs/FEATURES.md](docs/FEATURES.md) — 新特性:双后端、两级路由、多轮、多意图、enrich、回流、校准、异步、适配器
+- [docs/INTEGRATION.md](docs/INTEGRATION.md) — 对接说明:映射表、四种集成形态、Hermes/OpenClaw、生产清单
 - [docs/DESIGN-v1.md](docs/DESIGN-v1.md) — 设计 v1:契约、定义格式、流程、里程碑
-- [docs/USAGE.md](docs/USAGE.md) — 完整使用流程(离线准备→装配→运行时→上线闭环)
+- [docs/USAGE.md](docs/USAGE.md) — 使用说明:安装、定义意图、装配、action 处理、换工具、评估回流、FAQ
 - [docs/VALIDATION-8-SCENARIOS.md](docs/VALIDATION-8-SCENARIOS.md) — 八场景验证与修复复测报告
 - [docs/MULTI-INTENT.md](docs/MULTI-INTENT.md) — 多意图调研、选型与残余探针
 - [docs/SLOT-NORMALIZATION.md](docs/SLOT-NORMALIZATION.md) — 槽位类型与规范化诊断/设计
