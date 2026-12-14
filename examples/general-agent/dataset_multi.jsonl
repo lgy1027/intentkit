@@ -1,0 +1,26 @@
+{"text": "帮我搜一下最新的 AI 新闻，顺便查一下日历", "intents": [{"intent": "web_search", "action": "clarify", "slots": {}}, {"intent": "check_calendar", "action": "execute", "slots": {}}]}
+{"text": "查一下量子计算的进展，另外我明天有什么安排", "intents": [{"intent": "web_search", "action": "clarify", "slots": {}}, {"intent": "check_calendar", "action": "execute", "slots": {"date": "2026-12-14"}}]}
+{"text": "打开 report.md 看看，顺便总结一下这篇文章", "intents": [{"intent": "read_file", "action": "execute", "slots": {"path": "report.md"}}, {"intent": "summarize_text", "action": "clarify", "slots": {}}]}
+{"text": "帮我写个爬虫脚本，另外提醒我下午三点开会", "intents": [{"intent": "write_code", "action": "clarify", "slots": {}}, {"intent": "create_reminder", "action": "clarify", "slots": {"time": "2026-12-13T15:00"}}]}
+{"text": "订一张明天去北京的机票，顺便提醒我下午三点开会", "intents": [{"intent": "book_flight", "action": "clarify", "slots": {"date": "2026-12-14"}}, {"intent": "create_reminder", "action": "clarify", "slots": {}}]}
+{"text": "把这句话翻译成英文，顺便帮我搜一下最新的 AI 新闻", "intents": [{"intent": "translate_text", "action": "clarify", "slots": {"target_language": "英文"}}, {"intent": "web_search", "action": "clarify", "slots": {}}]}
+{"text": "分析一下这份销售数据，另外查一下日历", "intents": [{"intent": "analyze_data", "action": "clarify", "slots": {}}, {"intent": "check_calendar", "action": "execute", "slots": {}}]}
+{"text": "提醒我下午三点开会，顺便打开 report.md 看看", "intents": [{"intent": "create_reminder", "action": "clarify", "slots": {}}, {"intent": "read_file", "action": "execute", "slots": {"path": "report.md"}}]}
+{"text": "帮我订明天去上海的机票，订最便宜的那班", "intents": [{"intent": "book_flight", "action": "clarify", "slots": {"date": "2026-12-14"}}, {"intent": "book_flight", "action": "clarify", "slots": {}}]}
+{"text": "发封邮件给张三，顺便查一下日历", "intents": [{"intent": "send_email", "action": "clarify", "slots": {}}, {"intent": "check_calendar", "action": "execute", "slots": {}}]}
+{"text": "总结一下这篇文章，另外把这句话翻译成日语", "intents": [{"intent": "summarize_text", "action": "clarify", "slots": {}}, {"intent": "translate_text", "action": "clarify", "slots": {"target_language": "日语"}}]}
+{"text": "查一下日历，还有帮我搜一下最新的 AI 新闻", "intents": [{"intent": "check_calendar", "action": "execute", "slots": {}}, {"intent": "web_search", "action": "clarify", "slots": {}}]}
+{"text": "写一个排序函数，顺便分析一下这份销售数据", "intents": [{"intent": "write_code", "action": "clarify", "slots": {}}, {"intent": "analyze_data", "action": "clarify", "slots": {}}]}
+{"text": "打开 report.md 看看，另外把这句话翻译成英文", "intents": [{"intent": "read_file", "action": "execute", "slots": {"path": "report.md"}}, {"intent": "translate_text", "action": "clarify", "slots": {}}]}
+{"text": "提醒我明天交报告，顺便订一张后天去深圳的机票", "intents": [{"intent": "create_reminder", "action": "clarify", "slots": {}}, {"intent": "book_flight", "action": "clarify", "slots": {"date": "2026-12-15"}}]}
+{"text": "帮我搜一下最新的 AI 新闻，顺便帮我做饭", "intents": [{"intent": "web_search", "action": "clarify", "slots": {}}, {"intent": null, "action": "fallback", "slots": {}}]}
+{"text": "查一下量子计算的进展，然后打开 report.md 看看", "intents": [{"intent": "web_search", "action": "clarify", "slots": {}}, {"intent": "read_file", "action": "execute", "slots": {"path": "report.md"}}]}
+{"text": "我明天有什么安排，另外提醒我下午三点开会", "intents": [{"intent": "check_calendar", "action": "execute", "slots": {}}, {"intent": "create_reminder", "action": "clarify", "slots": {}}]}
+{"text": "把这句话翻译成法语，还有总结一下这篇文章", "intents": [{"intent": "translate_text", "action": "clarify", "slots": {"target_language": "法语"}}, {"intent": "summarize_text", "action": "clarify", "slots": {}}]}
+{"text": "分析一下这份销售数据，顺便打开 report.md 看看", "intents": [{"intent": "analyze_data", "action": "clarify", "slots": {}}, {"intent": "read_file", "action": "execute", "slots": {"path": "report.md"}}]}
+{"text": "订一张明天去北京的机票，另外发封邮件给张三", "intents": [{"intent": "book_flight", "action": "clarify", "slots": {}}, {"intent": "send_email", "action": "clarify", "slots": {}}]}
+{"text": "帮我写个爬虫脚本，还有查一下日历", "intents": [{"intent": "write_code", "action": "clarify", "slots": {}}, {"intent": "check_calendar", "action": "execute", "slots": {}}]}
+{"text": "总结一下这篇文章，顺便提醒我下午三点开会", "intents": [{"intent": "summarize_text", "action": "clarify", "slots": {}}, {"intent": "create_reminder", "action": "clarify", "slots": {}}]}
+{"text": "打开 report.md 看看，然后分析一下这份销售数据", "intents": [{"intent": "read_file", "action": "execute", "slots": {"path": "report.md"}}, {"intent": "analyze_data", "action": "clarify", "slots": {}}]}
+{"text": "查一下日历提醒我下午三点开会", "intents": [{"intent": "check_calendar", "action": "execute", "slots": {}}, {"intent": "create_reminder", "action": "clarify", "slots": {}}]}
+{"text": "打开 report.md 看看总结一下这篇文章", "intents": [{"intent": "read_file", "action": "execute", "slots": {"path": "report.md"}}, {"intent": "summarize_text", "action": "clarify", "slots": {}}]}

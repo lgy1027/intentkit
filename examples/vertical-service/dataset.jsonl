@@ -1,0 +1,100 @@
+{"text": "你好", "intent": "greeting"}
+{"text": "在吗", "intent": "greeting"}
+{"text": "您好客服", "intent": "greeting"}
+{"text": "你好，有人吗", "intent": "greeting"}
+{"text": "您好", "intent": "greeting"}
+{"text": "查一下我的订单 AB123456", "intent": "query_order", "slots": {"order_id": "AB123456"}}
+{"text": "订单状态怎么样了", "intent": "query_order"}
+{"text": "我的订单 CD789012 到哪一步了", "intent": "query_order", "slots": {"order_id": "CD789012"}}
+{"text": "帮我查订单", "intent": "query_order"}
+{"text": "订单 EF345678 处理了吗", "intent": "query_order", "slots": {"order_id": "EF345678"}}
+{"text": "我想看看我的订单详情", "intent": "query_order"}
+{"text": "快递到哪了", "intent": "query_logistics"}
+{"text": "查一下物流 AB123456", "intent": "query_logistics", "slots": {"order_id": "AB123456"}}
+{"text": "包裹什么时候送到", "intent": "query_logistics"}
+{"text": "我的快递怎么还没到", "intent": "query_logistics"}
+{"text": "配送到哪一步了", "intent": "query_logistics"}
+{"text": "物流信息更新了吗", "intent": "query_logistics"}
+{"text": "我要退款，订单 AB123456", "intent": "apply_refund", "slots": {"order_id": "AB123456"}}
+{"text": "这个东西退掉吧", "intent": "apply_refund"}
+{"text": "申请退货退款", "intent": "apply_refund"}
+{"text": "订单 CD789012 申请退款", "intent": "apply_refund", "slots": {"order_id": "CD789012"}}
+{"text": "不想要了，退款", "intent": "apply_refund"}
+{"text": "帮我退货", "intent": "apply_refund"}
+{"text": "取消这个订单 AB123456", "intent": "cancel_order", "slots": {"order_id": "AB123456"}}
+{"text": "订单不要了帮我取消", "intent": "cancel_order"}
+{"text": "撤销订单 CD789012", "intent": "cancel_order", "slots": {"order_id": "CD789012"}}
+{"text": "帮我取消订单", "intent": "cancel_order"}
+{"text": "这个订单取消掉", "intent": "cancel_order"}
+{"text": "改一下收货地址", "intent": "change_address"}
+{"text": "地址写错了，订单 AB123456", "intent": "change_address", "slots": {"order_id": "AB123456"}}
+{"text": "换个地址寄", "intent": "change_address"}
+{"text": "收货地址改成公司", "intent": "change_address"}
+{"text": "帮我改地址", "intent": "change_address"}
+{"text": "帮我开发票，订单 AB123456", "intent": "request_invoice", "slots": {"order_id": "AB123456"}}
+{"text": "我要发票", "intent": "request_invoice"}
+{"text": "开一下电子发票", "intent": "request_invoice"}
+{"text": "发票抬头写公司名", "intent": "request_invoice"}
+{"text": "订单 CD789012 开票", "intent": "request_invoice", "slots": {"order_id": "CD789012"}}
+{"text": "我要投诉", "intent": "complaint"}
+{"text": "你们的服务太差了", "intent": "complaint"}
+{"text": "商品有质量问题", "intent": "complaint"}
+{"text": "我要给差评", "intent": "complaint"}
+{"text": "投诉配送员态度不好", "intent": "complaint"}
+{"text": "转人工", "intent": "transfer_human"}
+{"text": "我要找人工客服", "intent": "transfer_human"}
+{"text": "找真人来跟我说话", "intent": "transfer_human"}
+{"text": "人工客服在吗", "intent": "transfer_human"}
+{"text": "别用机器人了，转人工", "intent": "transfer_human"}
+{"text": "这个有货吗", "intent": "product_consult"}
+{"text": "多少钱一个", "intent": "product_consult"}
+{"text": "有什么优惠活动", "intent": "product_consult"}
+{"text": "库存还剩多少", "intent": "product_consult"}
+{"text": "这个规格是多大的", "intent": "product_consult"}
+{"text": "现在买有优惠吗", "intent": "product_consult"}
+{"text": "今天天气怎么样", "intent": null}
+{"text": "讲个笑话", "intent": null}
+{"text": "帮我写首诗", "intent": null}
+{"text": "股票推荐一下", "intent": null}
+{"text": "附近有什么好吃的", "intent": null}
+{"text": "你叫什么名字", "intent": null}
+{"text": "帮我订张机票", "intent": null}
+{"text": "放首歌听听", "intent": null}
+{"text": "好", "intent": "apply_refund", "action": "execute", "state": {"v": 1, "context": {"pending_confirm": {"intent": "apply_refund", "slots": {"order_id": "AB123456"}}}}}
+{"text": "确认", "intent": "change_address", "action": "execute", "state": {"v": 1, "context": {"pending_confirm": {"intent": "change_address", "slots": {"order_id": "AB123456", "new_address": "北京市海淀区中关村大街1号"}}}}}
+{"text": "算了", "intent": null, "action": "fallback", "state": {"v": 1, "context": {"pending_confirm": {"intent": "apply_refund", "slots": {"order_id": "AB123456"}}}}}
+{"text": "不要", "intent": null, "action": "fallback", "state": {"v": 1, "context": {"pending_confirm": {"intent": "cancel_order", "slots": {"order_id": "CD789012"}}}}}
+{"text": "AB123456", "intent": "query_order", "slots": {"order_id": "AB123456"}, "state": {"v": 1, "context": {"active_intent": "query_order", "slots": {}, "awaiting_slot": "order_id", "attempts": 0}}}
+{"text": "北京市海淀区中关村大街1号", "intent": "change_address", "state": {"v": 1, "context": {"active_intent": "change_address", "slots": {"order_id": "AB123456"}, "awaiting_slot": "new_address", "attempts": 0}}}
+{"text": "算了", "intent": null, "action": "fallback", "state": {"v": 1, "context": {"active_intent": "apply_refund", "slots": {}, "awaiting_slot": "order_id", "attempts": 0}}}
+{"text": "我要转人工", "intent": "transfer_human", "state": {"v": 1, "context": {"active_intent": "query_order", "slots": {}, "awaiting_slot": "order_id", "attempts": 0}}}
+{"text": "CD789012", "intent": "apply_refund", "slots": {"order_id": "CD789012"}, "state": {"v": 1, "context": {"active_intent": "apply_refund", "slots": {}, "awaiting_slot": "order_id", "attempts": 0}}}
+{"text": "上海科技有限公司", "intent": "request_invoice", "state": {"v": 1, "context": {"active_intent": "request_invoice", "slots": {"order_id": "AB123456"}, "awaiting_slot": "invoice_title", "attempts": 0}}}
+{"text": "您好，我想问个事", "intent": "greeting"}
+{"text": "订单 GH111222 发货了吗", "intent": "query_order", "slots": {"order_id": "GH111222"}}
+{"text": "帮我看看订单进度", "intent": "query_order"}
+{"text": "我的包裹到哪个城市了", "intent": "query_logistics"}
+{"text": "快递单号查一下物流", "intent": "query_logistics"}
+{"text": "收到的是坏的，我要退款", "intent": "apply_refund"}
+{"text": "订单 GH111222 退货", "intent": "apply_refund", "slots": {"order_id": "GH111222"}}
+{"text": "刚下的单，取消订单", "intent": "cancel_order"}
+{"text": "收货地址填错了怎么办", "intent": "change_address"}
+{"text": "地址改到新家", "intent": "change_address"}
+{"text": "电子发票发我邮箱", "intent": "request_invoice"}
+{"text": "发票开好了吗", "intent": "request_invoice"}
+{"text": "配送员把包裹弄丢了，我要投诉", "intent": "complaint"}
+{"text": "这服务太差了，必须投诉", "intent": "complaint"}
+{"text": "转人工客服", "intent": "transfer_human"}
+{"text": "人工客服什么时候上班", "intent": "transfer_human"}
+{"text": "这个颜色有货吗", "intent": "product_consult"}
+{"text": "大号的规格是多少", "intent": "product_consult"}
+{"text": "双十一有什么优惠", "intent": "product_consult"}
+{"text": "帮我查查余额", "intent": null}
+{"text": "附近的门店在哪", "intent": null}
+{"text": "你们几点下班", "intent": null}
+{"text": "可以货到付款吗", "intent": null}
+{"text": "保修期是多久", "intent": null}
+{"text": "好的", "intent": "cancel_order", "action": "execute", "state": {"v": 1, "context": {"pending_confirm": {"intent": "cancel_order", "slots": {"order_id": "GH111222"}}}}}
+{"text": "不行", "intent": null, "action": "fallback", "state": {"v": 1, "context": {"pending_confirm": {"intent": "change_address", "slots": {"order_id": "GH111222", "new_address": "上海市浦东新区世纪大道100号"}}}}}
+{"text": "GH111222", "intent": "query_logistics", "slots": {"order_id": "GH111222"}, "state": {"v": 1, "context": {"active_intent": "query_logistics", "slots": {}, "awaiting_slot": "order_id", "attempts": 0}}}
+{"text": "上海市浦东新区世纪大道100号", "intent": "change_address", "state": {"v": 1, "context": {"active_intent": "change_address", "slots": {"order_id": "GH111222"}, "awaiting_slot": "new_address", "attempts": 0}}}

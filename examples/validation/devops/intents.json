@@ -1,0 +1,3368 @@
+{
+  "name": "devops",
+  "version": "validation",
+  "intents": [
+    {
+      "name": "deploy_service",
+      "description": "将指定服务/镜像版本部署到目标环境（prod/staging）发布上线；回滚旧版本用 rollback_deployment，只重启不换版本用 restart_service【边界】与rollback_deployment的区别：发布新版本用本意图，回退历史版本用对方；与restart_service的区别：换版本上线用本意图，只重启用对方；与scale_service、ssh_exec_command的区别：扩缩容、执行命令用对方",
+      "display_name": null,
+      "examples": [
+        "部署新版本",
+        "发版上线",
+        "部署上线",
+        "帮我把这个服务发到测试环境去",
+        "麻烦给新镜像部署一下吧",
+        "那个用户服务的新版本帮我上线一下呢",
+        "把 api-gateway 的 v1.4.2 部署到 prod",
+        "部暑一下新版本到预发环境",
+        "新版本还没上线吗，快点帮我部署一下"
+      ],
+      "keywords": [
+        "部署服务",
+        "发布新版本",
+        "上线发布",
+        "部署镜像",
+        "发版上线",
+        "镜像版本",
+        "部署"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "service",
+          "description": "服务名，如 api-gateway",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供服务名，如 api-gateway"
+        },
+        {
+          "name": "environment",
+          "description": "目标环境",
+          "display_name": null,
+          "required": true,
+          "type": "enum",
+          "pattern": null,
+          "choices": [
+            "prod",
+            "staging",
+            "dev"
+          ],
+          "free_text": false,
+          "prompt": "请提供目标环境"
+        },
+        {
+          "name": "version",
+          "description": "镜像tag/版本号，如 v1.4.2",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        },
+        {
+          "name": "strategy",
+          "description": "发布策略",
+          "display_name": null,
+          "required": false,
+          "type": "enum",
+          "pattern": null,
+          "choices": [
+            "rolling",
+            "canary",
+            "blue_green"
+          ],
+          "free_text": false,
+          "prompt": null
+        }
+      ],
+      "risk": "high",
+      "tool": "deploy_service",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "deploy_service",
+        "enrich_boundary": {
+          "neighbors": [
+            "rollback_deployment",
+            "restart_service",
+            "scale_service",
+            "ssh_exec_command"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 5,
+          "total": 9,
+          "crossfire": 3,
+          "rate": 0.5555555555555556,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "rollback_deployment",
+      "description": "把服务回滚到上一个/指定历史版本；发布新版本用 deploy_service【边界】与deploy_service的区别:退回历史版本用本意图,发布新版本上线用deploy_service;与restart_service的区别:换回旧版本用本意图,只重启不换版本用restart_service;与schedule_maintenance的区别:立即回滚用本意图,预约维护窗口用对方",
+      "display_name": null,
+      "examples": [
+        "回滚服务",
+        "版本回退",
+        "回滚到上一版",
+        "帮我把订单服务回滚一下吧",
+        "这个服务不太对劲，麻烦退回老版本呢",
+        "刚才改完之后一直报错，赶紧帮我回滚到之前那版吧",
+        "那个支付服务，退回到上一个版本啊",
+        "把 user-service 回滚到 v1.8.3",
+        "生产环境的 order-api 回滚到上一版",
+        "回滚到上一个板本"
+      ],
+      "keywords": [
+        "回滚服务",
+        "回滚到上一版",
+        "退回旧版本",
+        "版本回退",
+        "回滚",
+        "历史版本",
+        "回滚到"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "service",
+          "description": "服务名",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供服务名"
+        },
+        {
+          "name": "environment",
+          "description": "目标环境",
+          "display_name": null,
+          "required": false,
+          "type": "enum",
+          "pattern": null,
+          "choices": [
+            "prod",
+            "staging",
+            "dev"
+          ],
+          "free_text": false,
+          "prompt": null
+        },
+        {
+          "name": "target_version",
+          "description": "回滚到的版本号",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "high",
+      "tool": "rollback_deployment",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "rollback_deployment",
+        "enrich_boundary": {
+          "neighbors": [
+            "deploy_service",
+            "restart_service",
+            "schedule_maintenance"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 8,
+          "total": 10,
+          "crossfire": 2,
+          "rate": 0.8,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "restart_service",
+      "description": "重启服务进程/容器（不换版本）；换版本上线用 deploy_service，扩缩容用 scale_service【边界】与scale_service的区别:只重启不改实例数,扩缩容走它;与deploy_service的区别:不换版本,发布新版本走它;与rollback_deployment的区别:不回退历史版本,回滚走它;与ssh_exec_command的区别:执行shell命令走它",
+      "display_name": null,
+      "examples": [
+        "重启服务",
+        "重启容器",
+        "服务重启一下",
+        "帮我重启下那个 order-service 吧",
+        "麻烦把 payment 服务重新启动一下",
+        "那个网关服务卡住了,给我重启重启",
+        "重启 order-service,生产环境的",
+        "把 user-center 在 staging 重启一下",
+        "重起一下 api-gateway 服务",
+        "服务还没重启好吗,快点帮我重启一下"
+      ],
+      "keywords": [
+        "重启服务",
+        "重启容器",
+        "重启进程",
+        "重启服务实例",
+        "重启",
+        "服务"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "service",
+          "description": "服务名",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供服务名"
+        },
+        {
+          "name": "environment",
+          "description": "目标环境",
+          "display_name": null,
+          "required": false,
+          "type": "enum",
+          "pattern": null,
+          "choices": [
+            "prod",
+            "staging",
+            "dev"
+          ],
+          "free_text": false,
+          "prompt": null
+        }
+      ],
+      "risk": "high",
+      "tool": "restart_service",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "restart_service",
+        "enrich_boundary": {
+          "neighbors": [
+            "scale_service",
+            "deploy_service",
+            "ssh_exec_command",
+            "rollback_deployment"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 10,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 1.0,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "scale_service",
+      "description": "调整服务副本数/实例数扩缩容；重启用 restart_service",
+      "display_name": null,
+      "examples": [
+        "扩副本",
+        "调副本数",
+        "缩副本",
+        "帮我把订单服务扩到5个副本吧",
+        "这个服务实例太少了，帮我加两个呗",
+        "支付服务那个副本数给我减到2",
+        "把副本数调到3个呗",
+        "把 user-service 扩到 6 个副本，生产环境",
+        "staging 环境的 api-gateway 缩到 2 个副本",
+        "把支付的付本数加到4个"
+      ],
+      "keywords": [
+        "扩副本",
+        "缩副本",
+        "调副本数",
+        "扩容服务",
+        "缩容服务",
+        "副本数",
+        "副本"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "service",
+          "description": "服务名",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供服务名"
+        },
+        {
+          "name": "replicas",
+          "description": "目标副本数",
+          "display_name": null,
+          "required": true,
+          "type": "integer",
+          "pattern": "(\\d+)\\s*个?\\s*(?:副本|实例|pod)?",
+          "choices": null,
+          "free_text": false,
+          "prompt": "请提供目标副本数"
+        },
+        {
+          "name": "environment",
+          "description": "目标环境",
+          "display_name": null,
+          "required": false,
+          "type": "enum",
+          "pattern": null,
+          "choices": [
+            "prod",
+            "staging",
+            "dev"
+          ],
+          "free_text": false,
+          "prompt": null
+        }
+      ],
+      "risk": "medium",
+      "tool": "scale_service",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "scale_service",
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 7,
+          "total": 10,
+          "crossfire": 2,
+          "rate": 0.7,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "view_logs",
+      "description": "查看服务最近日志（tail 尾部输出）；按关键词/错误码检索历史日志用 search_logs【边界】与search_logs:最近尾部用本,关键词检索历史用对方;与view_audit_log:运行日志用本,审计用对方;与ssh_exec_command:执行命令用对方;与get_metrics:指标用对方",
+      "display_name": null,
+      "examples": [
+        "看日志",
+        "查服务日志",
+        "瞅瞅日志尾部",
+        "帮我看看那个订单服务的日志尾巴吧",
+        "麻烦把支付服务的最近日志拉一下呗",
+        "服务日志最近几十行帮我瞅一眼啊",
+        "看下 user-service 最近 100 行日志",
+        "prod 环境下 api-gateway 的日志尾部拉 50 行看看",
+        "帮我看下网关服务的日制尾巴",
+        "日志怎么还没拉出来，快点帮我看下最近几行"
+      ],
+      "keywords": [
+        "看服务日志",
+        "查日志尾部",
+        "拉日志尾巴",
+        "tail日志",
+        "日志",
+        "服务日志",
+        "服务"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "service",
+          "description": "服务名",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供服务名"
+        },
+        {
+          "name": "lines",
+          "description": "查看行数",
+          "display_name": null,
+          "required": false,
+          "type": "integer",
+          "pattern": "\\d{1,5}",
+          "choices": null,
+          "free_text": false,
+          "prompt": null
+        },
+        {
+          "name": "environment",
+          "description": "目标环境",
+          "display_name": null,
+          "required": false,
+          "type": "enum",
+          "pattern": null,
+          "choices": [
+            "prod",
+            "staging",
+            "dev"
+          ],
+          "free_text": false,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "view_logs",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "view_logs",
+        "enrich_boundary": {
+          "neighbors": [
+            "search_logs",
+            "view_audit_log",
+            "ssh_exec_command",
+            "get_metrics"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 8,
+          "total": 10,
+          "crossfire": 2,
+          "rate": 0.8,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "search_logs",
+      "description": "按关键词/请求ID/错误码检索历史日志；只看最近尾部日志用 view_logs，查审计记录用 view_audit_log【边界】与view_logs的区别:按关键词/错误码/请求ID检索历史日志用本意图,只看最近尾部日志用view_logs;与view_audit_log的区别:查应用运行日志用本意图,查谁改了什么用view_audit_log;与get_metrics的区别:看日志文本用本意图,看CPU/QPS指标用get_metrics",
+      "display_name": null,
+      "examples": [
+        "搜日志",
+        "查错误码",
+        "查历史日志",
+        "帮我按关键词搜一下日志吧",
+        "这报错日志麻烦你翻翻历史记录呢",
+        "用 request_id 查查之前的日志啊",
+        "错误码在日志里到底有没有啊，赶紧搜一下",
+        "order-service 今天报的错日志帮我搜搜",
+        "搜一下 request_id 是 a1b2c3d4 的日志",
+        "按错误码收索一下日志"
+      ],
+      "keywords": [
+        "搜日志",
+        "检索日志",
+        "查历史日志",
+        "按错误码搜",
+        "查请求ID日志",
+        "日志"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "keyword",
+          "description": "检索关键词/错误码/request_id",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供检索关键词/错误码/request_id"
+        },
+        {
+          "name": "service",
+          "description": "服务名",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        },
+        {
+          "name": "time_range",
+          "description": "时间范围，如 last_1h/today",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "search_logs",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "search_logs",
+        "enrich_boundary": {
+          "neighbors": [
+            "view_logs",
+            "view_audit_log",
+            "get_metrics"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 2,
+          "total": 10,
+          "crossfire": 7,
+          "rate": 0.2,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "check_service_status",
+      "description": "查询单个服务运行状态（健康/版本/副本/运行时长）；列全部服务用 list_services，主动探活用 run_health_check【边界】与 run_health_check 的区别：读已有静态状态用本意图，主动探活用对方；与 list_services 的区别：查单个详情用本意图，列全部服务用对方；与 scale_service 的区别：只看副本数用本意图，改副本数用对方；与 ssh_exec_command 的区别：登机器执行命令用对方",
+      "display_name": null,
+      "examples": [
+        "查服务状态",
+        "看服务健康",
+        "服务状态查一下",
+        "帮我瞅瞅 payment 服务现在啥状态呗",
+        "那个订单服务跑得还正常吗，版本是多少啊",
+        "麻烦看下这服务运行多久了，副本几个",
+        "我想知道 user-service 现在健不健康",
+        "查一下 order-service 在 prod 环境的运行状态",
+        "看看 gateway 服务在 staging 上是不是正常的，版本多少",
+        "payment 服务现在还没起来吗，帮我看看状态"
+      ],
+      "keywords": [
+        "查服务状态",
+        "看服务状态",
+        "服务运行状态",
+        "服务健康状态",
+        "服务状态",
+        "服务健康",
+        "服务",
+        "状态"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "service",
+          "description": "服务名",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供服务名"
+        },
+        {
+          "name": "environment",
+          "description": "目标环境",
+          "display_name": null,
+          "required": false,
+          "type": "enum",
+          "pattern": null,
+          "choices": [
+            "prod",
+            "staging",
+            "dev"
+          ],
+          "free_text": false,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "check_service_status",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "check_service_status",
+        "enrich_boundary": {
+          "neighbors": [
+            "run_health_check",
+            "list_services",
+            "scale_service",
+            "ssh_exec_command"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 5,
+          "total": 10,
+          "crossfire": 4,
+          "rate": 0.5,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "list_services",
+      "description": "列出环境下全部服务及状态概览；查单个详情用 check_service_status【边界】与check_service_status的区别:列全部服务概览用本意图,查单个服务健康/版本用对方;与run_health_check的区别:只读现有状态不主动探活;与provision_server的区别:查现有服务非新购;与scale_service的区别:只看不调副本数",
+      "display_name": null,
+      "examples": [
+        "列服务",
+        "看服务列表",
+        "查服务清单",
+        "帮我列一下这个环境下都有哪些服务吧",
+        "所有服务都列出来瞅瞅",
+        "环境里现在跑着哪些服务啊，给我拉个清单",
+        "prod 环境下的服务都列一下",
+        "看下 kube-system 这个 namespace 里有哪些服务",
+        "把服务列标拉一下",
+        "现在到底有哪些服务在跑？快点列给我"
+      ],
+      "keywords": [
+        "列服务",
+        "看服务列表",
+        "列出全部服务",
+        "服务清单",
+        "服务列表",
+        "有哪些服务",
+        "服务"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "environment",
+          "description": "目标环境",
+          "display_name": null,
+          "required": false,
+          "type": "enum",
+          "pattern": null,
+          "choices": [
+            "prod",
+            "staging",
+            "dev"
+          ],
+          "free_text": false,
+          "prompt": null
+        },
+        {
+          "name": "namespace",
+          "description": "命名空间",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "list_services",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "list_services",
+        "enrich_boundary": {
+          "neighbors": [
+            "check_service_status",
+            "run_health_check",
+            "provision_server",
+            "scale_service"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 6,
+          "total": 10,
+          "crossfire": 4,
+          "rate": 0.6,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "get_metrics",
+      "description": "查询服务/主机监控指标：CPU、内存、QPS、延迟、错误率；查磁盘空间用 check_disk_usage，看日志用 view_logs【边界】与check_disk_usage的区别:看CPU/内存/QPS/延迟/错误率用本意图,查磁盘占用与大文件用对方;与provision_server的区别:只查指标不新建实例;与clear_disk_cache的区别:不做任何清理;与view_logs的区别:看指标数值不看日志内容",
+      "display_name": null,
+      "examples": [
+        "查CPU",
+        "看内存",
+        "拉下QPS",
+        "帮我瞅瞅这服务的CPU使用率",
+        "最近一小时错误率怎么样啊",
+        "麻烦看一下服务延迟，有点高呢",
+        "查一下 api-gateway 最近1小时的QPS",
+        "看看 10.20.3.15 这台机器的内存和CPU",
+        "差一下支付服务的CPU使用率",
+        "payment 服务的延迟怎么飙这么高，快点帮我看看"
+      ],
+      "keywords": [
+        "查CPU",
+        "看内存使用率",
+        "查QPS",
+        "查错误率",
+        "监控指标",
+        "延迟"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "service",
+          "description": "服务名或主机名",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供服务名或主机名"
+        },
+        {
+          "name": "metric",
+          "description": "指标",
+          "display_name": null,
+          "required": false,
+          "type": "enum",
+          "pattern": null,
+          "choices": [
+            "cpu",
+            "memory",
+            "qps",
+            "latency",
+            "error_rate"
+          ],
+          "free_text": false,
+          "prompt": null
+        },
+        {
+          "name": "time_range",
+          "description": "时间范围，如 last_1h",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": "(last_\\d+[mhd]|最近\\s*\\d+\\s*(?:小时|分钟|天)|过去\\s*\\d+\\s*(?:小时|分钟|天))",
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "get_metrics",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "get_metrics",
+        "enrich_boundary": {
+          "neighbors": [
+            "check_disk_usage",
+            "provision_server",
+            "clear_disk_cache",
+            "view_logs"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 1,
+          "total": 10,
+          "crossfire": 4,
+          "rate": 0.1,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "view_alerts",
+      "description": "查看当前告警列表（触发中/已恢复）；确认接单用 acknowledge_alert，临时静默用 silence_alert【边界】与 acknowledge_alert 的区别：只是想看有哪些告警用本意图，要接单认领某条告警用 acknowledge_alert；与 silence_alert 的区别：查看告警列表用本意图，要临时屏蔽通知用 silence_alert",
+      "display_name": null,
+      "examples": [
+        "看告警",
+        "查告警列表",
+        "拉下告警",
+        "帮我看看现在都有哪些告警啊",
+        "那个告警列表给我瞅一眼呗",
+        "现在还有哪些告警在触发中呢",
+        "看下 payment-service 现在有没有告警",
+        "critical 级别的告警都有哪些",
+        "把告警列标拉出来看看",
+        "还有告警没恢复吗，快给我列出来"
+      ],
+      "keywords": [
+        "查看告警",
+        "查告警",
+        "告警列表",
+        "触发中的告警",
+        "未恢复的告警",
+        "告警"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "severity",
+          "description": "告警级别",
+          "display_name": null,
+          "required": false,
+          "type": "enum",
+          "pattern": null,
+          "choices": [
+            "critical",
+            "warning",
+            "info"
+          ],
+          "free_text": false,
+          "prompt": null
+        },
+        {
+          "name": "service",
+          "description": "服务名",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "view_alerts",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "view_alerts",
+        "enrich_boundary": {
+          "neighbors": [
+            "acknowledge_alert",
+            "silence_alert"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 10,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 1.0,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "acknowledge_alert",
+      "description": "确认/接单一条告警表示已在处理；临时屏蔽通知用 silence_alert【边界】与silence_alert的区别:接单表示已在处理用本意图，只为一段时间不推送用silence_alert；与view_alerts的区别:确认处理某条告警用本意图，只是浏览告警列表用view_alerts",
+      "display_name": null,
+      "examples": [
+        "确认告警",
+        "认领告警",
+        "这条告警我接了",
+        "帮我确认一下这条告警",
+        "告警我认领了啊，别催",
+        "这个告警我来处理，先给我确认掉",
+        "确认告警 ALT-20240612-007",
+        "告警 1024 我接了，帮我标记一下已确认",
+        "帮我任领一下这条告警",
+        "这条告警还没人接吗？我先接了"
+      ],
+      "keywords": [
+        "确认告警",
+        "认领告警",
+        "接单告警",
+        "处理告警",
+        "告警接单",
+        "告警",
+        "确认"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "alert_id",
+          "description": "告警ID",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": "([A-Za-z]{1,6}[-_]?\\d{3,})",
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供告警ID"
+        }
+      ],
+      "risk": "medium",
+      "tool": "acknowledge_alert",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "acknowledge_alert",
+        "enrich_boundary": {
+          "neighbors": [
+            "silence_alert",
+            "view_alerts"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 6,
+          "total": 10,
+          "crossfire": 4,
+          "rate": 0.6,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "silence_alert",
+      "description": "在一段时间内静默某告警的通知（维护期防刷屏）；只是接单处理用 acknowledge_alert【边界】与acknowledge_alert的区别：本意图是临时屏蔽一段时间不推送通知，接单处理用对方；与view_alerts的区别：本意图设置静默，只看告警列表用对方",
+      "display_name": null,
+      "examples": [
+        "静默告警",
+        "屏蔽告警",
+        "告警静默",
+        "帮我把这条告警静默两小时吧",
+        "告警太吵了，先静默一会儿别再推了",
+        "这告警一直弹，帮我静默个把小时吧",
+        "告警 ALT-20240612-001 静默 60 分钟",
+        "把 ALT-8873 这条屏蔽 30 分钟，别刷屏了",
+        "这条告警先静墨半小时吧",
+        "能不能快点把这条告警静默掉，一直在响"
+      ],
+      "keywords": [
+        "静默告警",
+        "屏蔽告警",
+        "关闭告警通知",
+        "压制告警",
+        "静默",
+        "告警"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "alert_id",
+          "description": "告警ID",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": "[A-Za-z]{1,8}[-_]?\\d[\\w-]{2,}",
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供告警ID"
+        },
+        {
+          "name": "duration_minutes",
+          "description": "静默时长（分钟）",
+          "display_name": null,
+          "required": true,
+          "type": "integer",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": "请提供静默时长（分钟）"
+        }
+      ],
+      "risk": "medium",
+      "tool": "silence_alert",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "silence_alert",
+        "enrich_boundary": {
+          "neighbors": [
+            "acknowledge_alert",
+            "view_alerts"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 8,
+          "total": 10,
+          "crossfire": 1,
+          "rate": 0.8,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "create_incident",
+      "description": "新建故障工单/incident 记录并指派；把已有工单升级用 escalate_incident【边界】与escalate_incident的区别:从无到有新建故障工单用本意图,已有工单提升等级并通知上级用它;与create_branch、delete_branch的区别:本意图建的是故障工单,不涉及代码分支的建删",
+      "display_name": null,
+      "examples": [
+        "建工单",
+        "开个故障单",
+        "报个故障",
+        "帮我建一个故障工单吧，线上支付挂了",
+        "那个订单服务老是超时，麻烦提个incident记录一下",
+        "系统崩了，帮我开个故障工单呗",
+        "新建工单，标题写支付接口大面积超时，严重程度P1",
+        "给订单服务建个P2的故障工单，先指派给值班",
+        "提个故障攻单，数据库连接数打满了",
+        "这故障还没建工单吗，赶紧建一个啊"
+      ],
+      "keywords": [
+        "建工单",
+        "开工单",
+        "新建故障工单",
+        "提故障单",
+        "故障工单",
+        "故障单",
+        "故障",
+        "工单"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "title",
+          "description": "故障标题",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供故障标题"
+        },
+        {
+          "name": "severity",
+          "description": "严重程度",
+          "display_name": null,
+          "required": false,
+          "type": "enum",
+          "pattern": null,
+          "choices": [
+            "P0",
+            "P1",
+            "P2",
+            "P3"
+          ],
+          "free_text": false,
+          "prompt": null
+        },
+        {
+          "name": "service",
+          "description": "相关服务",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "medium",
+      "tool": "create_incident",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "create_incident",
+        "enrich_boundary": {
+          "neighbors": [
+            "escalate_incident",
+            "create_branch",
+            "delete_branch"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 8,
+          "total": 10,
+          "crossfire": 2,
+          "rate": 0.8,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "escalate_incident",
+      "description": "升级已有故障工单级别并通知更高层级值班；新建工单用 create_incident【边界】与create_incident的区别:已有工单升等级/提级别用本意图,新建工单记录用对方;与delete_branch、create_branch的区别:本意图只升级故障工单,分支的新建与删除分别用对方",
+      "display_name": null,
+      "examples": [
+        "升级工单",
+        "工单提级",
+        "帮我把这个工单升个级吧，升到P1",
+        "麻烦把故障单的级别往上提一提",
+        "那个工单帮我提一下级别呗",
+        "工单级别给调高一点啊，现在这个太低了",
+        "把 INC-20240315 升级到 P1",
+        "INC100234 这单子提到紧急级别",
+        "工单帮我升极一下",
+        "这工单怎么还没升级上去，快点提级啊"
+      ],
+      "keywords": [
+        "升级工单",
+        "工单升级",
+        "提级工单",
+        "升级故障单",
+        "提高故障级别",
+        "工单"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "incident_id",
+          "description": "工单ID",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": "([A-Za-z]{2,4}[-_]?\\d{3,10})",
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供工单ID"
+        },
+        {
+          "name": "severity",
+          "description": "升级到的级别",
+          "display_name": null,
+          "required": false,
+          "type": "enum",
+          "pattern": null,
+          "choices": [
+            "P0",
+            "P1",
+            "P2",
+            "P3"
+          ],
+          "free_text": false,
+          "prompt": null
+        }
+      ],
+      "risk": "medium",
+      "tool": "escalate_incident",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "escalate_incident",
+        "enrich_boundary": {
+          "neighbors": [
+            "create_incident",
+            "delete_branch",
+            "create_branch"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 1,
+          "total": 10,
+          "crossfire": 7,
+          "rate": 0.1,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "run_health_check",
+      "description": "主动对服务/接口执行健康检查探活；看静态状态信息用 check_service_status【边界】与 check_service_status 的区别：主动发请求探通不通、做体检用本意图，只查看已有状态/版本用对方；与 list_services 的区别：探单个服务用本意图，列全部服务用对方；与 scale_service、provision_server 的区别：扩缩容、新购服务器用对方",
+      "display_name": null,
+      "examples": [
+        "探活订单服务",
+        "跑个健康检查",
+        "接口探活下",
+        "帮我探一下支付服务还活着没",
+        "麻烦对订单服务做个体检，看能不能正常访问",
+        "那个网关服务你帮我发个请求试试通不通啊",
+        "探活下 user-service，顺便试下 /healthz 路径",
+        "对 order-svc 跑个健康检查，走 /api/ping 这个地址",
+        "建康检查一下支付服务",
+        "支付服务到底通不通啊，赶紧探一下"
+      ],
+      "keywords": [
+        "健康检查",
+        "探活",
+        "存活探测",
+        "接口探活",
+        "跑健康检查"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "service",
+          "description": "服务名",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供服务名"
+        },
+        {
+          "name": "endpoint",
+          "description": "探活URL/路径",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "run_health_check",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "run_health_check",
+        "enrich_boundary": {
+          "neighbors": [
+            "check_service_status",
+            "list_services",
+            "scale_service",
+            "provision_server"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 4,
+          "total": 10,
+          "crossfire": 6,
+          "rate": 0.4,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "query_database",
+      "description": "只读查询数据库（SELECT），不改数据；执行写操作/改表用 execute_sql【边界】与execute_sql的区别:只读SELECT查询用本意图,改数据/改表结构用对方;与delete_database的区别:整库删除用对方;与create_database的区别:建库用对方;与backup_database的区别:做备份快照用对方",
+      "display_name": null,
+      "examples": [
+        "查数据库",
+        "跑个select",
+        "查下库里的表",
+        "帮我看看订单库里那张表的数据",
+        "那个用户表麻烦查一下最近注册的",
+        "能不能在这个库里跑个查询看下数据啊",
+        "麻烦查下这张表有多少条记录",
+        "在 prod_db 里查一下 users 表",
+        "查寻一下数据库里的表数据",
+        "这库里的数据能帮我查一下吗，急用"
+      ],
+      "keywords": [
+        "查数据库",
+        "查表数据",
+        "执行查询",
+        "跑select",
+        "数据库",
+        "表数据",
+        "数据",
+        "库里"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "database",
+          "description": "数据库名",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供数据库名"
+        },
+        {
+          "name": "sql",
+          "description": "只读SELECT语句",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        },
+        {
+          "name": "table",
+          "description": "表名",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "query_database",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "query_database",
+        "enrich_boundary": {
+          "neighbors": [
+            "execute_sql",
+            "delete_database",
+            "create_database",
+            "backup_database"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 6,
+          "total": 10,
+          "crossfire": 1,
+          "rate": 0.6,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "execute_sql",
+      "description": "执行写 SQL：UPDATE/DELETE/ALTER/建索引等变更操作；只读查询用 query_database，删整库用 delete_database【边界】与query_database的区别:改数据、改表结构用本意图,只SELECT查用对方;与delete_database的区别:删表里数据用本意图,删整个库用对方;与create_database的区别:建库用对方;与backup_database的区别:备份用对方",
+      "display_name": null,
+      "examples": [
+        "跑条UPDATE",
+        "建个索引",
+        "改下表结构",
+        "那个 users 表加个 status 字段，麻烦跑一下",
+        "把订单表里过期的记录批量删一下",
+        "这条 alter 语句你帮我执行了呗",
+        "帮我执行一下这条 updata 语句",
+        "这条 SQL 还没执行吗，快点弄一下"
+      ],
+      "keywords": [
+        "执行SQL",
+        "跑SQL语句",
+        "建索引",
+        "改表结构",
+        "删表数据"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "database",
+          "description": "数据库名",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供数据库名"
+        },
+        {
+          "name": "sql",
+          "description": "要执行的SQL语句",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供要执行的SQL语句"
+        }
+      ],
+      "risk": "high",
+      "tool": "execute_sql",
+      "rule_fast_path": "exact",
+      "metadata": {
+        "imported_from_tool": "execute_sql",
+        "enrich_boundary": {
+          "neighbors": [
+            "query_database",
+            "delete_database",
+            "create_database",
+            "backup_database"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 0,
+          "total": 8,
+          "crossfire": 2,
+          "rate": 0.0,
+          "gate_threshold": 0.8,
+          "level": "exact"
+        }
+      }
+    },
+    {
+      "name": "backup_database",
+      "description": "对数据库做备份快照；从备份恢复用 restore_database【边界】与restore_database的区别:制作快照用本意图,还原覆盖数据用对方;与delete_database的区别:只备份不删库,删库用对方;与create_database的区别:备份已有库用本意图,新建库用对方;与query_database的区别:本意图产出备份,只读查询用对方",
+      "display_name": null,
+      "examples": [
+        "备份数据库",
+        "打快照",
+        "做个备份",
+        "帮我把订单库备份一下吧，等下要改数据",
+        "那个用户库麻烦先存个快照啊，别急着动",
+        "我这边马上要改表了，先给数据库备一下呗",
+        "把 order_db 备份一下，备注写发版前",
+        "给 payment_db 打个快照，名字叫 20240601_release",
+        "备分一下 user_db，今晚要用",
+        "数据库备份好了没？我等着改数据呢"
+      ],
+      "keywords": [
+        "备份数据库",
+        "做数据库备份",
+        "打个快照",
+        "备份快照",
+        "备份",
+        "快照"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "database",
+          "description": "数据库名",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供数据库名"
+        },
+        {
+          "name": "backup_name",
+          "description": "备份名称/备注",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "medium",
+      "tool": "backup_database",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "backup_database",
+        "enrich_boundary": {
+          "neighbors": [
+            "restore_database",
+            "delete_database",
+            "create_database",
+            "query_database"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 5,
+          "total": 10,
+          "crossfire": 4,
+          "rate": 0.5,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "restore_database",
+      "description": "从备份恢复数据库（覆盖当前数据）；做备份用 backup_database【边界】与backup_database的区别：做备份用对方，从备份还原用本意图；与delete_database的区别：删整库用对方，用备份找回用本意图；与create_database的区别：建新空库用对方，还原备份用本意图；与query_database的区别：只读查询用对方",
+      "display_name": null,
+      "examples": [
+        "恢复数据库",
+        "还原数据库",
+        "从备份还原",
+        "帮我用昨天那个备份把用户库恢复一下吧",
+        "数据库被误改了，麻烦拿备份还原一下",
+        "那个订单库，恢复到今天凌晨的备份吧",
+        "把 orders 库恢复到 bk-20240115 那个备份",
+        "用备份 20240301_0200 恢复 user_center 数据库",
+        "拿备份把库恢愎一下吧",
+        "还没恢复好吗？赶紧从备份还原一下"
+      ],
+      "keywords": [
+        "恢复数据库",
+        "还原数据库",
+        "从备份恢复",
+        "用备份还原",
+        "恢复备份",
+        "备份",
+        "恢复"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "database",
+          "description": "数据库名",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供数据库名"
+        },
+        {
+          "name": "backup_id",
+          "description": "备份ID/时间点",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供备份ID/时间点"
+        }
+      ],
+      "risk": "high",
+      "tool": "restore_database",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "restore_database",
+        "enrich_boundary": {
+          "neighbors": [
+            "backup_database",
+            "delete_database",
+            "create_database",
+            "query_database"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 4,
+          "total": 10,
+          "crossfire": 6,
+          "rate": 0.4,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "delete_database",
+      "description": "删除整个数据库（不可逆）；删表数据走 execute_sql，恢复用 restore_database【边界】与backup_database的区别:本意图永久删库不可恢复,备份是生成快照;与query_database的区别:本意图删整库,只读查询用对方;与create_database的区别:本意图删库,新建用对方;与execute_sql的区别:删整库用本意图,改表删行用对方",
+      "display_name": null,
+      "examples": [
+        "删库",
+        "删除数据库",
+        "把库删了",
+        "帮我把那个测试库整个删掉吧",
+        "麻烦把 old_db 这个库删一下，不用了",
+        "那个临时数据库不用了，直接删了吧",
+        "staging 环境那个废弃的库给我删一下",
+        "删掉 user_archive_2023 这个库",
+        "把 tmp_db 数剧库删了",
+        "这个库怎么还没删，赶紧删掉啊"
+      ],
+      "keywords": [
+        "删库",
+        "删除数据库",
+        "删数据库",
+        "把库删了",
+        "数据库"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "database",
+          "description": "数据库名",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供数据库名"
+        },
+        {
+          "name": "environment",
+          "description": "目标环境",
+          "display_name": null,
+          "required": false,
+          "type": "enum",
+          "pattern": null,
+          "choices": [
+            "prod",
+            "staging",
+            "dev"
+          ],
+          "free_text": false,
+          "prompt": null
+        }
+      ],
+      "risk": "high",
+      "tool": "delete_database",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "delete_database",
+        "enrich_boundary": {
+          "neighbors": [
+            "backup_database",
+            "query_database",
+            "create_database",
+            "execute_sql"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 2,
+          "total": 10,
+          "crossfire": 2,
+          "rate": 0.2,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "create_database",
+      "description": "新建数据库实例/库；删库用 delete_database【边界】与delete_database的区别:本意图是新建库实例,删整库才用对方;与create_branch/delete_branch的区别:本意图针对数据库,建删代码分支用对方;与backup_database的区别:本意图建新库,对方是给已有库做备份",
+      "display_name": null,
+      "examples": [
+        "建个库",
+        "新建数据库",
+        "开个数据库实例",
+        "帮我建个 MySQL 的库吧",
+        "在测试环境给我开个新库",
+        "那个，帮忙创建个数据库实例啊",
+        "库名叫 order_archive，建一个",
+        "建个库 user_center_prod，引擎用 MySQL",
+        "新建数据苦",
+        "新库建好了吗，我等着用呢"
+      ],
+      "keywords": [
+        "新建数据库",
+        "创建数据库",
+        "建库",
+        "开数据库实例",
+        "新建库"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "database",
+          "description": "数据库名",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供数据库名"
+        },
+        {
+          "name": "engine",
+          "description": "引擎",
+          "display_name": null,
+          "required": false,
+          "type": "enum",
+          "pattern": null,
+          "choices": [
+            "mysql",
+            "postgres",
+            "redis",
+            "mongodb"
+          ],
+          "free_text": false,
+          "prompt": null
+        },
+        {
+          "name": "environment",
+          "description": "目标环境",
+          "display_name": null,
+          "required": false,
+          "type": "enum",
+          "pattern": null,
+          "choices": [
+            "prod",
+            "staging",
+            "dev"
+          ],
+          "free_text": false,
+          "prompt": null
+        }
+      ],
+      "risk": "medium",
+      "tool": "create_database",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "create_database",
+        "enrich_boundary": {
+          "neighbors": [
+            "delete_database",
+            "create_branch",
+            "delete_branch",
+            "backup_database"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 1,
+          "total": 10,
+          "crossfire": 4,
+          "rate": 0.1,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "manage_dns",
+      "description": "新增/修改/删除 DNS 解析记录（A/CNAME/TXT等）；查证书用 check_ssl_expiry",
+      "display_name": null,
+      "examples": [
+        "加条DNS解析",
+        "改解析记录",
+        "删解析记录",
+        "帮我给域名加一条A记录吧",
+        "那个CNAME解析帮我改一下指到新的地址",
+        "这条TXT记录麻烦删掉啊",
+        "域名解析指向老IP了，帮我换一下",
+        "给 example.com 加一条 A 记录指向 1.2.3.4",
+        "这条域名解晰记录帮我改一下",
+        "刚加的TXT记录有问题，快点帮我删了吧"
+      ],
+      "keywords": [
+        "加DNS记录",
+        "改解析记录",
+        "删解析记录",
+        "添加A记录",
+        "域名解析",
+        "DNS解析",
+        "解析"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "domain",
+          "description": "域名",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供域名"
+        },
+        {
+          "name": "record_type",
+          "description": "记录类型",
+          "display_name": null,
+          "required": true,
+          "type": "enum",
+          "pattern": null,
+          "choices": [
+            "A",
+            "CNAME",
+            "TXT",
+            "MX"
+          ],
+          "free_text": false,
+          "prompt": "请提供记录类型"
+        },
+        {
+          "name": "value",
+          "description": "记录值",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        },
+        {
+          "name": "action",
+          "description": "操作",
+          "display_name": null,
+          "required": false,
+          "type": "enum",
+          "pattern": null,
+          "choices": [
+            "add",
+            "update",
+            "delete"
+          ],
+          "free_text": false,
+          "prompt": null
+        }
+      ],
+      "risk": "high",
+      "tool": "manage_dns",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "manage_dns",
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 5,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 0.5,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "renew_ssl_certificate",
+      "description": "续期/重新签发 SSL 证书；只查到期时间用 check_ssl_expiry【边界】与check_ssl_expiry的区别:只看到期时间/剩余天数用对方,实际续期重签用本意图;与manage_dns的区别:改解析记录用对方,续证书用本意图;与list_services的区别:列服务概览用对方,续证书用本意图",
+      "display_name": null,
+      "examples": [
+        "证书续期",
+        "续一下证书",
+        "SSL证书续签",
+        "帮我给那个域名续个证书吧",
+        "证书快到期了，麻烦重新签发一下",
+        "域名SSL该续了，帮我弄一下呗",
+        "给 example.com 的证书续个期",
+        "api.mycompany.com 那个SSL证书帮我续一下",
+        "证书需期帮我处理下",
+        "证书都过期了还没续吗？快点弄一下"
+      ],
+      "keywords": [
+        "续期证书",
+        "证书续期",
+        "重新签发证书",
+        "续签SSL证书",
+        "SSL证书",
+        "证书"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "domain",
+          "description": "域名",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供域名"
+        }
+      ],
+      "risk": "medium",
+      "tool": "renew_ssl_certificate",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "renew_ssl_certificate",
+        "enrich_boundary": {
+          "neighbors": [
+            "check_ssl_expiry",
+            "manage_dns",
+            "list_services"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 8,
+          "total": 10,
+          "crossfire": 1,
+          "rate": 0.8,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "check_ssl_expiry",
+      "description": "查询域名 SSL 证书到期时间与剩余天数；续期用 renew_ssl_certificate【边界】与 renew_ssl_certificate 的区别：只查到期时间与剩余天数用本意图，续期或重新签发用对方；与 manage_dns 的区别：查证书用本意图，增删改解析记录用对方",
+      "display_name": null,
+      "examples": [
+        "查证书",
+        "看SSL到期",
+        "证书还有几天到期帮我看下",
+        "帮我瞅瞅那个域名证书啥时候过期啊",
+        "麻烦查下 api.shop.cn 的证书有效期",
+        "证书快到期了没，帮我确认一下",
+        "查一下 example.com 的 SSL 证书到期时间和剩余天数",
+        "api.shop.cn 这域名的证书还剩几天啊",
+        "帮我查下 example.com 的 SSL 正书到期时间",
+        "证书还没到期吧？快点帮我确认下剩余天数"
+      ],
+      "keywords": [
+        "查证书",
+        "查SSL证书",
+        "证书到期查询",
+        "看证书有效期",
+        "证书剩几天",
+        "证书",
+        "到期"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "domain",
+          "description": "域名",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供域名"
+        }
+      ],
+      "risk": "low",
+      "tool": "check_ssl_expiry",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "check_ssl_expiry",
+        "enrich_boundary": {
+          "neighbors": [
+            "renew_ssl_certificate",
+            "manage_dns"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 7,
+          "total": 10,
+          "crossfire": 3,
+          "rate": 0.7,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "view_ci_pipeline",
+      "description": "查看 CI/CD 流水线运行状态与构建日志；手动触发构建用 trigger_ci_build，取消构建用 cancel_ci_build【边界】与 trigger_ci_build 的区别：只看运行状态和构建日志用本意图，要新发起一次构建用对方；与 cancel_ci_build 的区别：看进度结果用本意图，要中止运行中的构建用对方",
+      "display_name": null,
+      "examples": [
+        "查流水线",
+        "看构建状态",
+        "看构建日志",
+        "帮我瞅瞅那个流水线跑到哪一步了",
+        "刚才那次构建过了没啊",
+        "构建日志帮我拉出来看看",
+        "看下 pipeline 1024 的构建结果",
+        "查一下 master 分支的流水线跑完没",
+        "帮我看看流水先跑完没",
+        "流水线还没跑完吗，赶紧瞅一眼"
+      ],
+      "keywords": [
+        "查流水线",
+        "看构建状态",
+        "查看构建日志",
+        "流水线状态",
+        "流水线",
+        "构建日志",
+        "流水",
+        "构建"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "pipeline_id",
+          "description": "流水线/构建ID",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        },
+        {
+          "name": "repo",
+          "description": "仓库名",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        },
+        {
+          "name": "branch",
+          "description": "分支名",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "view_ci_pipeline",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "view_ci_pipeline",
+        "enrich_boundary": {
+          "neighbors": [
+            "trigger_ci_build",
+            "cancel_ci_build"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 10,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 1.0,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "trigger_ci_build",
+      "description": "手动触发一次 CI 构建/流水线运行；看状态用 view_ci_pipeline【边界】与view_ci_pipeline的区别:发起或重跑构建用本意图,只看运行状态和构建日志用对方;与cancel_ci_build的区别:启动新构建用本意图,取消正在跑的构建用对方",
+      "display_name": null,
+      "examples": [
+        "触发构建",
+        "跑个构建",
+        "重新构建一下",
+        "帮我触发一下那个流水线吧",
+        "麻烦把这个仓库的构建跑一遍",
+        "那个 CI 重新跑一次呗",
+        "给 payment-service 触发一次构建",
+        "在 release/1.2 分支上跑个构建",
+        "帮我触法一下构建",
+        "构建怎么还没跑起来，赶紧触发一下"
+      ],
+      "keywords": [
+        "触发构建",
+        "跑构建",
+        "重新构建",
+        "发起构建",
+        "流水线",
+        "构建"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "repo",
+          "description": "仓库名",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供仓库名"
+        },
+        {
+          "name": "branch",
+          "description": "分支名",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "medium",
+      "tool": "trigger_ci_build",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "trigger_ci_build",
+        "enrich_boundary": {
+          "neighbors": [
+            "view_ci_pipeline",
+            "cancel_ci_build"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 3,
+          "total": 10,
+          "crossfire": 6,
+          "rate": 0.3,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "cancel_ci_build",
+      "description": "取消正在运行的 CI 构建；触发新构建用 trigger_ci_build【边界】与view_ci_pipeline的区别:要停掉正在跑的构建用本意图,只看运行状态和日志用对方;与trigger_ci_build的区别:终止现有构建用本意图,新发起一次构建用对方",
+      "display_name": null,
+      "examples": [
+        "取消构建",
+        "停掉构建",
+        "取消这次流水线",
+        "帮我把那个构建停一下吧",
+        "流水线还在跑呢 帮我取消掉",
+        "构建卡住了 麻烦给它停一下",
+        "取消流水线 #4821 的构建",
+        "把流水线 9032 这次构建终止掉",
+        "取销一下正在跑的构建",
+        "那个构建还在跑吗 赶紧帮我取消了吧"
+      ],
+      "keywords": [
+        "取消构建",
+        "取消流水线",
+        "停止构建",
+        "终止流水线",
+        "构建",
+        "流水线",
+        "取消"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "pipeline_id",
+          "description": "流水线/构建ID",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供流水线/构建ID"
+        }
+      ],
+      "risk": "medium",
+      "tool": "cancel_ci_build",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "cancel_ci_build",
+        "enrich_boundary": {
+          "neighbors": [
+            "view_ci_pipeline",
+            "trigger_ci_build"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 3,
+          "total": 10,
+          "crossfire": 7,
+          "rate": 0.3,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "create_pull_request",
+      "description": "创建 Pull Request/Merge Request 提请合并；真正合并用 merge_pull_request，只看代码评审意见用 review_code【边界】与review_code的区别:本意图是提交新PR请人评审,只要评审意见不合并用 review_code;与merge_pull_request的区别:本意图只创建PR,要把已建PR合入目标分支用 merge_pull_request",
+      "display_name": null,
+      "examples": [
+        "提个PR",
+        "建个MR",
+        "帮我给这个分支提个PR吧",
+        "代码写完了，帮我开一个pull request到 master 上去",
+        "麻烦把 feature 分支的改动提到 dev 上，开个 MR",
+        "帮我建个PR啊，标题就写修复登录超时",
+        "帮我题个合并请求吧，代码已经推上去了",
+        "PR 还没提吗？快点帮我提一下"
+      ],
+      "keywords": [
+        "提PR",
+        "创建PR",
+        "发起合并请求",
+        "开MR",
+        "PR",
+        "合并请求",
+        "pr"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "repo",
+          "description": "仓库名",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供仓库名"
+        },
+        {
+          "name": "source_branch",
+          "description": "源分支",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供源分支"
+        },
+        {
+          "name": "target_branch",
+          "description": "目标分支",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        },
+        {
+          "name": "title",
+          "description": "PR标题",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "medium",
+      "tool": "create_pull_request",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "create_pull_request",
+        "enrich_boundary": {
+          "neighbors": [
+            "review_code",
+            "merge_pull_request"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 5,
+          "total": 8,
+          "crossfire": 1,
+          "rate": 0.625,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "merge_pull_request",
+      "description": "合并 Pull Request 到目标分支；创建PR用 create_pull_request【边界】与create_pull_request的区别：已存在的PR要合入用本意图，新建PR提请合并用对方；与review_code的区别：真正合入代码用本意图，只出评审意见用对方；与delete_branch的区别：合并分支用本意图，删除分支用对方",
+      "display_name": null,
+      "examples": [
+        "合并PR",
+        "合PR",
+        "合入这个PR",
+        "帮我把我那 PR 合一下吧",
+        "PR 评审过了，直接合进 main 吧",
+        "那个拉取请求麻烦合一下啊",
+        "merge 一下 PR #128",
+        "把 web-app 仓库的 #256 合到主干",
+        "把PR合拼到主分支",
+        "PR 怎么还没合进去啊，急着上线呢"
+      ],
+      "keywords": [
+        "合并PR",
+        "合PR",
+        "合入分支",
+        "合并拉取请求",
+        "PR"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "repo",
+          "description": "仓库名",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供仓库名"
+        },
+        {
+          "name": "pr_id",
+          "description": "PR编号",
+          "display_name": null,
+          "required": true,
+          "type": "integer",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": "请提供PR编号"
+        }
+      ],
+      "risk": "high",
+      "tool": "merge_pull_request",
+      "rule_fast_path": "exact",
+      "metadata": {
+        "imported_from_tool": "merge_pull_request",
+        "enrich_boundary": {
+          "neighbors": [
+            "create_pull_request",
+            "review_code",
+            "delete_branch"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 0,
+          "total": 10,
+          "crossfire": 8,
+          "rate": 0.0,
+          "gate_threshold": 0.8,
+          "level": "exact"
+        }
+      }
+    },
+    {
+      "name": "review_code",
+      "description": "对 PR/代码变更做评审并给出意见（不合并）；合并用 merge_pull_request【边界】与create_pull_request的区别：新建PR提请合并用它，只出评审意见用本意图；与merge_pull_request的区别：真正合并代码用它，只看改动提意见用本意图",
+      "display_name": null,
+      "examples": [
+        "看下PR",
+        "评审代码",
+        "审这个PR",
+        "帮我看看这个 PR 改得怎么样，给点意见",
+        "这个合并请求麻烦过一遍，先别合啊",
+        "代码帮我瞅瞅有没有问题，提两句",
+        "那个 PR 的改动你看过没，说下看法",
+        "看下 payment-service 的 128 号 PR",
+        "帮我评审下 order-api 仓库第 56 个 PR",
+        "帮我平审下这个 PR 吧，等着改呢"
+      ],
+      "keywords": [
+        "评审代码",
+        "代码评审",
+        "看PR",
+        "审PR",
+        "代码审查",
+        "PR",
+        "pr"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "repo",
+          "description": "仓库名",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供仓库名"
+        },
+        {
+          "name": "pr_id",
+          "description": "PR编号",
+          "display_name": null,
+          "required": true,
+          "type": "integer",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": "请提供PR编号"
+        }
+      ],
+      "risk": "low",
+      "tool": "review_code",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "review_code",
+        "enrich_boundary": {
+          "neighbors": [
+            "create_pull_request",
+            "merge_pull_request"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 1,
+          "total": 10,
+          "crossfire": 8,
+          "rate": 0.1,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "create_branch",
+      "description": "新建代码分支；删分支用 delete_branch【边界】与delete_branch的区别:新建分支用本意图,删分支用对方;与create_database的区别:建代码分支用本意图,建库用对方;与create_incident、escalate_incident的区别:本意图不涉及工单,建工单用create_incident,升级工单用escalate_incident",
+      "display_name": null,
+      "examples": [
+        "建分支",
+        "拉个分支",
+        "开新分支",
+        "帮我在 order-service 仓库上开一条新分支吧",
+        "从 master 切个分支出来，麻烦一下",
+        "那个仓库帮我新建个分支呢",
+        "帮我在 web-portal 建个分志 fix/header",
+        "分支建好了吗？还没建的话快点帮我弄一下"
+      ],
+      "keywords": [
+        "新建分支",
+        "创建分支",
+        "建分支",
+        "开分支",
+        "拉分支",
+        "分支"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "repo",
+          "description": "仓库名",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供仓库名"
+        },
+        {
+          "name": "branch",
+          "description": "新分支名",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供新分支名"
+        },
+        {
+          "name": "from_branch",
+          "description": "基线分支",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "create_branch",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "create_branch",
+        "enrich_boundary": {
+          "neighbors": [
+            "delete_branch",
+            "create_database",
+            "create_incident",
+            "escalate_incident"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 7,
+          "total": 8,
+          "crossfire": 0,
+          "rate": 0.875,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "delete_branch",
+      "description": "删除代码分支；新建用 create_branch【边界】与create_branch的区别:本意图是删除已有分支,新建分支用create_branch;与create_database/delete_database的区别:操作对象是代码分支,不是数据库;与create_incident/escalate_incident的区别:不涉及工单升级",
+      "display_name": null,
+      "examples": [
+        "删分支",
+        "分支删掉",
+        "删一下那个分支吧",
+        "帮我把这个分支删了吧",
+        "仓库里那个老分支麻烦清一下",
+        "分支 feature/login 删了吧",
+        "把 repo 里的 dev 分支删掉",
+        "删掉这个分之",
+        "还没删掉吗，快点弄一下",
+        "这分支能删不，删了没事吧"
+      ],
+      "keywords": [
+        "删分支",
+        "删除分支",
+        "删掉分支",
+        "清理分支",
+        "分支",
+        "删代码分支"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "repo",
+          "description": "仓库名",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供仓库名"
+        },
+        {
+          "name": "branch",
+          "description": "分支名",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供分支名"
+        }
+      ],
+      "risk": "high",
+      "tool": "delete_branch",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "delete_branch",
+        "enrich_boundary": {
+          "neighbors": [
+            "create_branch",
+            "create_database",
+            "escalate_incident",
+            "create_incident"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 2,
+          "total": 10,
+          "crossfire": 6,
+          "rate": 0.2,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "manage_env_vars",
+      "description": "新增/修改/删除服务环境变量与配置项（非密钥类）；轮换密钥用 rotate_secret【边界】与 rotate_secret 的区别：改普通变量/配置项用本意图，轮换密码令牌等凭证用对方；与 manage_dns 的区别：改服务配置用本意图，DNS 解析记录用对方；与 manage_firewall_rule 的区别：端口/IP 规则走对方",
+      "display_name": null,
+      "examples": [
+        "加个环境变量",
+        "改下配置项",
+        "删掉这个变量",
+        "帮我给 order-api 加个 LOG_LEVEL 变量吧",
+        "payment 服务那个超时配置项麻烦调一下",
+        "环境变量里那个 FEATURE_FLAG 帮我打开吧",
+        "把 user-service 的 DB_POOL_SIZE 设成 20",
+        "staging 环境的 API_TIMEOUT 值改成 30 秒",
+        "环境变亮 REDIS_URL 帮我改一下",
+        "CACHE_TTL 这个配置还没改吗，快点帮我弄一下"
+      ],
+      "keywords": [
+        "加环境变量",
+        "改配置项",
+        "删变量",
+        "设置环境变量",
+        "环境变量",
+        "配置项"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "service",
+          "description": "服务名",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供服务名"
+        },
+        {
+          "name": "key",
+          "description": "变量名",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供变量名"
+        },
+        {
+          "name": "value",
+          "description": "变量值",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        },
+        {
+          "name": "action",
+          "description": "操作",
+          "display_name": null,
+          "required": false,
+          "type": "enum",
+          "pattern": null,
+          "choices": [
+            "set",
+            "delete"
+          ],
+          "free_text": false,
+          "prompt": null
+        },
+        {
+          "name": "environment",
+          "description": "目标环境",
+          "display_name": null,
+          "required": false,
+          "type": "enum",
+          "pattern": null,
+          "choices": [
+            "prod",
+            "staging",
+            "dev"
+          ],
+          "free_text": false,
+          "prompt": null
+        }
+      ],
+      "risk": "high",
+      "tool": "manage_env_vars",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "manage_env_vars",
+        "enrich_boundary": {
+          "neighbors": [
+            "rotate_secret",
+            "manage_dns",
+            "manage_firewall_rule"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 3,
+          "total": 10,
+          "crossfire": 1,
+          "rate": 0.3,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "rotate_secret",
+      "description": "轮换密钥/令牌/数据库密码等敏感凭证；改普通环境变量用 manage_env_vars【边界】与 manage_env_vars 的区别：改密钥/令牌/密码等敏感凭证用本意图，改普通环境变量配置项用对方；与 create_database 的区别：只重置已有库的密码凭证用本意图，新建库实例用对方",
+      "display_name": null,
+      "examples": [
+        "轮换密钥",
+        "换个token",
+        "数据库密码轮换下",
+        "帮我把那个数据库密码换一下",
+        "这个 token 用挺久了，帮我重新生成一个吧",
+        "麻烦把支付的密钥轮换一下",
+        "生产环境的 secret 该换了，帮我处理下",
+        "把 prod-db-password 这个密钥轮换掉",
+        "轮换一下 payment-service 的 stripe-api-key",
+        "数据库秘钥怎么还没换，赶紧轮换一下"
+      ],
+      "keywords": [
+        "轮换密钥",
+        "更换token",
+        "重新生成密钥",
+        "更新密码",
+        "密钥",
+        "令牌",
+        "轮换"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "secret_name",
+          "description": "密钥名称",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供密钥名称"
+        },
+        {
+          "name": "service",
+          "description": "所属服务",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "high",
+      "tool": "rotate_secret",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "rotate_secret",
+        "enrich_boundary": {
+          "neighbors": [
+            "manage_env_vars",
+            "create_database"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 3,
+          "total": 10,
+          "crossfire": 4,
+          "rate": 0.3,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "provision_server",
+      "description": "新购/创建云服务器实例；销毁用 destroy_server，查磁盘用 check_disk_usage【边界】与destroy_server的区别:新建购买用本意图,释放销毁用对方;与get_metrics的区别:买机器走本意图,查CPU内存走对方;与clear_disk_cache、check_disk_usage的区别:磁盘查询清理归它们,创建实例归本意图",
+      "display_name": null,
+      "examples": [
+        "开台服务器",
+        "买云主机",
+        "新购实例",
+        "帮我开一台云服务器吧",
+        "麻烦创建个实例，4c8g 的那种",
+        "我想新买台云主机呢，能开么",
+        "整一台云服物器，急用",
+        "在华东1区开一台 4c8g 的云服务器",
+        "我要的服务器还没开好吗，快点帮我弄一下"
+      ],
+      "keywords": [
+        "买云主机",
+        "创建实例",
+        "云主机"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "region",
+          "description": "地域",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供地域"
+        },
+        {
+          "name": "instance_type",
+          "description": "实例规格，如 4c8g",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供实例规格，如 4c8g"
+        },
+        {
+          "name": "count",
+          "description": "台数",
+          "display_name": null,
+          "required": false,
+          "type": "integer",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": null
+        },
+        {
+          "name": "image",
+          "description": "镜像",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "medium",
+      "tool": "provision_server",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "provision_server",
+        "enrich_boundary": {
+          "neighbors": [
+            "destroy_server",
+            "get_metrics",
+            "clear_disk_cache",
+            "check_disk_usage"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 2,
+          "total": 9,
+          "crossfire": 4,
+          "rate": 0.2222222222222222,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "destroy_server",
+      "description": "销毁/释放云服务器实例（不可逆）；新购用 provision_server【边界】与provision_server的区别:销毁/释放已有实例用本意图，新购创建用对方;与restart_service的区别:重启进程不换版本用对方，销毁整台实例用本意图;与scale_service的区别:调副本数用对方;与deploy_service的区别:发布版本用对方",
+      "display_name": null,
+      "examples": [
+        "销毁服务器",
+        "释放实例",
+        "删了这台机子",
+        "帮我把那台测试机销毁了吧，不用了",
+        "这台机器闲置了，麻烦帮我释放掉啊",
+        "把实例停掉再销毁，快点弄一下",
+        "主机名 web-test-03 那台直接销毁掉",
+        "i-8f3a2b1c 这个实例帮我销毁了吧",
+        "把测试机消毁了吧，别留着了",
+        "这实例怎么还没销毁，快点帮我弄一下"
+      ],
+      "keywords": [
+        "销毁服务器",
+        "释放实例",
+        "销毁实例",
+        "删除云主机",
+        "云服务器",
+        "销毁"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "instance_id",
+          "description": "实例ID",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供实例ID"
+        },
+        {
+          "name": "hostname",
+          "description": "主机名",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "high",
+      "tool": "destroy_server",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "destroy_server",
+        "enrich_boundary": {
+          "neighbors": [
+            "provision_server",
+            "restart_service",
+            "scale_service",
+            "deploy_service"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 7,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 0.7,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "ssh_exec_command",
+      "description": "SSH 到服务器执行 shell 命令；看服务日志用 view_logs，重启服务用 restart_service【边界】与scale_service的区别:本意图只远程执行任意shell命令，不调整副本数；与restart_service的区别:本意图不重启进程；与view_logs的区别:本意图执行命令而非看日志；与deploy_service的区别:本意图不发布版本",
+      "display_name": null,
+      "examples": [
+        "执行命令",
+        "登录主机",
+        "跑个命令",
+        "帮我ssh到那台机器上跑条命令吧",
+        "麻烦连一下服务器，执行个shell命令",
+        "主机上那个命令帮我跑一下",
+        "在 10.0.0.12 上执行 df -h 看看",
+        "登到 web-prod-01 跑一下 uptime",
+        "ssh 登陆上去执行下命令",
+        "ssh 还没连上吗，快点帮我执行下命令"
+      ],
+      "keywords": [
+        "远程执行命令",
+        "ssh登录主机",
+        "SSH",
+        "shell命令",
+        "命令",
+        "执行"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "host",
+          "description": "主机名/IP",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供主机名/IP"
+        },
+        {
+          "name": "command",
+          "description": "要执行的命令",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供要执行的命令"
+        }
+      ],
+      "risk": "high",
+      "tool": "ssh_exec_command",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "ssh_exec_command",
+        "enrich_boundary": {
+          "neighbors": [
+            "scale_service",
+            "restart_service",
+            "view_logs",
+            "deploy_service"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 8,
+          "total": 10,
+          "crossfire": 1,
+          "rate": 0.8,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "check_disk_usage",
+      "description": "查询服务器磁盘使用率与大文件占用；清理缓存/日志释放空间用 clear_disk_cache，查CPU内存用 get_metrics【边界】与clear_disk_cache的区别:本意图只查占用不删除不清理，要清缓存/日志释放空间用对方；与get_metrics的区别:查磁盘空间和大文件用本意图，查CPU/内存/QPS用对方；与provision_server的区别:查已有主机磁盘用本意图，新购实例用对方",
+      "display_name": null,
+      "examples": [
+        "查磁盘",
+        "看下磁盘占用",
+        "磁盘还剩多少空间啊",
+        "帮我瞅一眼那台机器的磁盘使用率呗",
+        "服务器磁盘是不是快满了，你给看看",
+        "磁盘空间帮我查一下，麻烦了",
+        "看下 10.20.3.15 这台机器磁盘占用多少",
+        "查一下 web-prod-01 上 /var/log 目录占多大",
+        "帮我查下磁般使用率高不高",
+        "磁盘还没查吗，快点帮我看下使用率"
+      ],
+      "keywords": [
+        "查磁盘",
+        "磁盘空间",
+        "磁盘使用率",
+        "磁盘占用",
+        "查大文件",
+        "磁盘"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "host",
+          "description": "主机名/IP",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供主机名/IP"
+        },
+        {
+          "name": "path",
+          "description": "目录路径",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "check_disk_usage",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "check_disk_usage",
+        "enrich_boundary": {
+          "neighbors": [
+            "clear_disk_cache",
+            "get_metrics",
+            "provision_server"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 7,
+          "total": 10,
+          "crossfire": 2,
+          "rate": 0.7,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "clear_disk_cache",
+      "description": "清理磁盘缓存/过期日志释放空间；只查占用用 check_disk_usage【边界】与check_disk_usage的区别:只查占用找大文件用对方,要清缓存/日志腾空间用本意图;与get_metrics的区别:查CPU内存指标用对方;与provision_server的区别:新购实例用对方",
+      "display_name": null,
+      "examples": [
+        "清缓存",
+        "清日志",
+        "磁盘缓存清一下",
+        "帮我清一下那台机器的缓存吧",
+        "日志太占地方了，麻烦给清了吧",
+        "磁盘快满了，过期日志帮我清一清",
+        "把 10.0.2.15 上的磁盘缓存清掉",
+        "web-03 那台机器的过期日志清一下",
+        "清里一下磁盘缓存",
+        "缓存到现在还没清吗，赶紧帮我处理下"
+      ],
+      "keywords": [
+        "清缓存",
+        "清磁盘缓存",
+        "清理日志",
+        "清过期日志",
+        "磁盘缓存",
+        "过期日志",
+        "缓存"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "host",
+          "description": "主机名/IP",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供主机名/IP"
+        },
+        {
+          "name": "target",
+          "description": "清理对象",
+          "display_name": null,
+          "required": false,
+          "type": "enum",
+          "pattern": null,
+          "choices": [
+            "cache",
+            "logs",
+            "tmp",
+            "docker_images"
+          ],
+          "free_text": false,
+          "prompt": null
+        }
+      ],
+      "risk": "medium",
+      "tool": "clear_disk_cache",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "clear_disk_cache",
+        "enrich_boundary": {
+          "neighbors": [
+            "check_disk_usage",
+            "get_metrics",
+            "provision_server"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 6,
+          "total": 10,
+          "crossfire": 4,
+          "rate": 0.6,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "schedule_maintenance",
+      "description": "预约维护窗口（停机/升级时间段并提前通知）；立即部署用 deploy_service【边界】与restart_service的区别：本意图是预约停机时间段并提前通知，不是立刻重启进程；与rollback_deployment的区别：本意图只排维护窗口不做版本回退；与deploy_service的区别：本意图预约停机时间，立即发布上线用deploy_service",
+      "display_name": null,
+      "examples": [
+        "约维护窗口",
+        "排个停机时间",
+        "申请维护时段",
+        "帮我约一下这周末的维护窗口吧，提前通知大家",
+        "那个支付服务想安排个停机升级时间，晚上低峰期搞",
+        "麻烦给订单服务排个维护时段呢，别影响白天用",
+        "帮我约个维户窗口吧，明天凌晨两点",
+        "维护窗口还没约上吗？快点帮我安排一下"
+      ],
+      "keywords": [
+        "约维护窗口",
+        "申请停机窗口",
+        "预约维护时间",
+        "安排停机时段",
+        "维护窗口",
+        "停机窗口",
+        "维护",
+        "窗口"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "service",
+          "description": "服务名",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供服务名"
+        },
+        {
+          "name": "start_at",
+          "description": "维护开始时间",
+          "display_name": null,
+          "required": true,
+          "type": "datetime",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": "请提供维护开始时间"
+        },
+        {
+          "name": "duration_minutes",
+          "description": "预计时长（分钟）",
+          "display_name": null,
+          "required": false,
+          "type": "integer",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": null
+        },
+        {
+          "name": "reason",
+          "description": "维护原因",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "medium",
+      "tool": "schedule_maintenance",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "schedule_maintenance",
+        "enrich_boundary": {
+          "neighbors": [
+            "restart_service",
+            "rollback_deployment",
+            "deploy_service"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 5,
+          "total": 8,
+          "crossfire": 2,
+          "rate": 0.625,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "view_audit_log",
+      "description": "查看操作审计日志（谁在何时改了什么）；查应用运行日志用 view_logs/search_logs【边界】与 search_logs 的区别:按关键词/请求ID检索运行日志用它，查谁在何时改了什么用本意图；与 view_logs 的区别:只看最近尾部日志用 view_logs；与 ssh_exec_command 的区别:要上机跑命令用后者；与 get_metrics 的区别:看CPU/延迟指标用 get_metrics",
+      "display_name": null,
+      "examples": [
+        "查审计日志",
+        "看审计记录",
+        "调操作记录",
+        "帮我看看最近谁改过配置，审计日志拉一下",
+        "那个操作审计记录给我瞅瞅呗",
+        "审计日志帮我导一份吧",
+        "昨天谁动过这个服务，查下审计",
+        "把 prod 环境最近7天的审计日志调出来",
+        "查一下 ops 账号今天改了啥",
+        "审记日志还没查吗，快看看是谁改的"
+      ],
+      "keywords": [
+        "查审计日志",
+        "查看审计记录",
+        "调审计日志",
+        "查操作记录",
+        "审计日志",
+        "操作记录",
+        "审计"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "operator",
+          "description": "操作人",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        },
+        {
+          "name": "time_range",
+          "description": "时间范围，如 today/last_7d",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": "(today|yesterday|last_7d|last_30d|最近\\s*\\d+\\s*天|近\\s*\\d+\\s*天|今天|昨天)",
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        },
+        {
+          "name": "resource",
+          "description": "资源/服务名",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "view_audit_log",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "view_audit_log",
+        "enrich_boundary": {
+          "neighbors": [
+            "search_logs",
+            "view_logs",
+            "ssh_exec_command",
+            "get_metrics"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 6,
+          "total": 10,
+          "crossfire": 3,
+          "rate": 0.6,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "manage_firewall_rule",
+      "description": "新增/修改/删除防火墙/安全组规则（放行/封禁端口IP）；改DNS用 manage_dns【边界】与manage_dns的区别:动端口/IP的放行封禁规则用本意图,动域名解析记录用manage_dns;与manage_env_vars的区别:改网络访问控制用本意图,改服务配置项用manage_env_vars",
+      "display_name": null,
+      "examples": [
+        "放行8080端口",
+        "封掉22端口",
+        "加条防火墙规则",
+        "帮我开一下安全组，把8080端口放行",
+        "那个22端口给我封了吧，别让人连",
+        "麻烦在防火墙上加条规则，让192.168.1.5能进来",
+        "放行10.0.0.0/24网段访问3306端口",
+        "把172.16.5.20加到安全组白名单，走TCP的6379",
+        "防火强规则里放行一下8443端口",
+        "8080端口怎么还没放行啊，快点儿"
+      ],
+      "keywords": [
+        "安全组规则",
+        "防火墙规则",
+        "放行端口",
+        "封禁IP",
+        "开放端口",
+        "安全组",
+        "端口",
+        "放行"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "action",
+          "description": "操作",
+          "display_name": null,
+          "required": true,
+          "type": "enum",
+          "pattern": null,
+          "choices": [
+            "allow",
+            "deny",
+            "delete"
+          ],
+          "free_text": false,
+          "prompt": "请提供操作"
+        },
+        {
+          "name": "port",
+          "description": "端口",
+          "display_name": null,
+          "required": true,
+          "type": "integer",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": "请提供端口"
+        },
+        {
+          "name": "source_ip",
+          "description": "来源IP/CIDR",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": "((?:\\d{1,3}\\.){3}\\d{1,3}(?:/\\d{1,2})?)",
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        },
+        {
+          "name": "protocol",
+          "description": "协议",
+          "display_name": null,
+          "required": false,
+          "type": "enum",
+          "pattern": null,
+          "choices": [
+            "tcp",
+            "udp"
+          ],
+          "free_text": false,
+          "prompt": null
+        }
+      ],
+      "risk": "high",
+      "tool": "manage_firewall_rule",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "manage_firewall_rule",
+        "enrich_boundary": {
+          "neighbors": [
+            "manage_dns",
+            "manage_env_vars"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 9,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 0.9,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    }
+  ]
+}

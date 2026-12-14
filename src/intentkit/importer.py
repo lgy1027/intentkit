@@ -1,0 +1,234 @@
+"""Tool-list importer: external tool registry -> intent definitions (DESIGN-v1 §6).
+
+In a general agent, intents ≈ tools. Hand-maintaining both lists drifts;
+instead generate the taxonomy draft from the tool registry (the source of
+truth stays outside the framework), then hand-enrich examples / keywords /
+risk on the generated draft.
+
+Accepted tool shapes (mixed lists are fine):
+
+    MCP style:    {"name": "web_search", "description": "...",
+                   "inputSchema": {"type": "object",
+                                   "properties": {...}, "required": [...]}}
+    OpenAI style: {"type": "function",
+                   "function": {"name": "...", "description": "...",
+                                "parameters": {...JSON Schema...}}}
+    Plain style:  {"name": "...", "description": "...",
+                   "parameters": {...JSON Schema...}}
+
+Mapping: tool name -> intent name (normalized), description -> intent
+description, required parameters -> required slots, optional parameters ->
+optional slots, ``tool`` field references the original tool name. The tool
+definition itself never enters the framework.
+
+Malformed schemas degrade with warnings, never silently (audit #10):
+a ``required`` parameter missing from ``properties`` still becomes a
+required slot, boolean/non-dict property schemas are tolerated, and
+every such repair is recorded in ``spec.metadata[META_IMPORT_WARNINGS]``
+so the draft reviewer can see what the source schema got wrong.
+Name-normalization collisions and unusable names raise with the
+original tool names in the message.
+"""
+from __future__ import annotations
+
+import re
+from typing import Any, Iterable, Union
+
+from .models import META_IMPORT_WARNINGS, META_IMPORTED_FROM_TOOL, IntentSpec, SlotSpec
+from .taxonomy import Taxonomy
+
+_NON_WORD = re.compile(r"[^0-9a-zA-Z_]+")
+
+
+def normalize_intent_name(tool_name: str) -> str:
+    """'music.play' / 'Web-Search' -> 'music_play' / 'web_search'."""
+    name = _NON_WORD.sub("_", str(tool_name).strip()).strip("_").lower()
+    if not name:
+        raise ValueError(
+            f"cannot derive intent name from tool name {tool_name!r}: "
+            f"it contains no ASCII letters/digits/underscores; "
+            f"rename the tool or hand-write the intent"
+        )
+    if name == "unknown":
+        raise ValueError(
+            f"tool name {tool_name!r} normalizes to 'unknown', which is "
+            f"reserved for out-of-scope; rename the tool"
+        )
+    if name[0].isdigit():
+        name = "tool_" + name
+    return name
+
+
+_FORMAT_TYPES = {"date": "date", "date-time": "datetime", "time": "time"}
+
+
+def _infer_slot_type(prop: dict, enum) -> str:
+    """JSON Schema type/format -> slot type. Unknown shapes stay
+    string (the safe, un-normalized default)."""
+    if enum:
+        return "enum"
+    schema_type = prop.get("type", "string")
+    if schema_type in ("number", "integer", "boolean"):
+        return schema_type
+    if schema_type == "string":
+        return _FORMAT_TYPES.get(str(prop.get("format", "")), "string")
+    return "string"
+
+
+def _unwrap(tool: dict) -> tuple[str, str, dict, object]:
+    """Return (name, description, json_schema, group) for any
+    supported shape. ``group`` (or its common alias ``category``)
+    is the tool registry's own domain grouping, when it has one;
+    it becomes IntentSpec.group for two-stage routing."""
+    if not isinstance(tool, dict):
+        raise ValueError(f"tool entry must be a dict, got {type(tool).__name__}")
+    if tool.get("type") == "function" and isinstance(tool.get("function"), dict):
+        fn = tool["function"]
+        return (fn.get("name", ""), fn.get("description", ""),
+                fn.get("parameters") or {},
+                fn.get("group", fn.get("category",
+                                     tool.get("group",
+                                              tool.get("category")))))
+    schema = tool.get("inputSchema") or tool.get("parameters") or {}
+    return (tool.get("name", ""), tool.get("description", ""), schema,
+            tool.get("group", tool.get("category")))
+
+
+def tool_to_intent(tool: dict) -> IntentSpec:
+    """Convert one tool definition into an intent definition draft."""
+    name, description, schema, group = _unwrap(tool)
+    if not name or not isinstance(name, str):
+        raise ValueError(f"tool entry missing a string name: {tool!r}")
+    if not isinstance(description, str):
+        description = str(description or "")
+    warnings: list[str] = []
+    if not isinstance(schema, dict):
+        warnings.append(
+            f"schema is {type(schema).__name__}, not an object; "
+            f"treated as no parameters"
+        )
+        schema = {}
+    properties = schema.get("properties") or {}
+    if not isinstance(properties, dict):
+        warnings.append("properties is not an object; treated as empty")
+        properties = {}
+    raw_required = schema.get("required") or []
+    if not isinstance(raw_required, (list, tuple)):
+        warnings.append("required is not a list; treated as empty")
+        raw_required = []
+    required: list[str] = []
+    for item in raw_required:
+        if isinstance(item, str) and item:
+            if item not in required:
+                required.append(item)
+        else:
+            warnings.append(f"required entry {item!r} is not a name; ignored")
+
+    slots: list[SlotSpec] = []
+    for param, prop in properties.items():
+        if prop is True:
+            prop = {}  # boolean schema "anything allowed"
+        elif prop is False:
+            warnings.append(
+                f"parameter {param!r}: boolean schema false (never "
+                f"valid); kept as a plain slot for manual review"
+            )
+            prop = {}
+        elif not isinstance(prop, dict):
+            warnings.append(
+                f"parameter {param!r}: schema is "
+                f"{type(prop).__name__}, not an object; treated as plain"
+            )
+            prop = {}
+        param_desc = prop.get("description", "")
+        if not isinstance(param_desc, str):
+            param_desc = str(param_desc or "")
+        enum = prop.get("enum")
+        if enum is not None and not isinstance(enum, (list, tuple)):
+            warnings.append(f"parameter {param!r}: enum is not a list; ignored")
+            enum = None
+        slot_type = _infer_slot_type(prop, enum)
+        slots.append(SlotSpec(
+            name=param,
+            description=param_desc,
+            required=param in required,
+            type=slot_type,
+            choices=[str(c) for c in enum] if enum else None,
+            # Free-text string params can be filled by a whole reply when
+            # the engine is explicitly waiting for them (multi-turn).
+            # Typed params fill via the type extractor / normalization.
+            free_text=slot_type == "string",
+            prompt=f"请提供{param_desc or param}" if param in required else None,
+        ))
+
+    # Required parameters absent from properties must not vanish
+    # (audit #10): the tool will still demand them at call time, so
+    # the intent keeps them as required slots and flags the repair.
+    for param in required:
+        if param not in properties:
+            warnings.append(
+                f"required parameter {param!r} missing from properties; "
+                f"kept as a required slot without schema info"
+            )
+            slots.append(SlotSpec(
+                name=param,
+                description="",
+                required=True,
+                free_text=True,
+                prompt=f"请提供{param}",
+            ))
+
+    if group is not None and not (
+            isinstance(group, str) and group.strip()
+            and group.strip() != "unknown"):
+        warnings.append(
+            f"group/category {group!r} is not a non-empty string; ignored"
+        )
+        group = None
+
+    # Required slots first: they drive the clarify order.
+    slots.sort(key=lambda s: not s.required)
+    metadata: dict[str, Any] = {META_IMPORTED_FROM_TOOL: name}
+    if warnings:
+        metadata[META_IMPORT_WARNINGS] = warnings
+    return IntentSpec(
+        name=normalize_intent_name(name),
+        description=description,
+        slots=slots,
+        risk="low",  # draft default; hand-enrich risky tools to high
+        tool=name,
+        group=group.strip() if isinstance(group, str) else None,
+        metadata=metadata,
+    )
+
+
+def import_tools(
+    tools: Union[Iterable[dict], dict],
+    name: str = "",
+    version: str = "",
+) -> Taxonomy:
+    """Build a Taxonomy draft from a tool list (or {"tools": [...]})."""
+    if isinstance(tools, dict):
+        tools = tools.get("tools") or []
+    specs: list[IntentSpec] = []
+    seen: dict[str, str] = {}  # normalized intent name -> original tool name
+    for tool in tools:
+        spec = tool_to_intent(tool)
+        original = spec.metadata.get(META_IMPORTED_FROM_TOOL, spec.name)
+        if spec.name in seen:
+            raise ValueError(
+                f"tool names {seen[spec.name]!r} and {original!r} both "
+                f"normalize to intent name {spec.name!r}; rename one tool"
+            )
+        seen[spec.name] = original
+        specs.append(spec)
+    return Taxonomy(specs, name=name, version=version)
+
+
+def tools_to_taxonomy_dict(
+    tools: Union[Iterable[dict], dict],
+    name: str = "",
+    version: str = "",
+) -> dict[str, Any]:
+    """Same as import_tools, returning the JSON-serializable dict."""
+    return import_tools(tools, name=name, version=version).to_dict()

@@ -1,0 +1,480 @@
+{
+  "name": "general-agent",
+  "version": "1",
+  "intents": [
+    {
+      "name": "web_search",
+      "description": "用户明确要求联网搜索或查询最新公开信息时使用;一般知识问答、做法咨询、天气股票等直接提问不属于搜索意图,不含读取本地文件",
+      "display_name": null,
+      "examples": [
+        "帮我搜一下最新的 AI 新闻",
+        "查一下量子计算的进展",
+        "网上找找这个词的意思"
+      ],
+      "keywords": [
+        "搜一下",
+        "搜索",
+        "查一下",
+        "网上找"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "query",
+          "description": "搜索关键词或问题",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供搜索关键词或问题"
+        },
+        {
+          "name": "max_results",
+          "description": "返回条数",
+          "display_name": null,
+          "required": false,
+          "type": "integer",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "web_search",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "web_search"
+      }
+    },
+    {
+      "name": "read_file",
+      "description": "读取本地文件内容,不含联网搜索",
+      "display_name": null,
+      "examples": [
+        "读一下这个文件",
+        "打开 report.md 看看",
+        "把那个文档内容给我"
+      ],
+      "keywords": [
+        "读一下",
+        "打开文件",
+        "文件内容"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "path",
+          "description": "文件路径",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": "([\\w./-]+\\.(?:md|txt|py|json|csv|pdf|docx?))",
+          "choices": null,
+          "free_text": true,
+          "prompt": "要读哪个文件?"
+        }
+      ],
+      "risk": "low",
+      "tool": "read_file",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "read_file"
+      }
+    },
+    {
+      "name": "write_code",
+      "description": "编写或修改代码,含写脚本、改 bug、加功能",
+      "display_name": null,
+      "examples": [
+        "帮我写个爬虫脚本",
+        "这段代码有 bug 帮我改改",
+        "写一个排序函数"
+      ],
+      "keywords": [
+        "写个",
+        "写代码",
+        "脚本",
+        "改 bug",
+        "函数"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "task",
+          "description": "要写的代码需求",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "想写什么代码?"
+        },
+        {
+          "name": "language",
+          "description": "编程语言",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "medium",
+      "tool": "write_code",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "write_code"
+      }
+    },
+    {
+      "name": "book_flight",
+      "description": "预订机票,需要出发地、目的地和日期;不含订酒店、打车",
+      "display_name": null,
+      "examples": [
+        "订一张去北京的机票",
+        "帮我买机票",
+        "查一下飞上海的航班并订票"
+      ],
+      "keywords": [
+        "机票",
+        "订票",
+        "航班"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "from_city",
+          "description": "出发城市",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "从哪个城市出发?"
+        },
+        {
+          "name": "to_city",
+          "description": "到达城市",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "飞到哪个城市?"
+        },
+        {
+          "name": "date",
+          "description": "出发日期",
+          "display_name": null,
+          "required": true,
+          "type": "date",
+          "pattern": "(\\d{4}-\\d{2}-\\d{2}|明天|后天|下周[一二三四五六日天])",
+          "choices": null,
+          "free_text": true,
+          "prompt": "哪天出发?"
+        },
+        {
+          "name": "passengers",
+          "description": "乘机人数",
+          "display_name": null,
+          "required": false,
+          "type": "integer",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": null
+        }
+      ],
+      "risk": "high",
+      "tool": "book_flight",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "book_flight"
+      }
+    },
+    {
+      "name": "send_email",
+      "description": "发送邮件给指定收件人",
+      "display_name": null,
+      "examples": [
+        "发封邮件给张三",
+        "给老板发个邮件汇报进度",
+        "把报告用邮件发出去"
+      ],
+      "keywords": [
+        "发邮件",
+        "发封邮件",
+        "邮件发"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "to",
+          "description": "收件人邮箱",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": "([\\w.+-]+@[\\w-]+\\.[\\w.]+)",
+          "choices": null,
+          "free_text": true,
+          "prompt": "收件人邮箱是?"
+        },
+        {
+          "name": "subject",
+          "description": "邮件主题",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "邮件主题是?"
+        },
+        {
+          "name": "body",
+          "description": "邮件正文",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "邮件正文写什么?"
+        }
+      ],
+      "risk": "high",
+      "tool": "send_email",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "send_email"
+      }
+    },
+    {
+      "name": "check_calendar",
+      "description": "查询日历日程安排",
+      "display_name": null,
+      "examples": [
+        "我明天有什么安排",
+        "查一下日历",
+        "这周还有什么会议"
+      ],
+      "keywords": [
+        "日历",
+        "日程",
+        "有什么安排",
+        "会议安排"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "date",
+          "description": "要查的日期",
+          "display_name": null,
+          "required": false,
+          "type": "date",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "check_calendar",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "check_calendar"
+      }
+    },
+    {
+      "name": "translate_text",
+      "description": "把文本翻译成目标语言",
+      "display_name": null,
+      "examples": [
+        "把这句话翻译成英文",
+        "这段话用日语怎么说",
+        "翻译一下这篇文章"
+      ],
+      "keywords": [
+        "翻译",
+        "译成",
+        "怎么说"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "text",
+          "description": "待翻译文本",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供待翻译文本"
+        },
+        {
+          "name": "target_language",
+          "description": "目标语言",
+          "display_name": null,
+          "required": true,
+          "type": "enum",
+          "pattern": null,
+          "choices": [
+            "英文",
+            "英语",
+            "日语",
+            "法语",
+            "德语",
+            "韩语",
+            "中文"
+          ],
+          "free_text": true,
+          "prompt": "翻译成哪种语言?"
+        }
+      ],
+      "risk": "low",
+      "tool": "translate_text",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "translate_text"
+      }
+    },
+    {
+      "name": "summarize_text",
+      "description": "总结长文本或文章要点,不含翻译",
+      "display_name": null,
+      "examples": [
+        "总结一下这篇文章",
+        "帮我概括这份报告的要点",
+        "这篇太长了，给我摘要"
+      ],
+      "keywords": [
+        "总结",
+        "概括",
+        "摘要",
+        "要点"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "text",
+          "description": "待总结的文本或链接",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "要总结哪段文本?"
+        }
+      ],
+      "risk": "low",
+      "tool": "summarize_text",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "summarize_text"
+      }
+    },
+    {
+      "name": "create_reminder",
+      "description": "创建定时提醒事项(到时间提醒用户做某事);设闹钟不属于提醒",
+      "display_name": null,
+      "examples": [
+        "提醒我下午三点开会",
+        "设个提醒明天交报告",
+        "到点叫我一下"
+      ],
+      "keywords": [
+        "提醒我",
+        "设个提醒",
+        "到点叫"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "title",
+          "description": "提醒内容",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供提醒内容"
+        },
+        {
+          "name": "time",
+          "description": "提醒时间",
+          "display_name": null,
+          "required": true,
+          "type": "datetime",
+          "pattern": "((?:明天|后天|今晚)?(?:早上|上午|下午|晚上)?\\s*\\d{1,2}[:点](?:\\d{1,2}分?|半)?|明天|后天)",
+          "choices": null,
+          "free_text": true,
+          "prompt": "什么时候提醒?"
+        }
+      ],
+      "risk": "low",
+      "tool": "create_reminder",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "create_reminder"
+      }
+    },
+    {
+      "name": "analyze_data",
+      "description": "分析数据文件(表格/CSV)并回答问题",
+      "display_name": null,
+      "examples": [
+        "分析一下这份销售数据",
+        "这个表格里哪个月销量最高",
+        "帮我看看这份 CSV"
+      ],
+      "keywords": [
+        "分析数据",
+        "销售数据",
+        "表格里",
+        "数据分析"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "file_path",
+          "description": "数据文件路径",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": "([\\w./-]+\\.(?:csv|xlsx?|json))",
+          "choices": null,
+          "free_text": true,
+          "prompt": "要分析哪个数据文件?"
+        },
+        {
+          "name": "question",
+          "description": "想问的问题",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "analyze_data",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "analyze_data"
+      }
+    }
+  ]
+}

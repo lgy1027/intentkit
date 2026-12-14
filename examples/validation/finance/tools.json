@@ -1,0 +1,785 @@
+[
+  {
+    "name": "query_balance",
+    "description": "查询账户可用余额/总资产概览。只查余额数字；查账户类型/卡号等明细用 query_account_detail，查流水用 query_transaction_history。",
+    "risk": "low",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "account_type": {
+          "type": "string",
+          "description": "账户类型，如储蓄卡、信用卡、理财账户"
+        }
+      },
+      "required": []
+    }
+  },
+  {
+    "name": "query_account_detail",
+    "description": "查询账户详情（开户行、卡类型、状态等）。与 query_balance 区别：本工具查账户属性不是余额；余额用 query_balance。",
+    "risk": "low",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "account_id": {
+          "type": "string",
+          "description": "账户/卡号后四位原文"
+        }
+      },
+      "required": []
+    }
+  },
+  {
+    "name": "transfer_money",
+    "description": "向他人/他行账户转账汇款，高风险需确认。与 repay_credit_card/repay_loan 区别：普通转账给个人/公司，还款走专用工具。",
+    "risk": "high",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "payee": {
+          "type": "string",
+          "description": "收款人姓名或账号"
+        },
+        "amount": {
+          "type": "number",
+          "description": "转账金额，元"
+        },
+        "bank": {
+          "type": "string",
+          "description": "收款银行"
+        },
+        "remark": {
+          "type": "string",
+          "description": "附言"
+        }
+      },
+      "required": [
+        "payee",
+        "amount"
+      ]
+    }
+  },
+  {
+    "name": "query_transfer_record",
+    "description": "查询转账记录/到账状态。只查历史转账；新转账用 transfer_money，全部流水用 query_transaction_history。",
+    "risk": "low",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "date": {
+          "type": "string",
+          "description": "查询日期",
+          "enum": {
+            "format": "date"
+          }
+        },
+        "payee": {
+          "type": "string",
+          "description": "收款人"
+        }
+      },
+      "required": []
+    }
+  },
+  {
+    "name": "pay_bill",
+    "description": "缴纳生活账单（水电燃气、话费等），高风险需确认。与 query_bill 区别：本工具实际付款，query_bill 只查应缴金额。",
+    "risk": "high",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "bill_type": {
+          "type": "string",
+          "description": "账单类型",
+          "enum": [
+            "water",
+            "electricity",
+            "gas",
+            "phone",
+            "broadband"
+          ]
+        },
+        "amount": {
+          "type": "number",
+          "description": "缴纳金额，元"
+        },
+        "account_no": {
+          "type": "string",
+          "description": "户号原文"
+        }
+      },
+      "required": [
+        "bill_type",
+        "amount"
+      ]
+    }
+  },
+  {
+    "name": "query_bill",
+    "description": "查询待缴生活账单金额。只查询不付款；付款用 pay_bill，信用卡账单用 query_credit_card_bill。",
+    "risk": "low",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "bill_type": {
+          "type": "string",
+          "description": "账单类型",
+          "enum": [
+            "water",
+            "electricity",
+            "gas",
+            "phone",
+            "broadband"
+          ]
+        }
+      },
+      "required": [
+        "bill_type"
+      ]
+    }
+  },
+  {
+    "name": "buy_fund",
+    "description": "申购/买入基金，高风险需确认。与 buy_wealth_product 区别：基金产品用本工具，银行理财用后者；赎回用 redeem_fund。",
+    "risk": "high",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "fund_name": {
+          "type": "string",
+          "description": "基金名称或代码"
+        },
+        "amount": {
+          "type": "number",
+          "description": "申购金额，元"
+        }
+      },
+      "required": [
+        "fund_name",
+        "amount"
+      ]
+    }
+  },
+  {
+    "name": "redeem_fund",
+    "description": "赎回/卖出基金份额，高风险需确认。与 withdraw_deposit 区别：赎回基金用本工具，定期存款提前支取用后者。",
+    "risk": "high",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "fund_name": {
+          "type": "string",
+          "description": "基金名称或代码"
+        },
+        "amount": {
+          "type": "number",
+          "description": "赎回金额，元"
+        },
+        "shares": {
+          "type": "number",
+          "description": "赎回份额"
+        },
+        "all": {
+          "type": "boolean",
+          "description": "是否全部赎回"
+        }
+      },
+      "required": [
+        "fund_name"
+      ]
+    }
+  },
+  {
+    "name": "query_fund_holdings",
+    "description": "查询持有基金及盈亏。只查持仓；买入/赎回分别用 buy_fund/redeem_fund，净值用 query_fund_nav。",
+    "risk": "low",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "fund_name": {
+          "type": "string",
+          "description": "基金名，不填查全部"
+        }
+      },
+      "required": []
+    }
+  },
+  {
+    "name": "query_fund_nav",
+    "description": "查询某基金净值/涨跌。只查行情净值，不查个人持仓（query_fund_holdings）。",
+    "risk": "low",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "fund_name": {
+          "type": "string",
+          "description": "基金名称或代码"
+        }
+      },
+      "required": [
+        "fund_name"
+      ]
+    }
+  },
+  {
+    "name": "place_stock_order",
+    "description": "买入股票下单，高风险需确认。与 sell_stock 区别方向；查价用 query_stock_price。",
+    "risk": "high",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "stock_name": {
+          "type": "string",
+          "description": "股票名称或代码"
+        },
+        "quantity": {
+          "type": "integer",
+          "description": "股数"
+        },
+        "price": {
+          "type": "number",
+          "description": "委托价格，元"
+        }
+      },
+      "required": [
+        "stock_name",
+        "quantity"
+      ]
+    }
+  },
+  {
+    "name": "sell_stock",
+    "description": "卖出股票下单，高风险需确认。与 place_stock_order 相反方向。",
+    "risk": "high",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "stock_name": {
+          "type": "string",
+          "description": "股票名称或代码"
+        },
+        "quantity": {
+          "type": "integer",
+          "description": "股数"
+        },
+        "price": {
+          "type": "number",
+          "description": "委托价格"
+        }
+      },
+      "required": [
+        "stock_name",
+        "quantity"
+      ]
+    }
+  },
+  {
+    "name": "query_stock_price",
+    "description": "查询股票实时价格/涨跌。只查行情不下单；持仓用 query_stock_holdings。",
+    "risk": "low",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "stock_name": {
+          "type": "string",
+          "description": "股票名称或代码"
+        }
+      },
+      "required": [
+        "stock_name"
+      ]
+    }
+  },
+  {
+    "name": "query_stock_holdings",
+    "description": "查询股票持仓与盈亏。只查个人持仓，行情价用 query_stock_price。",
+    "risk": "low",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    }
+  },
+  {
+    "name": "open_deposit",
+    "description": "办理定期存款/存定期。与 buy_wealth_product 区别：存款保本定存用本工具，理财产品用后者；支取用 withdraw_deposit。",
+    "risk": "medium",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "amount": {
+          "type": "number",
+          "description": "存款金额，元"
+        },
+        "term": {
+          "type": "string",
+          "description": "期限，如3个月、1年、3年"
+        }
+      },
+      "required": [
+        "amount",
+        "term"
+      ]
+    }
+  },
+  {
+    "name": "query_deposit",
+    "description": "查询定期存款持有情况/到期日。只查询；新存用 open_deposit，支取用 withdraw_deposit。",
+    "risk": "low",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    }
+  },
+  {
+    "name": "withdraw_deposit",
+    "description": "支取/提前支取定期存款，高风险需确认。与 redeem_fund 区别：支取存款用本工具，赎回基金用后者。",
+    "risk": "high",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "amount": {
+          "type": "number",
+          "description": "支取金额，元"
+        },
+        "deposit_id": {
+          "type": "string",
+          "description": "存单编号原文"
+        }
+      },
+      "required": []
+    }
+  },
+  {
+    "name": "apply_loan",
+    "description": "申请贷款（消费贷/经营贷等）。与 repay_loan 区别：本工具是借入申请，还款用后者；查已有贷款用 query_loan。",
+    "risk": "medium",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "amount": {
+          "type": "number",
+          "description": "申请金额，元"
+        },
+        "term": {
+          "type": "string",
+          "description": "期限"
+        },
+        "purpose": {
+          "type": "string",
+          "description": "用途"
+        }
+      },
+      "required": [
+        "amount"
+      ]
+    }
+  },
+  {
+    "name": "query_loan",
+    "description": "查询已有贷款余额/还款计划。只查询；申请新贷用 apply_loan，还款用 repay_loan。",
+    "risk": "low",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    }
+  },
+  {
+    "name": "repay_loan",
+    "description": "偿还贷款本息，高风险需确认。与 transfer_money 区别：还贷款走本工具不要普通转账；还信用卡用 repay_credit_card。",
+    "risk": "high",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "amount": {
+          "type": "number",
+          "description": "还款金额，元"
+        }
+      },
+      "required": [
+        "amount"
+      ]
+    }
+  },
+  {
+    "name": "query_credit_card_bill",
+    "description": "查询信用卡账单/应还款额。与 query_bill 区别：信用卡账单用本工具，水电等生活账单用 query_bill；还款用 repay_credit_card。",
+    "risk": "low",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "card_id": {
+          "type": "string",
+          "description": "卡号后四位"
+        }
+      },
+      "required": []
+    }
+  },
+  {
+    "name": "repay_credit_card",
+    "description": "偿还信用卡欠款，高风险需确认。与 transfer_money/repay_loan 区别：还信用卡专用本工具。",
+    "risk": "high",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "amount": {
+          "type": "number",
+          "description": "还款金额，元"
+        },
+        "card_id": {
+          "type": "string",
+          "description": "卡号后四位"
+        }
+      },
+      "required": [
+        "amount"
+      ]
+    }
+  },
+  {
+    "name": "query_credit_limit",
+    "description": "查询信用卡/贷款授信额度。只查额度；账单金额用 query_credit_card_bill。",
+    "risk": "low",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    }
+  },
+  {
+    "name": "freeze_card",
+    "description": "临时冻结银行卡（可解冻）。与 report_lost_card 区别：临时冻结可恢复，挂失是正式挂失补卡；解冻用 unfreeze_card。",
+    "risk": "medium",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "card_id": {
+          "type": "string",
+          "description": "卡号后四位"
+        }
+      },
+      "required": []
+    }
+  },
+  {
+    "name": "unfreeze_card",
+    "description": "解除银行卡冻结。与 freeze_card 相反；挂失后补卡不在本工具。",
+    "risk": "medium",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "card_id": {
+          "type": "string",
+          "description": "卡号后四位"
+        }
+      },
+      "required": []
+    }
+  },
+  {
+    "name": "report_lost_card",
+    "description": "银行卡挂失（丢失后正式挂失）。与 freeze_card 区别：挂失更正式通常需补卡，临时冻结用 freeze_card。",
+    "risk": "high",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "card_id": {
+          "type": "string",
+          "description": "卡号后四位"
+        }
+      },
+      "required": []
+    }
+  },
+  {
+    "name": "query_exchange_rate",
+    "description": "查询外汇汇率。只查汇率；实际换汇用 exchange_currency。",
+    "risk": "low",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "currency": {
+          "type": "string",
+          "description": "币种，如USD、EUR、JPY、HKD"
+        }
+      },
+      "required": [
+        "currency"
+      ]
+    }
+  },
+  {
+    "name": "exchange_currency",
+    "description": "购汇/结汇换汇，高风险需确认。与 query_exchange_rate 区别：本工具实际兑换。",
+    "risk": "high",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "currency": {
+          "type": "string",
+          "description": "目标币种"
+        },
+        "amount": {
+          "type": "number",
+          "description": "金额"
+        },
+        "direction": {
+          "type": "string",
+          "description": "方向",
+          "enum": [
+            "buy",
+            "sell"
+          ]
+        }
+      },
+      "required": [
+        "currency",
+        "amount"
+      ]
+    }
+  },
+  {
+    "name": "query_gold_price",
+    "description": "查询黄金价格。只查金价；买入用 buy_gold。",
+    "risk": "low",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    }
+  },
+  {
+    "name": "buy_gold",
+    "description": "买入黄金/积存金，高风险需确认。查价用 query_gold_price。",
+    "risk": "high",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "amount": {
+          "type": "number",
+          "description": "买入金额，元"
+        },
+        "grams": {
+          "type": "number",
+          "description": "克数"
+        }
+      },
+      "required": []
+    }
+  },
+  {
+    "name": "set_price_alert",
+    "description": "设置价格提醒（股票/基金/黄金到价提醒）。取消用 cancel_price_alert；查价用对应 query 工具。",
+    "risk": "low",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "target": {
+          "type": "string",
+          "description": "标的，如股票/基金/黄金"
+        },
+        "price": {
+          "type": "number",
+          "description": "提醒价格"
+        },
+        "direction": {
+          "type": "string",
+          "description": "方向",
+          "enum": [
+            "above",
+            "below"
+          ]
+        }
+      },
+      "required": [
+        "target",
+        "price"
+      ]
+    }
+  },
+  {
+    "name": "cancel_price_alert",
+    "description": "取消价格提醒。与 set_price_alert 相反。",
+    "risk": "low",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "target": {
+          "type": "string",
+          "description": "标的"
+        }
+      },
+      "required": []
+    }
+  },
+  {
+    "name": "query_transaction_history",
+    "description": "查询账户交易流水明细。与 query_transfer_record 区别：流水含所有收支，转账记录只含转账；收支统计汇总用 query_income_expense。",
+    "risk": "low",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "start_date": {
+          "type": "string",
+          "description": "起始日期",
+          "enum": {
+            "format": "date"
+          }
+        },
+        "end_date": {
+          "type": "string",
+          "description": "结束日期",
+          "enum": {
+            "format": "date"
+          }
+        },
+        "type": {
+          "type": "string",
+          "description": "类型，如收入、支出"
+        }
+      },
+      "required": []
+    }
+  },
+  {
+    "name": "query_income_expense",
+    "description": "查询收支统计汇总（本月花了多少/收入多少）。与 query_transaction_history 区别：本工具是汇总统计，后者是逐笔流水。",
+    "risk": "low",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "period": {
+          "type": "string",
+          "description": "周期，如本月、上月、本年"
+        }
+      },
+      "required": []
+    }
+  },
+  {
+    "name": "set_budget",
+    "description": "设置月度预算/消费限额。查预算执行用 query_budget。",
+    "risk": "low",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "amount": {
+          "type": "number",
+          "description": "预算金额，元"
+        },
+        "category": {
+          "type": "string",
+          "description": "类别，如餐饮、购物、总预算"
+        }
+      },
+      "required": [
+        "amount"
+      ]
+    }
+  },
+  {
+    "name": "query_budget",
+    "description": "查询预算剩余额度/执行情况。设置预算用 set_budget。",
+    "risk": "low",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "category": {
+          "type": "string",
+          "description": "类别"
+        }
+      },
+      "required": []
+    }
+  },
+  {
+    "name": "apply_credit_card",
+    "description": "申请办理信用卡。与 query_credit_limit 区别：本工具是新办卡申请。",
+    "risk": "medium",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "card_type": {
+          "type": "string",
+          "description": "卡种，如白金卡、航空卡"
+        }
+      },
+      "required": []
+    }
+  },
+  {
+    "name": "query_points",
+    "description": "查询积分余额。兑换积分用 redeem_points。",
+    "risk": "low",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    }
+  },
+  {
+    "name": "redeem_points",
+    "description": "兑换积分（换礼品/抵扣）。查积分用 query_points。",
+    "risk": "medium",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "points": {
+          "type": "integer",
+          "description": "兑换积分数量"
+        },
+        "item": {
+          "type": "string",
+          "description": "兑换物品"
+        }
+      },
+      "required": [
+        "points"
+      ]
+    }
+  },
+  {
+    "name": "query_wealth_product",
+    "description": "查询银行理财产品列表/收益。与 buy_wealth_product 区别：只查产品信息不购买；基金用 query_fund_nav。",
+    "risk": "low",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "risk_level": {
+          "type": "string",
+          "description": "风险等级，如低风险、稳健"
+        },
+        "term": {
+          "type": "string",
+          "description": "期限"
+        }
+      },
+      "required": []
+    }
+  },
+  {
+    "name": "buy_wealth_product",
+    "description": "购买银行理财产品，高风险需确认。与 buy_fund/open_deposit 区别：银行理财用本工具，基金/定存分别用后两者。",
+    "risk": "high",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "product_name": {
+          "type": "string",
+          "description": "理财产品名"
+        },
+        "amount": {
+          "type": "number",
+          "description": "购买金额，元"
+        }
+      },
+      "required": [
+        "product_name",
+        "amount"
+      ]
+    }
+  }
+]

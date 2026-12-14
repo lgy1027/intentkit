@@ -1,0 +1,757 @@
+[
+  {
+    "name": "turn_on_light",
+    "description": "打开指定房间或某盏灯。只负责开灯；调节亮度用 set_light_brightness，改颜色用 set_light_color，整屋场景用 activate_scene。",
+    "risk": "low",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "room": {
+          "type": "string",
+          "description": "房间/区域，如客厅、卧室、厨房、卫生间、阳台、书房"
+        },
+        "light_name": {
+          "type": "string",
+          "description": "具体灯具，如吊灯、台灯、床头灯、筒灯"
+        }
+      },
+      "required": [
+        "room"
+      ]
+    }
+  },
+  {
+    "name": "turn_off_light",
+    "description": "关闭指定房间或某盏灯。与 turn_on_light 相反；关空调/电视分别用 turn_off_ac/turn_off_tv，不要混用。",
+    "risk": "low",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "room": {
+          "type": "string",
+          "description": "房间/区域，如客厅、卧室、厨房、卫生间、阳台、书房"
+        },
+        "light_name": {
+          "type": "string",
+          "description": "具体灯具"
+        }
+      },
+      "required": [
+        "room"
+      ]
+    }
+  },
+  {
+    "name": "set_light_brightness",
+    "description": "把灯调到指定亮度百分比或调亮/调暗。只改亮度不开关灯；开关用 turn_on/off_light。",
+    "risk": "low",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "room": {
+          "type": "string",
+          "description": "房间/区域，如客厅、卧室、厨房、卫生间、阳台、书房"
+        },
+        "brightness": {
+          "type": "integer",
+          "description": "亮度百分比 0-100"
+        },
+        "direction": {
+          "type": "string",
+          "description": "相对调节方向",
+          "enum": [
+            "brighter",
+            "dimmer"
+          ]
+        }
+      },
+      "required": [
+        "room"
+      ]
+    }
+  },
+  {
+    "name": "set_light_color",
+    "description": "改变灯光颜色或色温（如暖白、冷白、红色）。只改颜色不改亮度，亮度用 set_light_brightness。",
+    "risk": "low",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "room": {
+          "type": "string",
+          "description": "房间/区域，如客厅、卧室、厨房、卫生间、阳台、书房"
+        },
+        "color": {
+          "type": "string",
+          "description": "颜色或色温描述"
+        }
+      },
+      "required": [
+        "room",
+        "color"
+      ]
+    }
+  },
+  {
+    "name": "turn_on_ac",
+    "description": "打开空调。与 set_ac_temperature 区别：本工具只开机，可顺带带温度；已开机只改温度用 set_ac_temperature。",
+    "risk": "low",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "room": {
+          "type": "string",
+          "description": "房间/区域，如客厅、卧室、厨房、卫生间、阳台、书房"
+        },
+        "temperature": {
+          "type": "number",
+          "description": "顺带设置的目标温度，摄氏度"
+        }
+      },
+      "required": [
+        "room"
+      ]
+    }
+  },
+  {
+    "name": "turn_off_ac",
+    "description": "关闭空调。只关空调，不影响灯/电视。",
+    "risk": "low",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "room": {
+          "type": "string",
+          "description": "房间/区域，如客厅、卧室、厨房、卫生间、阳台、书房"
+        }
+      },
+      "required": [
+        "room"
+      ]
+    }
+  },
+  {
+    "name": "set_ac_temperature",
+    "description": "设置已开启空调的目标温度。只改温度不开机；开机用 turn_on_ac，改制冷/制热模式用 set_ac_mode。",
+    "risk": "low",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "room": {
+          "type": "string",
+          "description": "房间/区域，如客厅、卧室、厨房、卫生间、阳台、书房"
+        },
+        "temperature": {
+          "type": "number",
+          "description": "目标温度，摄氏度，通常16-30"
+        }
+      },
+      "required": [
+        "room",
+        "temperature"
+      ]
+    }
+  },
+  {
+    "name": "set_ac_mode",
+    "description": "切换空调模式：制冷/制热/除湿/送风/自动。只改模式，不改温度数值。",
+    "risk": "low",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "room": {
+          "type": "string",
+          "description": "房间/区域，如客厅、卧室、厨房、卫生间、阳台、书房"
+        },
+        "mode": {
+          "type": "string",
+          "description": "空调模式",
+          "enum": [
+            "cool",
+            "heat",
+            "dry",
+            "fan",
+            "auto"
+          ]
+        }
+      },
+      "required": [
+        "room",
+        "mode"
+      ]
+    }
+  },
+  {
+    "name": "open_curtain",
+    "description": "打开窗帘（拉开）。与 open_window 区别：本工具是窗帘布/纱帘，不是窗户玻璃。",
+    "risk": "low",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "room": {
+          "type": "string",
+          "description": "房间/区域，如客厅、卧室、厨房、卫生间、阳台、书房"
+        },
+        "curtain_type": {
+          "type": "string",
+          "description": "窗帘类型",
+          "enum": [
+            "cloth",
+            "sheer",
+            "all"
+          ]
+        }
+      },
+      "required": [
+        "room"
+      ]
+    }
+  },
+  {
+    "name": "close_curtain",
+    "description": "关闭/拉上窗帘。与 close_window 区别：关的是窗帘不是窗户。",
+    "risk": "low",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "room": {
+          "type": "string",
+          "description": "房间/区域，如客厅、卧室、厨房、卫生间、阳台、书房"
+        },
+        "curtain_type": {
+          "type": "string",
+          "description": "窗帘类型",
+          "enum": [
+            "cloth",
+            "sheer",
+            "all"
+          ]
+        }
+      },
+      "required": [
+        "room"
+      ]
+    }
+  },
+  {
+    "name": "set_curtain_position",
+    "description": "把窗帘开合到指定百分比（如开一半30%）。全开/全关优先 open/close_curtain，部分开合用本工具。",
+    "risk": "low",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "room": {
+          "type": "string",
+          "description": "房间/区域，如客厅、卧室、厨房、卫生间、阳台、书房"
+        },
+        "position": {
+          "type": "integer",
+          "description": "开合百分比 0-100，100为全开"
+        }
+      },
+      "required": [
+        "room",
+        "position"
+      ]
+    }
+  },
+  {
+    "name": "lock_door",
+    "description": "锁上大门/房门智能锁。只上锁；解锁用 unlock_door，查状态用 query_device_status。",
+    "risk": "medium",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "door": {
+          "type": "string",
+          "description": "门，如大门、卧室门，默认大门"
+        }
+      },
+      "required": []
+    }
+  },
+  {
+    "name": "unlock_door",
+    "description": "远程解锁大门/房门，涉及入户安全需确认。与 lock_door 相反；临时访客密码不在本工具范围。",
+    "risk": "high",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "door": {
+          "type": "string",
+          "description": "门，默认大门"
+        }
+      },
+      "required": []
+    }
+  },
+  {
+    "name": "open_window",
+    "description": "打开窗户/推开窗扇通风。与 open_curtain 区别：开的是窗户本身。",
+    "risk": "medium",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "room": {
+          "type": "string",
+          "description": "房间/区域，如客厅、卧室、厨房、卫生间、阳台、书房"
+        }
+      },
+      "required": [
+        "room"
+      ]
+    }
+  },
+  {
+    "name": "close_window",
+    "description": "关闭窗户。与 close_curtain 区别：关窗户玻璃扇，不是拉窗帘。",
+    "risk": "low",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "room": {
+          "type": "string",
+          "description": "房间/区域，如客厅、卧室、厨房、卫生间、阳台、书房"
+        }
+      },
+      "required": [
+        "room"
+      ]
+    }
+  },
+  {
+    "name": "start_robot_vacuum",
+    "description": "启动扫地机器人清扫，可指定区域。与 stop_robot_vacuum 相反；拖地/回充模式不在本工具。",
+    "risk": "low",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "area": {
+          "type": "string",
+          "description": "清扫区域，如客厅、卧室、全屋"
+        }
+      },
+      "required": []
+    }
+  },
+  {
+    "name": "stop_robot_vacuum",
+    "description": "停止/暂停扫地机器人并回充。只针对扫地机，暂停音乐用 pause_music。",
+    "risk": "low",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    }
+  },
+  {
+    "name": "play_music",
+    "description": "播放音乐/歌曲/歌单。与 pause_music 相反；电视节目用 turn_on_tv/switch_tv_channel。",
+    "risk": "low",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "song": {
+          "type": "string",
+          "description": "歌曲名"
+        },
+        "artist": {
+          "type": "string",
+          "description": "歌手"
+        },
+        "playlist": {
+          "type": "string",
+          "description": "歌单/风格，如轻音乐、儿歌"
+        }
+      },
+      "required": []
+    }
+  },
+  {
+    "name": "pause_music",
+    "description": "暂停当前音乐播放。只暂停音乐，不关电视、不停扫地机。",
+    "risk": "low",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    }
+  },
+  {
+    "name": "set_volume",
+    "description": "调节音箱/电视音量大小或静音。只改音量不开关设备；开关电视用 turn_on/off_tv。",
+    "risk": "low",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "volume": {
+          "type": "integer",
+          "description": "音量 0-100"
+        },
+        "device": {
+          "type": "string",
+          "description": "设备，如音箱、电视"
+        },
+        "direction": {
+          "type": "string",
+          "description": "相对调节",
+          "enum": [
+            "up",
+            "down",
+            "mute"
+          ]
+        }
+      },
+      "required": []
+    }
+  },
+  {
+    "name": "turn_on_tv",
+    "description": "打开电视。与 play_music 区别：开电视机本身；换台用 switch_tv_channel。",
+    "risk": "low",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "room": {
+          "type": "string",
+          "description": "房间/区域，如客厅、卧室、厨房、卫生间、阳台、书房"
+        }
+      },
+      "required": []
+    }
+  },
+  {
+    "name": "turn_off_tv",
+    "description": "关闭电视。只关电视，不停音乐音箱。",
+    "risk": "low",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "room": {
+          "type": "string",
+          "description": "房间/区域，如客厅、卧室、厨房、卫生间、阳台、书房"
+        }
+      },
+      "required": []
+    }
+  },
+  {
+    "name": "switch_tv_channel",
+    "description": "切换电视频道/节目源。电视需已开启；开机用 turn_on_tv。",
+    "risk": "low",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "channel": {
+          "type": "string",
+          "description": "频道名或台号"
+        }
+      },
+      "required": [
+        "channel"
+      ]
+    }
+  },
+  {
+    "name": "set_timer",
+    "description": "设置倒计时定时器（如10分钟后提醒/关火），到期提醒。与 set_alarm 区别：timer 是相对时长倒计时，alarm 是具体时刻闹钟；日程提醒用 set_reminder。",
+    "risk": "low",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "duration_minutes": {
+          "type": "number",
+          "description": "倒计时分钟数"
+        },
+        "label": {
+          "type": "string",
+          "description": "定时用途，如煮鸡蛋、关火"
+        }
+      },
+      "required": [
+        "duration_minutes"
+      ]
+    }
+  },
+  {
+    "name": "cancel_timer",
+    "description": "取消正在计时的倒计时。取消闹钟用 cancel_alarm，不要混。",
+    "risk": "low",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "label": {
+          "type": "string",
+          "description": "要取消的定时用途"
+        }
+      },
+      "required": []
+    }
+  },
+  {
+    "name": "set_reminder",
+    "description": "设置日程/事项提醒（某时刻提醒做某事）。与 set_timer 区别：reminder 有具体事项和时间点；纯倒计时用 set_timer，起床闹钟用 set_alarm。",
+    "risk": "low",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "content": {
+          "type": "string",
+          "description": "提醒事项"
+        },
+        "time": {
+          "type": "string",
+          "description": "提醒时间，ISO 8601",
+          "enum": {
+            "format": "date-time"
+          }
+        }
+      },
+      "required": [
+        "content"
+      ]
+    }
+  },
+  {
+    "name": "query_weather",
+    "description": "查询室外天气/预报。与 query_indoor_temperature 区别：本工具是室外气象，室内温湿度用后者。",
+    "risk": "low",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "city": {
+          "type": "string",
+          "description": "城市，默认当前城市"
+        },
+        "date": {
+          "type": "string",
+          "description": "日期，ISO 8601",
+          "enum": {
+            "format": "date"
+          }
+        }
+      },
+      "required": []
+    }
+  },
+  {
+    "name": "query_indoor_temperature",
+    "description": "查询室内当前温度/湿度。与 query_weather 区别：室内传感器读数，不是室外预报；调空调温度用 set_ac_temperature。",
+    "risk": "low",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "room": {
+          "type": "string",
+          "description": "房间/区域，如客厅、卧室、厨房、卫生间、阳台、书房"
+        }
+      },
+      "required": []
+    }
+  },
+  {
+    "name": "query_device_status",
+    "description": "查询某设备当前状态（开/关、门锁、窗帘位置等）。只查询不控制；控制类意图不要归到这里。",
+    "risk": "low",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "device": {
+          "type": "string",
+          "description": "设备名称或位置标识"
+        }
+      },
+      "required": [
+        "device"
+      ]
+    }
+  },
+  {
+    "name": "activate_scene",
+    "description": "激活预设场景（如回家、离家、睡眠、观影模式），一键联动多设备。与单设备开关区别：明确说场景/模式名才用本工具；新建场景用 create_scene。",
+    "risk": "medium",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "scene_name": {
+          "type": "string",
+          "description": "场景名，如回家、离家、睡眠、观影、起床"
+        }
+      },
+      "required": [
+        "scene_name"
+      ]
+    }
+  },
+  {
+    "name": "create_scene",
+    "description": "新建/保存一个智能场景配置。与 activate_scene 区别：本工具是创建定义，不立即执行场景。",
+    "risk": "medium",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "scene_name": {
+          "type": "string",
+          "description": "新场景名"
+        },
+        "description": {
+          "type": "string",
+          "description": "场景包含的动作描述"
+        }
+      },
+      "required": [
+        "scene_name"
+      ]
+    }
+  },
+  {
+    "name": "set_alarm",
+    "description": "设置具体时刻的起床/闹钟。与 set_timer 区别：alarm 是几点几分；倒计时用 set_timer，事项提醒用 set_reminder。",
+    "risk": "low",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "time": {
+          "type": "string",
+          "description": "闹钟时间 HH:MM或ISO",
+          "enum": {
+            "format": "date-time"
+          }
+        },
+        "repeat": {
+          "type": "string",
+          "description": "重复规则，如每天、工作日"
+        }
+      },
+      "required": [
+        "time"
+      ]
+    }
+  },
+  {
+    "name": "cancel_alarm",
+    "description": "取消已设闹钟。取消倒计时用 cancel_timer。",
+    "risk": "low",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "time": {
+          "type": "string",
+          "description": "要取消的闹钟时间"
+        }
+      },
+      "required": []
+    }
+  },
+  {
+    "name": "navigate_to",
+    "description": "车载导航到目的地，规划路线。与 query_traffic 区别：本工具发起导航，后者只查路况不导航。",
+    "risk": "medium",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "destination": {
+          "type": "string",
+          "description": "目的地名称或地址"
+        }
+      },
+      "required": [
+        "destination"
+      ]
+    }
+  },
+  {
+    "name": "query_traffic",
+    "description": "查询某路段/路线当前路况拥堵。只查路况不发起导航，导航用 navigate_to。",
+    "risk": "low",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "route": {
+          "type": "string",
+          "description": "路段或起终点描述"
+        }
+      },
+      "required": []
+    }
+  },
+  {
+    "name": "call_contact",
+    "description": "车载/音箱拨打电话给联系人。与 send_message 区别：本工具是语音通话，后者发文字消息。",
+    "risk": "medium",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "contact": {
+          "type": "string",
+          "description": "联系人姓名"
+        },
+        "phone_number": {
+          "type": "string",
+          "description": "电话号码原文"
+        }
+      },
+      "required": [
+        "contact"
+      ]
+    }
+  },
+  {
+    "name": "send_message",
+    "description": "给联系人发送文字/语音消息。与 call_contact 区别：发消息不拨号。",
+    "risk": "medium",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "contact": {
+          "type": "string",
+          "description": "联系人"
+        },
+        "content": {
+          "type": "string",
+          "description": "消息内容"
+        }
+      },
+      "required": [
+        "contact",
+        "content"
+      ]
+    }
+  },
+  {
+    "name": "set_seat_heating",
+    "description": "调节汽车座椅加热档位。只管座椅加热，车内空调温度不在本工具。",
+    "risk": "low",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "level": {
+          "type": "integer",
+          "description": "加热档位 0-3"
+        },
+        "seat": {
+          "type": "string",
+          "description": "座位，如主驾、副驾"
+        }
+      },
+      "required": [
+        "level"
+      ]
+    }
+  },
+  {
+    "name": "query_air_quality",
+    "description": "查询室内空气质量 PM2.5/CO2。与 query_indoor_temperature 区别：查空气指标不是温湿度；室外天气用 query_weather。",
+    "risk": "low",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "room": {
+          "type": "string",
+          "description": "房间/区域，如客厅、卧室、厨房、卫生间、阳台、书房"
+        }
+      },
+      "required": []
+    }
+  }
+]

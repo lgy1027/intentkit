@@ -1,0 +1,128 @@
+"""Decision-model stage (Jev / Laya style "System One" models).
+
+These models do not generate text. You send a state plus typed questions
+(choice / score / noul) and get back probabilities + confidence in one
+pass. Intent recognition is exactly a `choice` question, optionally with
+extra questions (complexity, urgency, needs-human) answered in parallel
+for the policy layer.
+
+Client contract: callable(state, questions) -> answers dict, e.g.
+    {"intent": {"choice": "refund",
+                "probabilities": {"refund": 0.8, "order_status": 0.2},
+                "confidence": 0.75},
+     "complexity": {"score": 1.4, "confidence": 0.9}}
+
+`make_http_decision_client` speaks the /v1/systemone shape shared by
+TypeSafe's Jev API and Laya's laya-serve, so switching between the hosted
+and self-hosted model is a base-URL change.
+"""
+from __future__ import annotations
+
+import json
+import urllib.request
+from typing import Any, Callable, Optional
+
+from ...models import Candidate, RecognitionRequest
+from ...taxonomy import UNKNOWN, Taxonomy
+from ..base import StageResult
+
+DecisionClient = Callable[[Any, dict], dict]
+
+
+def make_http_decision_client(
+    base_url: str,
+    api_key: Optional[str] = None,
+    model: Optional[str] = None,
+    timeout: float = 10.0,
+) -> DecisionClient:
+    """POST {base_url}/v1/systemone -- Jev (api.typesafe.ai) and
+    laya-serve both expose this shape."""
+    url = base_url.rstrip("/") + "/v1/systemone"
+
+    def client(state: Any, questions: dict) -> dict:
+        payload: dict[str, Any] = {"state": state, "questions": questions}
+        if model:
+            payload["model"] = model
+        req = urllib.request.Request(
+            url,
+            data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+            headers={
+                "Content-Type": "application/json",
+                **({"Authorization": f"Bearer {api_key}"} if api_key else {}),
+            },
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        return data.get("answers", data)
+
+    return client
+
+
+class DecisionModelRecognizer:
+    name = "decision"
+
+    def __init__(
+        self,
+        client: DecisionClient,
+        extra_questions: Optional[dict] = None,
+        include_history: bool = True,
+    ):
+        self._client = client
+        self.extra_questions = extra_questions or {}
+        self.include_history = include_history
+        # Answers to extra questions from the last call (complexity etc.),
+        # for the caller/policy to inspect.
+        self.last_answers: dict = {}
+
+    def recognize(
+        self, request: RecognitionRequest, taxonomy: Taxonomy
+    ) -> StageResult:
+        criteria = {
+            spec.name: (spec.description or spec.name)
+            + (f" 示例:{'/'.join(spec.examples[:2])}" if spec.examples else "")
+            for spec in taxonomy.all()
+        }
+        criteria[UNKNOWN] = "不属于以上任何意图,或无法判断"
+        questions = {
+            "intent": {
+                "type": "choice",
+                "instructions": "用户这句话的意图是什么?",
+                "criteria": criteria,
+            },
+            **self.extra_questions,
+        }
+        state: Any = request.text
+        if self.include_history and (request.history or request.state):
+            state = {
+                "history": request.history[-6:],
+                "dialogue_state": request.state,
+                "user_input": request.text,
+            }
+
+        answers = self._client(state, questions) or {}
+        self.last_answers = answers
+        intent_answer = answers.get("intent") or {}
+        probabilities = intent_answer.get("probabilities") or {}
+
+        candidates: list[Candidate] = []
+        for name, prob in probabilities.items():
+            if name != UNKNOWN and name not in taxonomy:
+                continue
+            try:
+                p = float(prob)
+            except (TypeError, ValueError):
+                continue
+            candidates.append(
+                Candidate(name, max(0.0, min(1.0, p)), self.name,
+                          "decision model probability")
+            )
+        if not candidates and intent_answer.get("choice"):
+            choice = intent_answer["choice"]
+            if choice == UNKNOWN or choice in taxonomy:
+                candidates.append(
+                    Candidate(choice, float(intent_answer.get("confidence", 0.5)),
+                              self.name, "decision model choice")
+                )
+        candidates.sort(key=lambda c: c.confidence, reverse=True)
+        return StageResult(candidates=candidates)

@@ -1,0 +1,2943 @@
+{
+  "name": "ecommerce",
+  "version": "validation",
+  "intents": [
+    {
+      "name": "query_order",
+      "description": "查询单个订单的状态与详情(是否付款/发货/签收、金额、商品清单);只问快递走到哪、派送进度用 query_logistics,看全部订单用 list_orders【边界】与query_logistics的区别:问订单状态金额用本意图,问轨迹进度用对方;与list_orders的区别:查单个订单用本意图,列全部用对方;与query_pickup_code、urge_delivery的区别:查订单详情用本意图,查取件码、催派送用对方",
+      "display_name": null,
+      "examples": [
+        "查订单",
+        "订单详情",
+        "看下这单状态",
+        "帮我瞅瞅我这个订单付款了没",
+        "那个订单现在什么情况啊",
+        "订单帮我查一下呗",
+        "AB123456 这单现在啥状态",
+        "订单号 AB123456 一共多少钱来着",
+        "定单详情帮我看下",
+        "我买的那个到底付款成功没有啊"
+      ],
+      "keywords": [
+        "查订单",
+        "查询订单",
+        "订单详情",
+        "订单状态",
+        "订单编号",
+        "订单"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "order_id",
+          "description": "订单编号,原文如 AB123456",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": "([A-Za-z]{1,4}\\d{6,12})",
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供订单编号,原文如 AB123456"
+        }
+      ],
+      "risk": "low",
+      "tool": "query_order",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "query_order",
+        "enrich_boundary": {
+          "neighbors": [
+            "query_logistics",
+            "list_orders",
+            "query_pickup_code",
+            "urge_delivery"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 5,
+          "total": 10,
+          "crossfire": 1,
+          "rate": 0.5,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "query_logistics",
+      "description": "查询单个订单的快递物流轨迹与派送进度(到哪个网点、预计送达);问订单本身状态/金额用 query_order,催派送用 urge_delivery",
+      "display_name": null,
+      "examples": [
+        "查物流",
+        "看快递到哪",
+        "查快递轨迹",
+        "帮我看看快递到哪儿了",
+        "我那个包裹现在走到哪了呀",
+        "麻烦查一下这个单子的物流到哪了",
+        "订单AB123456的快递到哪了",
+        "AB123456这个包裹现在派送到哪个网点了",
+        "帮我查寻下快递到哪了",
+        "快递还没到吗?现在到哪个网点了"
+      ],
+      "keywords": [
+        "查物流",
+        "查快递",
+        "查派送进度",
+        "看物流轨迹",
+        "物流",
+        "快递",
+        "到哪"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "order_id",
+          "description": "订单编号,原文如 AB123456",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": "([A-Za-z]{2}\\d{6})",
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供订单编号,原文如 AB123456"
+        }
+      ],
+      "risk": "low",
+      "tool": "query_logistics",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "query_logistics",
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 10,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 1.0,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "list_orders",
+      "description": "列出我的订单列表,可按状态筛选;查某一个订单详情用 query_order【边界】与query_order的区别:本意图列多条订单或按状态筛选，对方查某一单详情;与query_logistics的区别:本意图看订单列表，对方只看单个包裹物流轨迹",
+      "display_name": null,
+      "examples": [
+        "查订单",
+        "看订单",
+        "帮我看看我都有哪些订单吧",
+        "麻烦把我最近买的订单都列一下",
+        "我想瞅瞅我账户里的订单列表",
+        "那个，把我所有的订单调出来看看",
+        "把已发货的订单列出来给我看看",
+        "最近10条订单帮我列一下",
+        "查一下我的定单列表",
+        "我到底下过哪些订单啊，能列出来吗"
+      ],
+      "keywords": [
+        "查订单",
+        "看订单",
+        "列订单",
+        "翻订单",
+        "订单列表",
+        "订单"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "status",
+          "description": "订单状态筛选",
+          "display_name": null,
+          "required": false,
+          "type": "enum",
+          "pattern": null,
+          "choices": [
+            "pending_payment",
+            "pending_shipment",
+            "shipped",
+            "completed",
+            "cancelled",
+            "after_sales"
+          ],
+          "free_text": false,
+          "prompt": null
+        },
+        {
+          "name": "limit",
+          "description": "最多返回条数",
+          "display_name": null,
+          "required": false,
+          "type": "integer",
+          "pattern": "(\\d{1,3})\\s*(?:条|个|笔)?",
+          "choices": null,
+          "free_text": false,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "list_orders",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "list_orders",
+        "enrich_boundary": {
+          "neighbors": [
+            "query_order",
+            "query_logistics"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 2,
+          "total": 10,
+          "crossfire": 7,
+          "rate": 0.2,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "cancel_order",
+      "description": "取消尚未发货的订单并释放库存/退款;已发货想退用 apply_return_refund,只退款不退货用 apply_refund【边界】与apply_return_refund:未发货取消用本，已收货寄回退款用对方；与apply_refund:取消整单用本，仅退钱不退货用对方；与query_refund_progress:发起取消用本，查进度用对方",
+      "display_name": null,
+      "examples": [
+        "取消订单",
+        "撤掉订单",
+        "订单取消一下",
+        "帮我把这个订单取消了吧，我不想要了",
+        "刚下的那单麻烦帮我取消掉",
+        "那个订单还没发货吧，帮我撤了",
+        "订单AB123456 拍错了，帮我取消",
+        "AB123456这单不要了取消掉，我重新拍",
+        "帮我取销一下订单AB123456",
+        "还没发货吧？赶紧帮我取消掉别发了"
+      ],
+      "keywords": [
+        "取消订单",
+        "撤销订单",
+        "订单取消",
+        "申请取消",
+        "撤单",
+        "订单",
+        "取消"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "order_id",
+          "description": "订单编号,原文如 AB123456",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": "[A-Za-z]{1,3}\\d{5,12}",
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供订单编号,原文如 AB123456"
+        },
+        {
+          "name": "reason",
+          "description": "取消原因",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "high",
+      "tool": "cancel_order",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "cancel_order",
+        "enrich_boundary": {
+          "neighbors": [
+            "apply_return_refund",
+            "query_refund_progress",
+            "apply_refund"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 7,
+          "total": 10,
+          "crossfire": 3,
+          "rate": 0.7,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "apply_refund",
+      "description": "申请仅退款(未收到货,或与商家协商不退货只退钱);已收到货要把商品寄回用 apply_return_refund,查退款到账进度用 query_refund_progress【边界】与query_refund_progress的区别:新提交用本意图,查进度用对方;与apply_return_refund的区别:不寄回只退钱用本,寄回退货用对方;与cancel_order的区别:未发货取消用对方;与apply_exchange的区别:换货不退钱用对方",
+      "display_name": null,
+      "examples": [
+        "仅退款",
+        "申请退款",
+        "退钱不退货",
+        "那个货一直没收到，帮我退个钱吧",
+        "不想要了，钱直接退我一下就行",
+        "麻烦帮我办个仅退款，东西不用寄回去",
+        "订单AB123456没收到货，退我39.9吧",
+        "单号20241123001申请仅退款，原因写拍错了",
+        "定单AB123456帮我申请退宽",
+        "还没收到货能只退款吗？快点帮我弄一下"
+      ],
+      "keywords": [
+        "仅退款",
+        "申请退款",
+        "退钱不退货",
+        "只退款不退货",
+        "退款",
+        "退钱"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "order_id",
+          "description": "订单编号,原文如 AB123456",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": "([A-Za-z]{1,3}\\d{6,})",
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供订单编号,原文如 AB123456"
+        },
+        {
+          "name": "amount",
+          "description": "申请退款金额(元)",
+          "display_name": null,
+          "required": false,
+          "type": "number",
+          "pattern": "(\\d+(?:\\.\\d{1,2})?)\\s*(?:元|块钱)?",
+          "choices": null,
+          "free_text": false,
+          "prompt": null
+        },
+        {
+          "name": "reason",
+          "description": "退款原因",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "high",
+      "tool": "apply_refund",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "apply_refund",
+        "enrich_boundary": {
+          "neighbors": [
+            "query_refund_progress",
+            "apply_return_refund",
+            "cancel_order",
+            "apply_exchange"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 6,
+          "total": 10,
+          "crossfire": 2,
+          "rate": 0.6,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "apply_return_refund",
+      "description": "申请退货退款(已收到货,把商品寄回后退款);不寄回只退钱用 apply_refund,换同款/尺码用 apply_exchange【边界】与apply_exchange:退钱寄回用本意图,换尺码颜色用对方;与apply_repair:坏了送修用对方,不想要退钱用本意图;与apply_refund:已收货寄回用本意图,未收货只退钱用对方;与cancel_order:未发货取消用对方,已发货退用本意图",
+      "display_name": null,
+      "examples": [
+        "退货退款",
+        "申请退货",
+        "办退货",
+        "我收到货了想退掉，钱退回来吧",
+        "那个衣服不太合适，帮我走一下退货退款呗",
+        "东西收到了不想要了，麻烦给我退了，寄回去那种",
+        "订单 AB123456 我要退货退款",
+        "AB123456 这单收到货了要退，原因尺码不合适",
+        "收到货了，要退贷退款",
+        "收到货不想要了，怎么申请退货退款啊？快点帮我弄一下"
+      ],
+      "keywords": [
+        "退货退款",
+        "申请退货",
+        "办理退货",
+        "退货寄回",
+        "退货",
+        "寄回退款",
+        "退款",
+        "收到"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "order_id",
+          "description": "订单编号,原文如 AB123456",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": "[A-Za-z]{2}\\d{6}",
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供订单编号,原文如 AB123456"
+        },
+        {
+          "name": "reason",
+          "description": "退货原因",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        },
+        {
+          "name": "pickup_address",
+          "description": "上门取件地址",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "high",
+      "tool": "apply_return_refund",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "apply_return_refund",
+        "enrich_boundary": {
+          "neighbors": [
+            "apply_exchange",
+            "apply_repair",
+            "apply_refund",
+            "cancel_order"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 10,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 1.0,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "query_refund_progress",
+      "description": "查询已申请退款的处理/到账进度;新申请退款用 apply_refund 或 apply_return_refund",
+      "display_name": null,
+      "examples": [
+        "查退款进度",
+        "退款到哪了",
+        "退款进度帮我查一下呗",
+        "我上周申请的那个退款，麻烦看看处理到哪了",
+        "钱退到账了没啊，帮我瞅一眼",
+        "那个退款处理得怎么样了呢",
+        "订单AB123456的退款到账了吗",
+        "帮我查下AB123456这个退款进度",
+        "退款到帐了没有，查一下",
+        "退款怎么还没到账啊，快点帮我查查"
+      ],
+      "keywords": [
+        "查退款进度",
+        "退款到账",
+        "退款到哪了",
+        "查退款状态",
+        "退款",
+        "退款单"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "order_id",
+          "description": "订单编号,原文如 AB123456",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": "([A-Za-z]{2}\\d{6})",
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供订单编号,原文如 AB123456"
+        }
+      ],
+      "risk": "low",
+      "tool": "query_refund_progress",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "query_refund_progress",
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 3,
+          "total": 10,
+          "crossfire": 6,
+          "rate": 0.3,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "apply_exchange",
+      "description": "申请换货(换尺码/颜色/同款新品,不退钱);退钱寄回用 apply_return_refund,坏了维修用 apply_repair【边界】与apply_repair的区别:想换新用本意图,坏了送修用对方;与apply_return_refund的区别:换尺码/颜色用本意图,寄回退款用对方;与apply_refund的区别:不退货只退钱用对方;与query_after_sales_policy的区别:提交申请用本意图,问规则用对方",
+      "display_name": null,
+      "examples": [
+        "换货",
+        "换尺码",
+        "申请换货",
+        "帮我换个大一号的吧,这双鞋挤脚",
+        "衣服买小了,能换成L码不",
+        "我想换个颜色,那个藏青的,咋弄啊",
+        "这单帮我换个同款新的行不行",
+        "订单AB123456想换成黑色L码",
+        "AB123456 申请换货,尺码从M换到XL",
+        "想换成38码,换货申清一下"
+      ],
+      "keywords": [
+        "申请换货",
+        "换个尺码",
+        "换颜色",
+        "换同款",
+        "换货",
+        "尺码"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "order_id",
+          "description": "订单编号,原文如 AB123456",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": "([A-Za-z]{2}\\d{6,})",
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供订单编号,原文如 AB123456"
+        },
+        {
+          "name": "target_sku",
+          "description": "想换成的规格,如 L码/黑色",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        },
+        {
+          "name": "reason",
+          "description": "换货原因",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "medium",
+      "tool": "apply_exchange",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "apply_exchange",
+        "enrich_boundary": {
+          "neighbors": [
+            "apply_repair",
+            "apply_return_refund",
+            "query_after_sales_policy",
+            "apply_refund"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 5,
+          "total": 10,
+          "crossfire": 1,
+          "rate": 0.5,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "modify_shipping_address",
+      "description": "修改未发货订单的收货地址;只改收件人姓名/电话用 modify_receiver_info,已发货改派送时间用 reschedule_delivery【边界】与modify_receiver_info的区别:改收货地址用本意图,只改收件人姓名/电话用对方;与reschedule_delivery的区别:改地址用本意图,改派送时间用对方;与urge_shipment的区别:改地址用本意图,催发货用对方",
+      "display_name": null,
+      "examples": [
+        "改收货地址",
+        "改地址",
+        "换收货地址",
+        "地址填错了，帮我改一下收货地址吧",
+        "麻烦把这个订单的地址改成新的，我发给你",
+        "还没发货吧，收货地址我想换个地方",
+        "订单 AB123456 地址改成杭州市西湖区文三路 100 号",
+        "AB987654 这单地址换成朝阳区建国路 5 号院 3 号楼",
+        "修改收货地此",
+        "地址写错了，快点帮我改一下啊"
+      ],
+      "keywords": [
+        "改地址",
+        "改收货地址",
+        "修改收货地址",
+        "换收货地址",
+        "收货地址",
+        "地址",
+        "收货地"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "order_id",
+          "description": "订单编号,原文如 AB123456",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供订单编号,原文如 AB123456"
+        },
+        {
+          "name": "new_address",
+          "description": "新的完整收货地址",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供新的完整收货地址"
+        }
+      ],
+      "risk": "medium",
+      "tool": "modify_shipping_address",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "modify_shipping_address",
+        "enrich_boundary": {
+          "neighbors": [
+            "modify_receiver_info",
+            "reschedule_delivery",
+            "urge_shipment"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 8,
+          "total": 10,
+          "crossfire": 2,
+          "rate": 0.8,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "modify_receiver_info",
+      "description": "修改订单收件人姓名或联系电话(地址不变);改地址用 modify_shipping_address【边界】与modify_shipping_address的区别:只改收件人姓名/电话用本意图,改收货地址用对方;与reschedule_delivery的区别:改派送时间用对方;与apply_invoice的区别:申请开票用对方",
+      "display_name": null,
+      "examples": [
+        "改收件人电话",
+        "换收件人姓名",
+        "订单收件人电话写错了,帮我改一下那个手机号",
+        "麻烦把收件人名字改一下,联系电话也顺便换掉",
+        "收件人信息填错了,帮我改改吧",
+        "订单 AB123456 的收件人改成李小雨",
+        "手机号换成 13812345678,订单号 AB654321",
+        "收件人号码填错了,快点帮我改过来吧",
+        "收建人姓名和电话都要改,订单号 AB778899",
+        "改一下这个单子的收件人手机号行吗"
+      ],
+      "keywords": [
+        "改收件人",
+        "改收件人电话",
+        "换收件人姓名",
+        "修改收件人手机号",
+        "收件人",
+        "收件电话",
+        "收件",
+        "件人"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "order_id",
+          "description": "订单编号,原文如 AB123456",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供订单编号,原文如 AB123456"
+        },
+        {
+          "name": "new_name",
+          "description": "新的收件人姓名",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        },
+        {
+          "name": "new_phone",
+          "description": "新的收件人手机号",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": "(1[3-9]\\d{9})",
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "medium",
+      "tool": "modify_receiver_info",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "modify_receiver_info",
+        "enrich_boundary": {
+          "neighbors": [
+            "modify_shipping_address",
+            "reschedule_delivery",
+            "apply_invoice"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 8,
+          "total": 10,
+          "crossfire": 2,
+          "rate": 0.8,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "urge_shipment",
+      "description": "催促商家尽快发货(订单还没发出);已发货催快递派送用 urge_delivery",
+      "display_name": null,
+      "examples": [
+        "催发货",
+        "快点发货",
+        "卖家怎么还不发货啊",
+        "帮我催一下商家发货吧，都等好几天了",
+        "订单AB123456麻烦催催发货",
+        "我那个单子AB654321还没发呢，帮我催一下",
+        "麻烦催下商家赶紧发吧",
+        "催下商家快点发活吧",
+        "还没发货吗，能不能快点",
+        "付款两天了还不发货，催一下"
+      ],
+      "keywords": [
+        "催发货",
+        "催商家发货",
+        "赶紧发货",
+        "快点发货",
+        "催单"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "order_id",
+          "description": "订单编号,原文如 AB123456",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": "([A-Za-z]{1,3}\\d{5,12})",
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供订单编号,原文如 AB123456"
+        }
+      ],
+      "risk": "low",
+      "tool": "urge_shipment",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "urge_shipment",
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 3,
+          "total": 10,
+          "crossfire": 3,
+          "rate": 0.3,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "urge_delivery",
+      "description": "催促快递尽快派送(包裹已在途/已到网点);还没发货催商家用 urge_shipment,只看轨迹用 query_logistics【边界】与urge_shipment的区别:已发货在途催快递派送用本意图,还没发货催商家发货用它;与query_logistics的区别:要求快点送用本意图,只问轨迹进度用它;与query_pickup_code的区别:要取件码用它;与query_order的区别:问订单状态金额用它",
+      "display_name": null,
+      "examples": [
+        "催派送",
+        "催快递派送",
+        "快递到网点了，帮我催一下赶紧送吧",
+        "麻烦催催快递，我这边着急用呢",
+        "那个件一直不派送，你帮我催催快递员啊",
+        "包裹到站两天了还没送，催一下呗",
+        "订单AB123456的快递到了网点一直不送，帮忙催下派送",
+        "AB123456这个单的包裹催一下派送，急用",
+        "帮我崔一下快递派送，等好几天了",
+        "快递怎么还没送来啊，快点帮我催一下"
+      ],
+      "keywords": [
+        "催派送",
+        "催快递",
+        "催派件",
+        "尽快派送",
+        "派送",
+        "派件",
+        "快递"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "order_id",
+          "description": "订单编号,原文如 AB123456",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供订单编号,原文如 AB123456"
+        }
+      ],
+      "risk": "low",
+      "tool": "urge_delivery",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "urge_delivery",
+        "enrich_boundary": {
+          "neighbors": [
+            "urge_shipment",
+            "query_logistics",
+            "query_pickup_code",
+            "query_order"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 7,
+          "total": 10,
+          "crossfire": 2,
+          "rate": 0.7,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "query_product",
+      "description": "查询某个具体商品的详情/参数/规格/价格;泛泛找一类商品用 search_product,查有没有货用 query_stock,两款对比用 compare_products【边界】与compare_products:只看一款用本意图,两款以上比参数用对方;与search_product:已定款问详情用本意图,按词找一类用对方;与query_stock:问价格参数用本意图,问有无货用对方;与query_store_info:线上商品用本意图,线下门店用对方",
+      "display_name": null,
+      "examples": [
+        "查商品",
+        "看详情",
+        "查下价格",
+        "帮我看看这个商品的参数呗",
+        "那个保温杯的规格给我瞅瞅",
+        "这款鞋多少钱啊",
+        "商品编号 8901234 的详情帮我查一下",
+        "A1234 这个商品多少钱来着",
+        "查寻一下这个商品的详细参数",
+        "这款到底卖多少钱啊,参数快给我看下"
+      ],
+      "keywords": [
+        "查商品",
+        "看详情",
+        "商品参数",
+        "查价格",
+        "规格",
+        "商品"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "product_name",
+          "description": "商品名称或品类名,取用户原话中的说法",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供商品名称或品类名,取用户原话中的说法"
+        },
+        {
+          "name": "product_id",
+          "description": "商品编号",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "query_product",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "query_product",
+        "enrich_boundary": {
+          "neighbors": [
+            "compare_products",
+            "search_product",
+            "query_stock",
+            "query_store_info"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 7,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 0.7,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "search_product",
+      "description": "按关键词搜索/推荐一类商品;问某个已确定商品的详情用 query_product【边界】与query_product的区别：泛泛找一类商品用本意图，查某款具体详情/参数用对方；与compare_products的区别：只找一类用本意图，对比两款以上用对方；与query_stock的区别：找商品用本意图，问某款有没有货用对方",
+      "display_name": null,
+      "examples": [
+        "搜耳机",
+        "找手机壳",
+        "查跑鞋",
+        "帮我找找有没有那种降噪的蓝牙耳机吧",
+        "我想买个便宜点的吹风机，有啥推荐的呀",
+        "那个防晒霜你帮我搜一下呗",
+        "五百块以内的耳机帮我搜搜",
+        "搜下机械键盘，按销量排序",
+        "收索一下运动鞋",
+        "有没有那种不闷脚的跑步鞋啊？"
+      ],
+      "keywords": [
+        "搜索商品",
+        "找商品",
+        "搜同款",
+        "推荐商品",
+        "搜一搜",
+        "商品"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "keyword",
+          "description": "搜索关键词",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供搜索关键词"
+        },
+        {
+          "name": "max_price",
+          "description": "价格上限(元)",
+          "display_name": null,
+          "required": false,
+          "type": "number",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": null
+        },
+        {
+          "name": "sort_by",
+          "description": "排序方式",
+          "display_name": null,
+          "required": false,
+          "type": "enum",
+          "pattern": null,
+          "choices": [
+            "price_asc",
+            "price_desc",
+            "sales",
+            "rating"
+          ],
+          "free_text": false,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "search_product",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "search_product",
+        "enrich_boundary": {
+          "neighbors": [
+            "query_product",
+            "compare_products",
+            "query_stock"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 0,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 0.0,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "compare_products",
+      "description": "对比两款以上商品的参数/价格/优缺点;只看一款详情用 query_product【边界】与query_product的区别:只看单款详情用对方,两款以上一起比用本意图;与search_product的区别:搜一类商品用对方,比具体几款用本意图;与query_stock的区别:问有无货用对方,比参数价格用本意图;与redeem_points的区别:本意图只比较,不消耗积分兑换",
+      "display_name": null,
+      "examples": [
+        "对比手机",
+        "比比这两款",
+        "帮我对比一下这两款手机哪个更划算",
+        "这两个型号有啥区别啊，你给说说",
+        "那个耳机跟这个耳机，参数帮我比一下呗",
+        "我想看看这俩差在哪儿，麻烦对比下价格和配置",
+        "iPhone 16 和小米15 对比一下参数",
+        "帮我比一比 华为Mate60 和 P70 的配置和价格",
+        "帮我对北一下这两款手机",
+        "这两款到底哪个便宜啊，快帮我比一下"
+      ],
+      "keywords": [
+        "对比两款",
+        "对比商品",
+        "参数对比",
+        "比较价格",
+        "优缺点",
+        "性价比"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "product_names",
+          "description": "要对比的商品名称列表",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供要对比的商品名称列表"
+        }
+      ],
+      "risk": "low",
+      "tool": "compare_products",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "compare_products",
+        "enrich_boundary": {
+          "neighbors": [
+            "query_product",
+            "search_product",
+            "query_stock",
+            "redeem_points"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 0,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 0.0,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "query_stock",
+      "description": "查询商品库存/是否有货/何时补货;问价格参数用 query_product",
+      "display_name": null,
+      "examples": [
+        "有货吗",
+        "查库存",
+        "这还有货没",
+        "帮我看看那个黑色的耳机还有没有货啊",
+        "库存帮我查一下这个型号吧",
+        "问一下这个鞋42码的还有没有货呢",
+        "iPhone 15 256G 还有货吗",
+        "那个小米充电宝现在还有库存不",
+        "有货么这个','什么时候补货啊，等好久了快点补一下",
+        "机械键盘黑色款还有没有现货，缺货的话啥时候补"
+      ],
+      "keywords": [
+        "查库存",
+        "有没有货",
+        "还有货吗",
+        "补货",
+        "库存",
+        "现货"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "product_name",
+          "description": "商品名称或品类名,取用户原话中的说法",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供商品名称或品类名,取用户原话中的说法"
+        },
+        {
+          "name": "sku",
+          "description": "具体规格,如 256G/黑色",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "query_stock",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "query_stock",
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 8,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 0.8,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "query_promotion",
+      "description": "查询当前优惠活动/满减/大促规则与时间;查我已有的券用 query_coupon,领新券用 claim_coupon【边界】与query_coupon的区别:问平台活动/满减规则和时间用本意图,查自己账户里已有券的面额门槛过期时间用query_coupon;与claim_coupon的区别:本意图只打听规则不领券,要领新券用claim_coupon",
+      "display_name": null,
+      "examples": [
+        "查活动",
+        "看满减",
+        "有啥优惠",
+        "帮我看看现在有什么满减活动",
+        "最近这波大促规则是咋样的啊",
+        "那个满减怎么算的，麻烦说下",
+        "iPhone 16 现在有活动吗",
+        "买空调的话有啥优惠活动啊",
+        "现在有什么优费活动",
+        "活动到几号截止啊，快帮我查下"
+      ],
+      "keywords": [
+        "查活动",
+        "查优惠活动",
+        "问满减规则",
+        "看大促",
+        "满减",
+        "大促",
+        "活动"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "product_name",
+          "description": "商品名称或品类名,取用户原话中的说法",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "query_promotion",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "query_promotion",
+        "enrich_boundary": {
+          "neighbors": [
+            "query_coupon",
+            "claim_coupon"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 9,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 0.9,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "query_coupon",
+      "description": "查询我账户里已有的优惠券(面额/门槛/过期时间);领新券用 claim_coupon,问活动规则用 query_promotion【边界】与query_promotion的区别:查自己账户里已有的券用本意图,问活动满减规则用对方;与claim_coupon的区别:查已有券用本意图,领新券用对方;与query_balance的区别:查券用本意图,查余额红包用对方",
+      "display_name": null,
+      "examples": [
+        "查优惠券",
+        "看我的券",
+        "查下券包",
+        "帮我瞅瞅账户里有几张券能用",
+        "我那个优惠券啥时候到期啊",
+        "麻烦看一下我领的券都还有效吗",
+        "查一下我未使用的优惠券",
+        "我账户里已过期的券列一下",
+        "查优惠卷",
+        "我还有能用的券吗，快帮我看下"
+      ],
+      "keywords": [
+        "查优惠券",
+        "看优惠券",
+        "查券包",
+        "我的券",
+        "优惠券",
+        "券包"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "status",
+          "description": "券状态",
+          "display_name": null,
+          "required": false,
+          "type": "enum",
+          "pattern": null,
+          "choices": [
+            "unused",
+            "used",
+            "expired"
+          ],
+          "free_text": false,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "query_coupon",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "query_coupon",
+        "enrich_boundary": {
+          "neighbors": [
+            "query_promotion",
+            "claim_coupon",
+            "query_balance"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 5,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 0.5,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "claim_coupon",
+      "description": "领取一张新的优惠券到账户;查已有券用 query_coupon【边界】与query_coupon的区别:领新券到账用本意图,查已有券面额/过期时间用对方;与query_promotion的区别:领具体某张券用本意图,问活动满减规则时间用对方;与redeem_points的区别:直接领券用本意图,消耗积分兑换用对方",
+      "display_name": null,
+      "examples": [
+        "领优惠券",
+        "领券",
+        "帮我领一下那个满减券吧",
+        "还有能领的券吗帮我领一张啊",
+        "麻烦给我领张新人券呗",
+        "那个满200减30券帮我领一张",
+        "店铺新人券给我领一下",
+        "领优惠卷",
+        "还有券能领吗",
+        "快点帮我领张券啊别过期了"
+      ],
+      "keywords": [
+        "领优惠券",
+        "领取优惠券",
+        "领券",
+        "领新人券",
+        "优惠券",
+        "代金券"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "coupon_name",
+          "description": "要领取的券,如 满200减30券",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供要领取的券,如 满200减30券"
+        }
+      ],
+      "risk": "low",
+      "tool": "claim_coupon",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "claim_coupon",
+        "enrich_boundary": {
+          "neighbors": [
+            "query_coupon",
+            "query_promotion",
+            "redeem_points"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 2,
+          "total": 10,
+          "crossfire": 1,
+          "rate": 0.2,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "query_points",
+      "description": "查询我的积分余额与到期情况;用积分换东西用 redeem_points,查现金余额用 query_balance【边界】与query_membership的区别：查积分余额/到期用本意图，查等级/成长值/权益用对方；与query_balance的区别：积分体系用本意图，现金/购物金/红包用对方；与redeem_points的区别：只查积分多少用本意图，消耗积分兑换用对方",
+      "display_name": null,
+      "examples": [
+        "查积分",
+        "看积分",
+        "积分余额",
+        "帮我看看我还有多少积分呗",
+        "我那个积分现在还剩多少啊",
+        "积分啥时候到期帮我瞅一眼",
+        "我账户里那3000积分啥时候过期",
+        "到年底要过期的积分还有多少",
+        "查一下我的积份余额",
+        "我积分是不是快过期了？帮我查查"
+      ],
+      "keywords": [
+        "查积分",
+        "积分余额",
+        "看积分",
+        "积分到期",
+        "积分还剩多少",
+        "积分"
+      ],
+      "patterns": [],
+      "slots": [],
+      "risk": "low",
+      "tool": "query_points",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "query_points",
+        "enrich_boundary": {
+          "neighbors": [
+            "query_membership",
+            "query_balance",
+            "redeem_points"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 9,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 0.9,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "redeem_points",
+      "description": "用积分兑换商品/优惠券/权益(消耗积分);只查积分多少用 query_points【边界】与query_points的区别:查积分余额/到期用query_points,真花积分换东西用本意图;与query_membership的区别:问等级成长值用对方;与query_balance的区别:问现金红包金额用对方;与compare_products的区别:比商品参数用对方",
+      "display_name": null,
+      "examples": [
+        "积分兑换",
+        "积分换券",
+        "兑个奖品",
+        "帮我把积分换成那个保温杯吧",
+        "我这两千积分能换点啥啊",
+        "用500积分兑一张十元优惠券",
+        "拿800积分换个视频会员权益",
+        "用积分换张卷怎么弄",
+        "积分能直接抵钱换东西吗",
+        "快点帮我用积分把那个耳机换了"
+      ],
+      "keywords": [
+        "兑换积分",
+        "积分兑换",
+        "积分换券",
+        "兑换礼品",
+        "积分",
+        "兑换券"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "points",
+          "description": "要使用的积分数量",
+          "display_name": null,
+          "required": true,
+          "type": "integer",
+          "pattern": "(\\d+)\\s*(?:积分|分)",
+          "choices": null,
+          "free_text": false,
+          "prompt": "请提供要使用的积分数量"
+        },
+        {
+          "name": "reward_name",
+          "description": "想兑换的奖品/权益名称",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "high",
+      "tool": "redeem_points",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "redeem_points",
+        "enrich_boundary": {
+          "neighbors": [
+            "query_points",
+            "query_membership",
+            "query_balance",
+            "compare_products"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 2,
+          "total": 10,
+          "crossfire": 7,
+          "rate": 0.2,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "query_balance",
+      "description": "查询账户余额/购物金/红包金额;积分是另一套体系,用 query_points【边界】与query_membership的区别:查现金/购物金/红包金额用本意图,查等级成长值用对方;与query_points的区别:查积分用query_points;与redeem_points的区别:兑换用对方;与query_coupon的区别:查已有券用query_coupon",
+      "display_name": null,
+      "examples": [
+        "查余额",
+        "看购物金",
+        "帮我瞅瞅账户里还有多少钱",
+        "我那个购物金还剩多少啊",
+        "红包里的钱还有多少呢",
+        "麻烦查一下我的账户余额吧",
+        "账户里充的500块还剩多少",
+        "购物金88元还在不在",
+        "查下余鹅",
+        "余额还没查到吗,快点帮我看下"
+      ],
+      "keywords": [
+        "查余额",
+        "账户余额",
+        "购物金",
+        "红包余额",
+        "余额还剩多少",
+        "看余额"
+      ],
+      "patterns": [],
+      "slots": [],
+      "risk": "low",
+      "tool": "query_balance",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "query_balance",
+        "enrich_boundary": {
+          "neighbors": [
+            "query_membership",
+            "query_points",
+            "redeem_points",
+            "query_coupon"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 5,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 0.5,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "add_to_cart",
+      "description": "把商品加入购物车(暂不付款);直接付款购买用 buy_now,结算购物车用 checkout_cart【边界】与buy_now的区别:先放购物车不付款用本意图,单件直接下单付款用buy_now;与checkout_cart的区别:只加购不结算用本意图,结算购物车付款用checkout_cart;与query_cart的区别:往里加东西用本意图,查看购物车内容/总价用query_cart",
+      "display_name": null,
+      "examples": [
+        "加购物车",
+        "放购物车",
+        "帮我这件卫衣加到购物车里吧",
+        "这个先搁购物车，别付款",
+        "麻烦把那个吹风机放购物车一下",
+        "那个耳机给我加到购物车",
+        "两箱牛奶帮我加到购物车",
+        "L码的连衣裙先加进购物车",
+        "把鞋子加到购务车里",
+        "这个能加购物车吗先不买"
+      ],
+      "keywords": [
+        "加购物车",
+        "加入购物车",
+        "添加到购物车",
+        "放购物车",
+        "购物车",
+        "加购",
+        "购物",
+        "物车"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "product_name",
+          "description": "商品名称或品类名,取用户原话中的说法",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供商品名称或品类名,取用户原话中的说法"
+        },
+        {
+          "name": "quantity",
+          "description": "数量",
+          "display_name": null,
+          "required": false,
+          "type": "integer",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": null
+        },
+        {
+          "name": "sku",
+          "description": "规格,如 L码",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": "((?:XXS|XS|S|M|L|XL|XXL|XXXL|\\d+)码|均码)",
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "add_to_cart",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "add_to_cart",
+        "enrich_boundary": {
+          "neighbors": [
+            "buy_now",
+            "checkout_cart",
+            "query_cart"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 9,
+          "total": 10,
+          "crossfire": 1,
+          "rate": 0.9,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "query_cart",
+      "description": "查看购物车里有什么/总价;往里加东西用 add_to_cart,移出用 remove_from_cart,付款用 checkout_cart【边界】与checkout_cart的区别：只看车里有什么、总价多少用本意图，确认下单付款用对方；与buy_now的区别：本意图不买，单件直接下单用对方；与add_to_cart的区别：只查看不加商品；与remove_from_cart的区别：只查看不删除",
+      "display_name": null,
+      "examples": [
+        "查购物车",
+        "看购物车",
+        "购物车里有啥",
+        "帮我瞅瞅购物车里都放了啥",
+        "购物车总价多少啊",
+        "我购物车里现在有几件东西呢",
+        "购物车帮我看看，那个蓝牙耳机还在不在",
+        "购物车里那个399的鞋子算进去没",
+        "看下够物车里有啥",
+        "购物车里的东西还没变吧？快点帮我看一下"
+      ],
+      "keywords": [
+        "查购物车",
+        "看购物车",
+        "看看购物车",
+        "购物车总价",
+        "购物车清单",
+        "购物车",
+        "物车",
+        "购物",
+        "车里"
+      ],
+      "patterns": [],
+      "slots": [],
+      "risk": "low",
+      "tool": "query_cart",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "query_cart",
+        "enrich_boundary": {
+          "neighbors": [
+            "checkout_cart",
+            "buy_now",
+            "add_to_cart",
+            "remove_from_cart"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 1,
+          "total": 10,
+          "crossfire": 9,
+          "rate": 0.1,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "remove_from_cart",
+      "description": "把某件商品从购物车移出/删除;取消已下订单用 cancel_order【边界】与query_cart的区别:查看购物车有啥/算总价用query_cart,要把某件商品移出用本意图;与cancel_order的区别:删购物车里的商品用本意图,取消已下订单用cancel_order",
+      "display_name": null,
+      "examples": [
+        "移出购物车",
+        "删掉这件",
+        "购物车里那双鞋不想要了，帮我删了",
+        "那个耳机不要了，从购物车去掉吧",
+        "麻烦把购物车里那件卫衣删掉哈",
+        "把华为Mate60从购物车删了",
+        "购物车里那箱牛奶帮我删一下",
+        "把这个商品从购物车珊掉",
+        "怎么把它从购物车删掉啊，急死了",
+        "瑜伽垫给我从购物车移出去"
+      ],
+      "keywords": [
+        "移出购物车",
+        "从购物车删掉",
+        "删除购物车商品",
+        "购物车移除",
+        "购物车",
+        "删掉商品",
+        "购物",
+        "物车",
+        "从购"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "product_name",
+          "description": "商品名称或品类名,取用户原话中的说法",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供商品名称或品类名,取用户原话中的说法"
+        }
+      ],
+      "risk": "high",
+      "tool": "remove_from_cart",
+      "rule_fast_path": "exact",
+      "metadata": {
+        "imported_from_tool": "remove_from_cart",
+        "enrich_boundary": {
+          "neighbors": [
+            "query_cart",
+            "cancel_order"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 0,
+          "total": 10,
+          "crossfire": 9,
+          "rate": 0.0,
+          "gate_threshold": 0.8,
+          "level": "exact"
+        }
+      }
+    },
+    {
+      "name": "checkout_cart",
+      "description": "结算购物车并下单付款(买购物车里已有的东西);单件立即购买用 buy_now,只加购不付款用 add_to_cart【边界】与buy_now的区别:结算购物车多件一起付款用本意图,单件直接下单用buy_now;与add_to_cart:付钱用本意图,只加购用对方;与query_cart:下单付款用本意图,看清单用对方",
+      "display_name": null,
+      "examples": [
+        "结算购物车",
+        "购物车结账",
+        "车里东西一起结了吧",
+        "帮我把购物车里的都下单付款",
+        "麻烦把购物车里那些都买了吧",
+        "购物车的东西我全要了,一起结算",
+        "购物车结算时用上满100减10那张券",
+        "结账的时候把我那个新人券也带上",
+        "购物车接算一下",
+        "购物车里这些能一块结账吗,快点吧"
+      ],
+      "keywords": [
+        "结算购物车",
+        "购物车结账",
+        "一起结算",
+        "全部下单",
+        "购物车",
+        "结账",
+        "购物",
+        "物车"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "coupon_name",
+          "description": "结算时要用的优惠券",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "high",
+      "tool": "checkout_cart",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "checkout_cart",
+        "enrich_boundary": {
+          "neighbors": [
+            "buy_now",
+            "add_to_cart",
+            "query_cart"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 1,
+          "total": 10,
+          "crossfire": 9,
+          "rate": 0.1,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "buy_now",
+      "description": "立即购买单件商品并直接下单付款(不经购物车);先放购物车用 add_to_cart,结算购物车用 checkout_cart【边界】与checkout_cart的区别:买单件直接付款用本意图,结算购物车用对方;与add_to_cart的区别:立即付款用本意图,只加购不付款用对方;与query_cart的区别:本意图是购买,查看购物车用对方",
+      "display_name": null,
+      "examples": [
+        "买这款",
+        "立即下单",
+        "帮我直接买这个吧，现在就付款",
+        "这个我就要一件，麻烦直接下单",
+        "我看好了，马上帮我拍一单付款",
+        "不用等，直接给我买下来就行",
+        "要一件XL码的白色T恤，直接买，数量1",
+        "帮我买2台小米空气净化器，直接付款",
+        "直结购买这个商品，现在就要",
+        "这个现在能直接买吗，赶紧帮我下单"
+      ],
+      "keywords": [
+        "立即购买",
+        "直接下单",
+        "拍下付款",
+        "马上付款",
+        "买这款",
+        "商品",
+        "直接"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "product_name",
+          "description": "商品名称或品类名,取用户原话中的说法",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供商品名称或品类名,取用户原话中的说法"
+        },
+        {
+          "name": "quantity",
+          "description": "数量",
+          "display_name": null,
+          "required": false,
+          "type": "integer",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": null
+        },
+        {
+          "name": "sku",
+          "description": "规格",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "high",
+      "tool": "buy_now",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "buy_now",
+        "enrich_boundary": {
+          "neighbors": [
+            "checkout_cart",
+            "add_to_cart",
+            "query_cart"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 7,
+          "total": 10,
+          "crossfire": 1,
+          "rate": 0.7,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "query_invoice",
+      "description": "查询已开具发票的状态/下载电子发票;新申请开票用 apply_invoice,改抬头用 modify_invoice_title【边界】与apply_invoice的区别:发票已开具要查状态或下载用本意图,首次申请开票用对方;与modify_invoice_title的区别:改抬头用对方;与query_refund_progress的区别:查退款到账进度用对方",
+      "display_name": null,
+      "examples": [
+        "查发票",
+        "发票查询",
+        "发票开好没",
+        "帮我看看发票开了没有啊",
+        "之前那张发票现在啥状态了",
+        "电子发票在哪儿下载呢",
+        "订单AB123456的发票能下载了吗",
+        "AB654321这个单子的发票开了吗帮我瞅瞅",
+        "查发漂，看看开了没",
+        "发票还没开出来吗，快点帮我查一下"
+      ],
+      "keywords": [
+        "查发票",
+        "下载电子发票",
+        "查开票状态",
+        "发票查询",
+        "发票",
+        "电子发票"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "order_id",
+          "description": "订单编号,原文如 AB123456",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供订单编号,原文如 AB123456"
+        }
+      ],
+      "risk": "low",
+      "tool": "query_invoice",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "query_invoice",
+        "enrich_boundary": {
+          "neighbors": [
+            "apply_invoice",
+            "modify_invoice_title",
+            "query_refund_progress"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 8,
+          "total": 10,
+          "crossfire": 1,
+          "rate": 0.8,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "apply_invoice",
+      "description": "为已完成订单申请开具发票;查已开的用 query_invoice,开错改抬头用 modify_invoice_title【边界】与query_invoice的区别:还没开票要新申请用本意图,查已开票状态或下载用对方;与modify_invoice_title的区别:还没开票先申请用本意图,已申请或已开票改抬头用对方;与modify_receiver_info的区别:改发票抬头用本意图,改收件人姓名电话用对方",
+      "display_name": null,
+      "examples": [
+        "开发票",
+        "开张票",
+        "要发票",
+        "帮我给这个订单开个发票吧",
+        "麻烦开一下发票,抬头写我们公司",
+        "那个订单能开票吗,我要报销",
+        "订单 AB123456 开个发票",
+        "帮我开张发票,抬头是杭州云图科技有限公司,税号 91330100MA2AB3XY",
+        "帮我开张发飘,订单 AB123456",
+        "能不能快点帮我开票啊,急着报销呢"
+      ],
+      "keywords": [
+        "开发票",
+        "申请开票",
+        "补开发票",
+        "开票",
+        "发票",
+        "发票抬头"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "order_id",
+          "description": "订单编号,原文如 AB123456",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供订单编号,原文如 AB123456"
+        },
+        {
+          "name": "invoice_type",
+          "description": "发票类型",
+          "display_name": null,
+          "required": false,
+          "type": "enum",
+          "pattern": null,
+          "choices": [
+            "personal",
+            "company",
+            "vat_special"
+          ],
+          "free_text": false,
+          "prompt": null
+        },
+        {
+          "name": "invoice_title",
+          "description": "发票抬头",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        },
+        {
+          "name": "tax_number",
+          "description": "纳税人识别号",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": "([0-9A-Za-z]{15,20})",
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "medium",
+      "tool": "apply_invoice",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "apply_invoice",
+        "enrich_boundary": {
+          "neighbors": [
+            "query_invoice",
+            "modify_invoice_title",
+            "modify_receiver_info"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 2,
+          "total": 10,
+          "crossfire": 7,
+          "rate": 0.2,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "modify_invoice_title",
+      "description": "修改已申请/已开具发票的抬头;还没开票先申请用 apply_invoice【边界】与query_invoice的区别:要改已开发票的抬头用本意图,只查状态/下载电子票用query_invoice;与apply_invoice的区别:还没开票要新申请用apply_invoice,已开出错要改抬头用本意图",
+      "display_name": null,
+      "examples": [
+        "改发票抬头",
+        "换抬头",
+        "抬头改一下",
+        "帮我把那个发票的抬头改一下吧",
+        "发票抬头开错了，麻烦重新改一下",
+        "之前那个发票抬头写错了，能改吗",
+        "订单AB123456的发票抬头改成杭州云图科技有限公司",
+        "把AB123456那张发票抬头换成个人",
+        "帮我把发漂抬头改一下",
+        "发票抬头错了，快点帮我改过来吧"
+      ],
+      "keywords": [
+        "改发票抬头",
+        "修改发票抬头",
+        "换发票抬头",
+        "改抬头",
+        "发票抬头",
+        "抬头",
+        "发票",
+        "票抬头"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "order_id",
+          "description": "订单编号,原文如 AB123456",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供订单编号,原文如 AB123456"
+        },
+        {
+          "name": "new_title",
+          "description": "新的发票抬头",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供新的发票抬头"
+        }
+      ],
+      "risk": "medium",
+      "tool": "modify_invoice_title",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "modify_invoice_title",
+        "enrich_boundary": {
+          "neighbors": [
+            "query_invoice",
+            "apply_invoice"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 10,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 1.0,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "transfer_to_human",
+      "description": "转接人工客服处理(机器人解决不了/用户明确要求真人);投诉商家用 file_complaint【边界】与file_complaint的区别:只想找真人沟通、机器人解决不了用本意图,要投诉商家并要求平台介入用file_complaint;与submit_review的区别:本意图是转人工,写评价打分用submit_review",
+      "display_name": null,
+      "examples": [
+        "转人工",
+        "找人工",
+        "要真人客服",
+        "帮我转一下人工客服吧",
+        "机器人说不明白，给我接个真人",
+        "麻烦转接人工，这问题机器人弄不了",
+        "转人工，原因是我要问大额订单的事",
+        "帮我接人工客服，事由是商家资质问题",
+        "转人功客服",
+        "能不能给我转个真人啊，急死了"
+      ],
+      "keywords": [
+        "转人工",
+        "转接人工客服",
+        "找人工",
+        "叫个真人客服",
+        "人工客服",
+        "真人客服",
+        "人工"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "reason",
+          "description": "转人工原因",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "transfer_to_human",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "transfer_to_human",
+        "enrich_boundary": {
+          "neighbors": [
+            "file_complaint",
+            "submit_review"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 7,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 0.7,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "file_complaint",
+      "description": "投诉商家/快递的服务问题并要求平台介入;只是转人工沟通用 transfer_to_human,商品坏了走售后用 report_damaged_item/apply_return_refund【边界】与transfer_to_human的区别:要平台介入处罚商家用本意图,只想找真人说话用对方;与report_damaged_item的区别:破损少件错发走对方,服务态度差/虚假发货投诉用本意图;apply_repair、submit_review是维修和评价,投诉商家用本意图",
+      "display_name": null,
+      "examples": [
+        "投诉商家",
+        "投诉快递",
+        "举报卖家",
+        "我要投诉这个商家,态度特别差,帮我登记一下",
+        "那个快递员太离谱了,我要投诉他,麻烦帮我提交",
+        "商家虚假发货还不理人,帮我投诉一下吧",
+        "订单AB123456,商家一直不回消息,我要投诉",
+        "订单号 88776655 这个卖家还骂人,投诉他",
+        "我要投述这个卖家,他还恐吓我",
+        "投诉怎么还没人管啊,快点帮我提交投诉"
+      ],
+      "keywords": [
+        "投诉商家",
+        "投诉快递",
+        "举报商家",
+        "投诉卖家",
+        "投诉",
+        "商家"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "order_id",
+          "description": "订单编号,原文如 AB123456",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供订单编号,原文如 AB123456"
+        },
+        {
+          "name": "complaint_content",
+          "description": "投诉内容",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "medium",
+      "tool": "file_complaint",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "file_complaint",
+        "enrich_boundary": {
+          "neighbors": [
+            "transfer_to_human",
+            "report_damaged_item",
+            "apply_repair",
+            "submit_review"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 6,
+          "total": 10,
+          "crossfire": 2,
+          "rate": 0.6,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "submit_review",
+      "description": "给已购商品提交评价/晒单打分;投诉商家用 file_complaint【边界】与transfer_to_human的区别:本意是自己动手写评价打分,要求真人处理才转人工;与file_complaint的区别:本意是评价商品,要投诉商家服务或要求平台介入才用投诉",
+      "display_name": null,
+      "examples": [
+        "写评价",
+        "五星好评",
+        "晒单打分",
+        "帮我给这单写个评价吧",
+        "东西收到了 想评价一下顺便晒个图",
+        "评价还没写呢 麻烦帮我提交下",
+        "订单AB123456给个五星好评",
+        "AB654321这单打4星 质量不错",
+        "给这个定单写个评阶",
+        "评价怎么提交啊 半天没弄好"
+      ],
+      "keywords": [
+        "写评价",
+        "提交评价",
+        "给五星好评",
+        "晒单",
+        "评价",
+        "好评"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "order_id",
+          "description": "订单编号,原文如 AB123456",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供订单编号,原文如 AB123456"
+        },
+        {
+          "name": "rating",
+          "description": "评分1-5星",
+          "display_name": null,
+          "required": true,
+          "type": "integer",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": "请提供评分1-5星"
+        },
+        {
+          "name": "content",
+          "description": "评价文字",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "medium",
+      "tool": "submit_review",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "submit_review",
+        "enrich_boundary": {
+          "neighbors": [
+            "transfer_to_human",
+            "file_complaint"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 7,
+          "total": 10,
+          "crossfire": 1,
+          "rate": 0.7,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "query_after_sales_policy",
+      "description": "咨询售后政策规则(七天无理由/退换时限/运费谁出等通用规则);真正提交退换申请用 apply_return_refund/apply_exchange【边界】与apply_repair的区别：问维修规则用本意图，真要送修用对方；与apply_return_refund、apply_exchange的区别：只咨询政策不提交退换申请，真退真换用对方；与query_refund_progress的区别：问通用规则，查自己那笔进度用对方",
+      "display_name": null,
+      "examples": [
+        "查售后政策",
+        "问退换规则",
+        "问运费险",
+        "帮我看看退货政策是咋写的",
+        "那个七天无理由是怎么算时间的啊",
+        "麻烦问一下退换货的时限是多久呢",
+        "我想了解下售后规则，运费到底谁出啊",
+        "帮我查下运费险的理赔规则",
+        "七天无理由的售后政策具体怎么说的呀",
+        "退换货的规责是啥，快点回我一下"
+      ],
+      "keywords": [
+        "售后政策",
+        "退换规则",
+        "七天无理由",
+        "退换时限",
+        "运费谁出",
+        "售后"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "topic",
+          "description": "咨询主题,如 七天无理由/运费险",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "query_after_sales_policy",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "query_after_sales_policy",
+        "enrich_boundary": {
+          "neighbors": [
+            "apply_repair",
+            "apply_return_refund",
+            "apply_exchange",
+            "query_refund_progress"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 5,
+          "total": 10,
+          "crossfire": 3,
+          "rate": 0.5,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "query_warranty",
+      "description": "查询商品保修期/保修范围;已经坏了要修用 apply_repair【边界】与apply_exchange的区别:本意图只问保修期限范围,退换期内换尺码颜色用对方;与book_installation的区别:约上门安装用对方;与apply_repair的区别:已损坏要送修用对方,只查保修用本意图;与query_refund_progress的区别:查退款进度用对方",
+      "display_name": null,
+      "examples": [
+        "查保修期",
+        "保修多久",
+        "帮我瞅瞅这个冰箱保修期是多久啊",
+        "那个手机质保时间能查一下吗",
+        "想问问这耳机保修范围都包括啥呢",
+        "洗衣机还在保修期不，麻烦帮我看下",
+        "订单 AB123456 里那台空调保修到什么时候",
+        "我买的小米空气净化器保修几年",
+        "查一下保休期",
+        "这电视还没过保修吧？"
+      ],
+      "keywords": [
+        "查保修",
+        "查保修期",
+        "保修范围",
+        "保修期",
+        "质保",
+        "质保期",
+        "保修"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "product_name",
+          "description": "商品名称或品类名,取用户原话中的说法",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供商品名称或品类名,取用户原话中的说法"
+        },
+        {
+          "name": "order_id",
+          "description": "订单编号,原文如 AB123456",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "query_warranty",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "query_warranty",
+        "enrich_boundary": {
+          "neighbors": [
+            "apply_exchange",
+            "book_installation",
+            "apply_repair",
+            "query_refund_progress"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 8,
+          "total": 10,
+          "crossfire": 1,
+          "rate": 0.8,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "apply_repair",
+      "description": "申请售后维修(商品故障送修);在退换期内想换新用 apply_exchange,想退钱用 apply_return_refund【边界】与apply_exchange的区别:换新用换货,修坏件用维修;与apply_return_refund的区别:寄回退钱用退货退款,只修不退钱用维修;与query_after_sales_policy的区别:问售后规则用政策咨询,提交维修申请用本意图;与query_refund_progress的区别:查退款进度用对方",
+      "display_name": null,
+      "examples": [
+        "申请维修",
+        "报修",
+        "我那个耳机坏了一边没声音，帮我申请个维修吧",
+        "东西出故障了，麻烦帮我安排维修一下",
+        "刚买的机器不通电，帮我报修一下吧",
+        "这个商品有点毛病，想走一下维修流程",
+        "订单 AB123456 的吹风机坏了，帮我申请维修",
+        "电饭煲插上没反应，订单号 CD654321，想报修，故障是不通电",
+        "机器坏了，帮我抱修一下",
+        "前天就登记了故障，到底什么时候能安排维修啊，快点弄吧"
+      ],
+      "keywords": [
+        "申请维修",
+        "报修",
+        "送修",
+        "维修申请",
+        "维修",
+        "故障"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "order_id",
+          "description": "订单编号,原文如 AB123456",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供订单编号,原文如 AB123456"
+        },
+        {
+          "name": "issue",
+          "description": "故障描述",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "medium",
+      "tool": "apply_repair",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "apply_repair",
+        "enrich_boundary": {
+          "neighbors": [
+            "apply_exchange",
+            "apply_return_refund",
+            "query_after_sales_policy",
+            "query_refund_progress"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 8,
+          "total": 10,
+          "crossfire": 1,
+          "rate": 0.8,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "report_damaged_item",
+      "description": "反馈签收异常:破损/少件/错发/漏发,要求补发或处理;不想要了退货用 apply_return_refund",
+      "display_name": null,
+      "examples": [
+        "少件了",
+        "错发了吧",
+        "到货破了",
+        "我这单到货破损了帮我处理一下",
+        "拆开发现少了两件呢",
+        "订单 AB123456 收到是破的",
+        "AB123456 漏发了一件，麻烦补一下",
+        "快点帮我弄一下，包裹压坏了",
+        "收到的箱子是瘪的，里面商品碎了",
+        "还没给我补发吗"
+      ],
+      "keywords": [
+        "破损",
+        "少件",
+        "错发",
+        "漏发",
+        "补发",
+        "签收异常"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "order_id",
+          "description": "订单编号,原文如 AB123456",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供订单编号,原文如 AB123456"
+        },
+        {
+          "name": "damage_type",
+          "description": "异常类型",
+          "display_name": null,
+          "required": false,
+          "type": "enum",
+          "pattern": null,
+          "choices": [
+            "damaged",
+            "missing_item",
+            "wrong_item",
+            "leaking"
+          ],
+          "free_text": false,
+          "prompt": null
+        },
+        {
+          "name": "description",
+          "description": "异常描述",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "medium",
+      "tool": "report_damaged_item",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "report_damaged_item",
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 5,
+          "total": 10,
+          "crossfire": 2,
+          "rate": 0.5,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "reschedule_delivery",
+      "description": "改预约配送/派送时间(大件预约、改天再送);改收货地址用 modify_shipping_address,催快点送用 urge_delivery【边界】与modify_shipping_address的区别:改收货地址用对方,改送达时间用本意图;与modify_receiver_info的区别:改姓名电话用对方;与urge_shipment/urge_delivery的区别:催发货、催快送用对方,约具体日期时段改期用本意图",
+      "display_name": null,
+      "examples": [
+        "改配送时间",
+        "改天再送",
+        "改派送日期",
+        "帮我改一下这单的派送时间吧",
+        "那个大件能不能约到周末送啊",
+        "麻烦把配送时间往后挪两天",
+        "订单AB123456改到10月20号上午送",
+        "AB123456这单改明天下午14:00-16:00送",
+        "帮我把陪送时间改到后天",
+        "明天家里没人，能改到后天再送吗"
+      ],
+      "keywords": [
+        "改配送时间",
+        "改派送时间",
+        "改送货时间",
+        "改天再送",
+        "配送时间",
+        "派送日期"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "order_id",
+          "description": "订单编号,原文如 AB123456",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供订单编号,原文如 AB123456"
+        },
+        {
+          "name": "new_date",
+          "description": "新的配送日期",
+          "display_name": null,
+          "required": true,
+          "type": "date",
+          "pattern": "((?:\\d{4}-)?\\d{1,2}[-/月]\\d{1,2}[日号]?|明天|后天|周末)",
+          "choices": null,
+          "free_text": false,
+          "prompt": "请提供新的配送日期"
+        },
+        {
+          "name": "time_slot",
+          "description": "时间段,如 上午/14:00-16:00",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": "((?:上午|下午|晚上|\\d{1,2}:\\d{2}\\s*[-~到]\\s*\\d{1,2}:\\d{2}))",
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "medium",
+      "tool": "reschedule_delivery",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "reschedule_delivery",
+        "enrich_boundary": {
+          "neighbors": [
+            "modify_shipping_address",
+            "modify_receiver_info",
+            "urge_shipment",
+            "urge_delivery"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 3,
+          "total": 10,
+          "crossfire": 3,
+          "rate": 0.3,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "query_pickup_code",
+      "description": "查询驿站/快递柜取件码;查包裹到哪用 query_logistics【边界】与query_logistics的区别:要取件码用本意图,问包裹到哪、派送进度用对方;与query_order的区别:只索取件码用本意图,问订单状态金额用对方;与urge_delivery的区别:取码用本意图,催快点送用对方;与query_stock的区别:对方查商品有没有货",
+      "display_name": null,
+      "examples": [
+        "查取件码",
+        "取件码多少",
+        "要取件码",
+        "帮我查一下这个包裹的取件码吧",
+        "我那个快递到驿站了，取件码给我瞅一眼",
+        "麻烦看下我包裹的取件码是多少啊",
+        "取件码帮我发一下呗，我这就去驿站拿",
+        "订单AB123456的取件码是多少",
+        "帮我查下AB123456这单的取件码",
+        "取件码还没出来吗？我都站驿站门口了"
+      ],
+      "keywords": [
+        "查取件码",
+        "要取件码",
+        "取件码查询",
+        "取件码",
+        "驿站取件码",
+        "快递柜取件码",
+        "取件",
+        "件码"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "order_id",
+          "description": "订单编号,原文如 AB123456",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供订单编号,原文如 AB123456"
+        }
+      ],
+      "risk": "low",
+      "tool": "query_pickup_code",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "query_pickup_code",
+        "enrich_boundary": {
+          "neighbors": [
+            "query_logistics",
+            "query_order",
+            "urge_delivery",
+            "query_stock"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 10,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 1.0,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "query_store_info",
+      "description": "查询线下门店地址/营业时间/电话;线上商品库存用 query_stock【边界】与query_stock的区别：问门店地址、营业时间、电话用本意图，问商品有没有货、何时补货用query_stock；与query_product的区别：问门店信息用本意图，问具体商品参数、规格、价格用query_product",
+      "display_name": null,
+      "examples": [
+        "查门店",
+        "找门店",
+        "门店地址帮我发一下",
+        "帮我查下这家店在哪儿啊",
+        "那个线下门店几点开门呢",
+        "我想问下门店的电话是多少",
+        "北京朝阳大悦城店的具体地址查一下",
+        "上海南京东路店营业到几点",
+        "查一下门点的营业时间",
+        "这家门店还开着吗，电话多少，快点帮我查下"
+      ],
+      "keywords": [
+        "查门店",
+        "找门店",
+        "门店地址",
+        "门店电话",
+        "门店营业时间",
+        "门店"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "store_name",
+          "description": "门店名称",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供门店名称"
+        },
+        {
+          "name": "city",
+          "description": "城市",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "query_store_info",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "query_store_info",
+        "enrich_boundary": {
+          "neighbors": [
+            "query_stock",
+            "query_product"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 6,
+          "total": 10,
+          "crossfire": 1,
+          "rate": 0.6,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "book_installation",
+      "description": "预约上门安装服务(空调/热水器/家具等);坏了维修用 apply_repair【边界】与query_warranty的区别:本意图是约师傅上门装新货,查保修期/范围用对方;与apply_exchange的区别:本意图不换货只安排安装,要换尺码颜色用对方;与apply_repair的区别:安装是新机首次装,已有故障送修用对方",
+      "display_name": null,
+      "examples": [
+        "约安装",
+        "预约安装",
+        "上门安装",
+        "帮我约个师傅上门安装空调吧",
+        "我那个热水器想安排人上门装一下",
+        "买的柜子到了,麻烦帮我约个安装时间",
+        "订单AB123456要预约安装,下周三上午",
+        "3月15号上门装热水器,单号AB123456",
+        "帮我预约按装一下洗衣机",
+        "安装师傅什么时候能来啊,快点安排吧"
+      ],
+      "keywords": [
+        "预约安装",
+        "上门安装",
+        "约安装",
+        "申请安装",
+        "安装",
+        "装机"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "order_id",
+          "description": "订单编号,原文如 AB123456",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供订单编号,原文如 AB123456"
+        },
+        {
+          "name": "appointment_date",
+          "description": "预约日期",
+          "display_name": null,
+          "required": true,
+          "type": "date",
+          "pattern": "(\\d{4}-\\d{1,2}-\\d{1,2}|\\d{1,2}月\\d{1,2}[日号]?)",
+          "choices": null,
+          "free_text": false,
+          "prompt": "请提供预约日期"
+        },
+        {
+          "name": "time_slot",
+          "description": "时间段",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": "(上午|下午|晚上|\\d{1,2}[:：]\\d{2}\\s*[-~至]\\s*\\d{1,2}[:：]\\d{2})",
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "medium",
+      "tool": "book_installation",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "book_installation",
+        "enrich_boundary": {
+          "neighbors": [
+            "query_warranty",
+            "apply_exchange",
+            "apply_repair"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 7,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 0.7,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "query_membership",
+      "description": "查询会员等级/成长值/会员权益;积分余额用 query_points,账户余额用 query_balance【边界】与query_balance的区别:问会员等级/成长值用本意图,问现金余额用对方;与query_points的区别:问成长值和权益用本意图,问积分余额用对方;与redeem_points的区别:只查询用本意图,兑换消耗积分用对方",
+      "display_name": null,
+      "examples": [
+        "查会员等级",
+        "看下成长值",
+        "帮我瞅瞅我现在是啥会员级别啊",
+        "我的会员权益在哪看呢",
+        "会员成长值还差多少能升级啊",
+        "那个VIP等级麻烦帮我查一下呗",
+        "我成长值2860了,到黄金会员还差多少",
+        "会员等级到V4了没,帮我看看成长值",
+        "会圆等级在哪查啊",
+        "我这会员啥时候能升一级啊,成长值够了没"
+      ],
+      "keywords": [
+        "查会员等级",
+        "查成长值",
+        "会员权益",
+        "会员等级",
+        "成长值",
+        "会员福利",
+        "会员",
+        "长值",
+        "成长"
+      ],
+      "patterns": [],
+      "slots": [],
+      "risk": "low",
+      "tool": "query_membership",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "query_membership",
+        "enrich_boundary": {
+          "neighbors": [
+            "query_balance",
+            "query_points",
+            "redeem_points"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 8,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 0.8,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    }
+  ]
+}

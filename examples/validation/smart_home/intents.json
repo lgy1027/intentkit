@@ -1,0 +1,2645 @@
+{
+  "name": "smart_home",
+  "version": "validation",
+  "intents": [
+    {
+      "name": "turn_on_light",
+      "description": "打开指定房间或某盏灯。只负责开灯；调节亮度用 set_light_brightness，改颜色用 set_light_color，整屋场景用 activate_scene。【边界】与set_light_color的区别：只说开灯、亮灯时用本意图，提到颜色、色温时用对方；与set_light_brightness的区别：带开灯动作用本意图，只说调亮、调暗用对方；与turn_off_light相反；与turn_on_ac的区别：开的是灯不是空调",
+      "display_name": null,
+      "examples": [
+        "开灯",
+        "打开吊灯",
+        "帮我开下灯吧",
+        "卧室灯开一下",
+        "麻烦把书房的灯打开",
+        "客厅那个灯帮我开开",
+        "把主卧的床头灯打开",
+        "阳台那边的筒灯开一下",
+        "客厅灯打凯一下",
+        "灯怎么还没亮啊，快帮我开一下"
+      ],
+      "keywords": [
+        "开灯",
+        "打开灯",
+        "亮灯",
+        "开台灯",
+        "开吊灯"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "room",
+          "description": "房间/区域，如客厅、卧室、厨房、卫生间、阳台、书房",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供房间/区域，如客厅、卧室、厨房、卫生间、阳台、书房"
+        },
+        {
+          "name": "light_name",
+          "description": "具体灯具，如吊灯、台灯、床头灯、筒灯",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "turn_on_light",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "turn_on_light",
+        "enrich_boundary": {
+          "neighbors": [
+            "set_light_color",
+            "set_light_brightness",
+            "turn_off_light",
+            "turn_on_ac"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 2,
+          "total": 10,
+          "crossfire": 2,
+          "rate": 0.2,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "turn_off_light",
+      "description": "关闭指定房间或某盏灯。与 turn_on_light 相反；关空调/电视分别用 turn_off_ac/turn_off_tv，不要混用。【边界】与turn_off_ac的区别：本意图只关灯，关空调用对方；与turn_on_light的区别：本意图是关灯，开灯用对方；与turn_off_tv的区别：关电视用对方；与set_light_brightness的区别：调亮度用对方，开关灯才用本意图",
+      "display_name": null,
+      "examples": [
+        "关灯",
+        "关掉灯",
+        "把灯关了",
+        "帮我把卧室的灯关一下",
+        "那个书房的灯麻烦关了吧",
+        "客厅灯还亮着呢，给关一下",
+        "把客厅的灯关掉",
+        "关一下阳台的吸顶灯",
+        "厨房的灯帮我官了吧",
+        "灯怎么还亮着，赶紧关一下"
+      ],
+      "keywords": [
+        "关灯",
+        "关掉灯",
+        "关闭灯光",
+        "关一下灯",
+        "灯具"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "room",
+          "description": "房间/区域，如客厅、卧室、厨房、卫生间、阳台、书房",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供房间/区域，如客厅、卧室、厨房、卫生间、阳台、书房"
+        },
+        {
+          "name": "light_name",
+          "description": "具体灯具",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "turn_off_light",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "turn_off_light",
+        "enrich_boundary": {
+          "neighbors": [
+            "turn_off_ac",
+            "turn_on_light",
+            "turn_off_tv",
+            "set_light_brightness"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 2,
+          "total": 10,
+          "crossfire": 2,
+          "rate": 0.2,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "set_light_brightness",
+      "description": "把灯调到指定亮度百分比或调亮/调暗。只改亮度不开关灯；开关用 turn_on/off_light。【边界】与turn_on_light的区别:只开关灯不提亮度用对方,提到亮度高低或百分比用本意图;与set_light_color的区别:说颜色色温用对方,说亮暗用本意图;与set_volume的区别:对象是灯用本意图,音箱电视音量用对方;与turn_off_light的区别:关灯用对方",
+      "display_name": null,
+      "examples": [
+        "灯调亮点",
+        "客厅调暗点",
+        "帮我卧室灯调暗一点吧",
+        "那个书房的灯亮度调低些",
+        "客厅灯太暗了，调亮一点啊",
+        "把阳台的灯亮度弄高点",
+        "客厅亮度调到60%",
+        "卧室灯亮度设成30",
+        "客厅亮度调高电",
+        "还没调呢，快点帮我调亮客厅灯"
+      ],
+      "keywords": [
+        "调亮度",
+        "调亮",
+        "调暗",
+        "亮度调高",
+        "亮度",
+        "灯亮度",
+        "客厅"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "room",
+          "description": "房间/区域，如客厅、卧室、厨房、卫生间、阳台、书房",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供房间/区域，如客厅、卧室、厨房、卫生间、阳台、书房"
+        },
+        {
+          "name": "brightness",
+          "description": "亮度百分比 0-100",
+          "display_name": null,
+          "required": false,
+          "type": "integer",
+          "pattern": "(\\d{1,3})\\s*[%％]?",
+          "choices": null,
+          "free_text": false,
+          "prompt": null
+        },
+        {
+          "name": "direction",
+          "description": "相对调节方向",
+          "display_name": null,
+          "required": false,
+          "type": "enum",
+          "pattern": null,
+          "choices": [
+            "brighter",
+            "dimmer"
+          ],
+          "free_text": false,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "set_light_brightness",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "set_light_brightness",
+        "enrich_boundary": {
+          "neighbors": [
+            "turn_on_light",
+            "set_light_color",
+            "set_volume",
+            "turn_off_light"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 10,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 1.0,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "set_light_color",
+      "description": "改变灯光颜色或色温（如暖白、冷白、红色）。只改颜色不改亮度，亮度用 set_light_brightness。【边界】与turn_on_light的区别:本意图只改颜色/色温，开关灯用turn_on_light;与set_light_brightness的区别:本意图不管明暗百分比，调亮调暗用set_light_brightness",
+      "display_name": null,
+      "examples": [
+        "换灯颜色",
+        "调色温",
+        "灯光调暖",
+        "帮我把客厅的灯调成暖白色吧",
+        "卧室那个灯能不能换成红色的呀",
+        "厨房灯太白了，换成暖光一点",
+        "客厅灯换成暖白",
+        "书房灯调成冷白光",
+        "把阳台的灯换成篮色",
+        "卧室灯怎么还是白光啊，快给我调成暖黄的"
+      ],
+      "keywords": [
+        "换灯光颜色",
+        "调色温",
+        "灯光调色",
+        "换成暖白光",
+        "色温",
+        "灯光颜色"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "room",
+          "description": "房间/区域，如客厅、卧室、厨房、卫生间、阳台、书房",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供房间/区域，如客厅、卧室、厨房、卫生间、阳台、书房"
+        },
+        {
+          "name": "color",
+          "description": "颜色或色温描述",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供颜色或色温描述"
+        }
+      ],
+      "risk": "low",
+      "tool": "set_light_color",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "set_light_color",
+        "enrich_boundary": {
+          "neighbors": [
+            "turn_on_light",
+            "set_light_brightness"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 1,
+          "total": 10,
+          "crossfire": 2,
+          "rate": 0.1,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "turn_on_ac",
+      "description": "打开空调。与 set_ac_temperature 区别：本工具只开机，可顺带带温度；已开机只改温度用 set_ac_temperature。【边界】与set_ac_temperature的区别:本意图是开机(可顺带带温度),已开机只改温度用对方;与query_indoor_temperature、query_weather的区别:本意图是开空调,查室内外温湿度用对方;与turn_on_light的区别:开灯用对方",
+      "display_name": null,
+      "examples": [
+        "开空调",
+        "打开空调",
+        "空调开一下",
+        "帮我把空调打开吧",
+        "天太热了，空调开起来",
+        "卧室空调打开吧，26度",
+        "书房空调开到25度",
+        "空掉帮我开一下",
+        "还没开空调呢？快点开一下",
+        "客厅的空调能开吗"
+      ],
+      "keywords": [
+        "开空调",
+        "打开空调",
+        "开一下空调",
+        "启动空调",
+        "空调",
+        "冷气"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "room",
+          "description": "房间/区域，如客厅、卧室、厨房、卫生间、阳台、书房",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供房间/区域，如客厅、卧室、厨房、卫生间、阳台、书房"
+        },
+        {
+          "name": "temperature",
+          "description": "顺带设置的目标温度，摄氏度",
+          "display_name": null,
+          "required": false,
+          "type": "number",
+          "pattern": "(\\d{1,2})\\s*(?:度|℃|°C)?",
+          "choices": null,
+          "free_text": false,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "turn_on_ac",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "turn_on_ac",
+        "enrich_boundary": {
+          "neighbors": [
+            "set_ac_temperature",
+            "query_indoor_temperature",
+            "query_weather",
+            "turn_on_light"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 8,
+          "total": 10,
+          "crossfire": 1,
+          "rate": 0.8,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "turn_off_ac",
+      "description": "关闭空调。只关空调，不影响灯/电视。【边界】与turn_off_tv的区别：关空调制冷/送风用本意图，关电视屏幕用turn_off_tv；与turn_off_light的区别：关的是空调不是灯，关灯用turn_off_light；与set_volume的区别：本意图是关机，调音量或静音用set_volume",
+      "display_name": null,
+      "examples": [
+        "关空调",
+        "空调关掉",
+        "把空调关了",
+        "帮我把客厅的空调关一下",
+        "卧室那个空调麻烦关了吧",
+        "那个空调不用了，关了吧",
+        "书房空调关了",
+        "卫生间空调关一下",
+        "关空凋",
+        "空调怎么还开着，赶紧关了"
+      ],
+      "keywords": [
+        "关空调",
+        "关闭空调",
+        "空调关掉",
+        "关一下空调",
+        "空调",
+        "冷气",
+        "空调关"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "room",
+          "description": "房间/区域，如客厅、卧室、厨房、卫生间、阳台、书房",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供房间/区域，如客厅、卧室、厨房、卫生间、阳台、书房"
+        }
+      ],
+      "risk": "low",
+      "tool": "turn_off_ac",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "turn_off_ac",
+        "enrich_boundary": {
+          "neighbors": [
+            "turn_off_tv",
+            "turn_off_light",
+            "set_volume"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 6,
+          "total": 10,
+          "crossfire": 3,
+          "rate": 0.6,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "set_ac_temperature",
+      "description": "设置已开启空调的目标温度。只改温度不开机；开机用 turn_on_ac，改制冷/制热模式用 set_ac_mode。【边界】与turn_on_ac的区别：已开机只想改温度用本意图，需要开机用对方；与set_ac_mode的区别：改温度数值用本意图，切换模式用对方；与query_indoor_temperature的区别：设定目标温度用本意图，查当前室温用对方；与switch_tv_channel的区别：本意图调空调温度，换台用对方",
+      "display_name": null,
+      "examples": [
+        "调空调温度",
+        "空调改温度",
+        "卧室空调调低点",
+        "帮我把客厅的空调调到二十六度吧",
+        "那个卧室空调温度麻烦调高一点啊",
+        "书房空调帮我设成二十四度呗",
+        "阳台空调调到28度",
+        "厨房空调设成30度",
+        "把主卧空调调到22渡",
+        "空调还没调好吗，快点帮我调到25度"
+      ],
+      "keywords": [
+        "调空调温度",
+        "设空调温度",
+        "改空调温度",
+        "空调调到",
+        "空调温度",
+        "空调"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "room",
+          "description": "房间/区域，如客厅、卧室、厨房、卫生间、阳台、书房",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供房间/区域，如客厅、卧室、厨房、卫生间、阳台、书房"
+        },
+        {
+          "name": "temperature",
+          "description": "目标温度，摄氏度，通常16-30",
+          "display_name": null,
+          "required": true,
+          "type": "number",
+          "pattern": "((?:1[6-9]|2[0-9]|30)\\s*(?:度|℃))",
+          "choices": null,
+          "free_text": false,
+          "prompt": "请提供目标温度，摄氏度，通常16-30"
+        }
+      ],
+      "risk": "low",
+      "tool": "set_ac_temperature",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "set_ac_temperature",
+        "enrich_boundary": {
+          "neighbors": [
+            "turn_on_ac",
+            "set_ac_mode",
+            "query_indoor_temperature",
+            "switch_tv_channel"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 5,
+          "total": 10,
+          "crossfire": 5,
+          "rate": 0.5,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "set_ac_mode",
+      "description": "切换空调模式：制冷/制热/除湿/送风/自动。只改模式，不改温度数值。【边界】与set_ac_temperature的区别：本意图只改运行模式（制冷/制热/除湿/送风/自动），说到调几度、温度数字时用set_ac_temperature",
+      "display_name": null,
+      "examples": [
+        "开制冷",
+        "切制热",
+        "调除湿",
+        "帮我把卧室空调调成制热吧",
+        "客厅那个空调切到送风吧",
+        "空调帮我换到自动模式啊",
+        "卧室空调调到制冷",
+        "书房空调切成除湿模式",
+        "把客厅空调调成制冷模式",
+        "空调怎么还吹风啊，快点切到制冷"
+      ],
+      "keywords": [
+        "开制冷",
+        "开制热",
+        "开除湿",
+        "切换空调模式",
+        "空调模式",
+        "送风",
+        "空调"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "room",
+          "description": "房间/区域，如客厅、卧室、厨房、卫生间、阳台、书房",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供房间/区域，如客厅、卧室、厨房、卫生间、阳台、书房"
+        },
+        {
+          "name": "mode",
+          "description": "空调模式",
+          "display_name": null,
+          "required": true,
+          "type": "enum",
+          "pattern": null,
+          "choices": [
+            "cool",
+            "heat",
+            "dry",
+            "fan",
+            "auto"
+          ],
+          "free_text": false,
+          "prompt": "请提供空调模式"
+        }
+      ],
+      "risk": "low",
+      "tool": "set_ac_mode",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "set_ac_mode",
+        "enrich_boundary": {
+          "neighbors": [
+            "set_ac_temperature"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 2,
+          "total": 10,
+          "crossfire": 6,
+          "rate": 0.2,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "open_curtain",
+      "description": "打开窗帘（拉开）。与 open_window 区别：本工具是窗帘布/纱帘，不是窗户玻璃。【边界】与open_window区别：本意图开窗帘/纱帘，开窗扇用对方；与close_curtain区别：本意图拉开，拉上用对方；与close_window区别：关窗玻璃用对方；与set_curtain_position区别：全开用本意图，按百分比开合度用对方",
+      "display_name": null,
+      "examples": [
+        "开窗帘",
+        "拉开窗帘",
+        "开纱帘",
+        "帮我拉开一下窗帘吧",
+        "窗帘给我打开啊",
+        "那个纱帘帮我拉开呗",
+        "客厅窗帘开一下",
+        "卧室的遮光帘拉开吧",
+        "客厅窗联帮我拉开",
+        "窗帘怎么还没打开，快点拉开啊"
+      ],
+      "keywords": [
+        "开窗帘",
+        "拉开窗帘",
+        "打开窗帘",
+        "窗帘拉开",
+        "窗帘",
+        "纱帘",
+        "拉开"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "room",
+          "description": "房间/区域，如客厅、卧室、厨房、卫生间、阳台、书房",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供房间/区域，如客厅、卧室、厨房、卫生间、阳台、书房"
+        },
+        {
+          "name": "curtain_type",
+          "description": "窗帘类型",
+          "display_name": null,
+          "required": false,
+          "type": "enum",
+          "pattern": null,
+          "choices": [
+            "cloth",
+            "sheer",
+            "all"
+          ],
+          "free_text": false,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "open_curtain",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "open_curtain",
+        "enrich_boundary": {
+          "neighbors": [
+            "open_window",
+            "close_curtain",
+            "close_window",
+            "set_curtain_position"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 7,
+          "total": 10,
+          "crossfire": 3,
+          "rate": 0.7,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "close_curtain",
+      "description": "关闭/拉上窗帘。与 close_window 区别：关的是窗帘不是窗户。【边界】与close_window的区别：关窗帘布用本意图，关窗扇用close_window；与open_curtain相反，本意图是拉上而非拉开；开窗通风用open_window；全关用本意图，指定百分比用set_curtain_position",
+      "display_name": null,
+      "examples": [
+        "关窗帘",
+        "拉帘子",
+        "窗帘合上",
+        "帮我把客厅的窗帘拉上吧",
+        "卧室窗帘关一下呗，太亮了",
+        "那个窗帘麻烦给合上啊",
+        "把阳台的窗帘也拉上",
+        "主卧窗帘给我拉严实点",
+        "关窗廉",
+        "窗帘还没拉上吗，快点关一下"
+      ],
+      "keywords": [
+        "关窗帘",
+        "拉窗帘",
+        "拉上窗帘",
+        "合上窗帘",
+        "窗帘",
+        "帘子"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "room",
+          "description": "房间/区域，如客厅、卧室、厨房、卫生间、阳台、书房",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供房间/区域，如客厅、卧室、厨房、卫生间、阳台、书房"
+        },
+        {
+          "name": "curtain_type",
+          "description": "窗帘类型",
+          "display_name": null,
+          "required": false,
+          "type": "enum",
+          "pattern": null,
+          "choices": [
+            "cloth",
+            "sheer",
+            "all"
+          ],
+          "free_text": false,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "close_curtain",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "close_curtain",
+        "enrich_boundary": {
+          "neighbors": [
+            "close_window",
+            "open_curtain",
+            "open_window",
+            "set_curtain_position"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 1,
+          "total": 10,
+          "crossfire": 9,
+          "rate": 0.1,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "set_curtain_position",
+      "description": "把窗帘开合到指定百分比（如开一半30%）。全开/全关优先 open/close_curtain，部分开合用本工具。【边界】与close_curtain的区别:说关/拉上窗帘用后者，说开到几成用本意图;与close_window的区别:本意图动窗帘不动窗扇;与open_curtain的区别:全开用后者，指定百分比用本意图",
+      "display_name": null,
+      "examples": [
+        "窗帘开一半",
+        "客厅窗帘开三成",
+        "卧室窗帘开到六成",
+        "帮我把客厅窗帘开到一半吧",
+        "窗帘那个开个缝就行，大概三成",
+        "麻烦书房窗帘开到七成",
+        "阳台窗帘开百分之四十",
+        "主卧窗帘调到35",
+        "客厅窗莲开到八成",
+        "窗帘才开一半啊，快点再开到七成"
+      ],
+      "keywords": [
+        "窗帘开一半",
+        "窗帘开三成",
+        "窗帘开到一半",
+        "窗帘调到",
+        "窗帘开合",
+        "窗帘",
+        "窗帘开",
+        "开到"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "room",
+          "description": "房间/区域，如客厅、卧室、厨房、卫生间、阳台、书房",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供房间/区域，如客厅、卧室、厨房、卫生间、阳台、书房"
+        },
+        {
+          "name": "position",
+          "description": "开合百分比 0-100，100为全开",
+          "display_name": null,
+          "required": true,
+          "type": "integer",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": "请提供开合百分比 0-100，100为全开"
+        }
+      ],
+      "risk": "low",
+      "tool": "set_curtain_position",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "set_curtain_position",
+        "enrich_boundary": {
+          "neighbors": [
+            "close_curtain",
+            "close_window",
+            "open_curtain"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 8,
+          "total": 10,
+          "crossfire": 2,
+          "rate": 0.8,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "lock_door",
+      "description": "锁上大门/房门智能锁。只上锁；解锁用 unlock_door，查状态用 query_device_status。【边界】与query_device_status的区别：本意图真的去上锁，只问门锁开没开用后者；与unlock_door的区别：本意图关门上锁，要开门用后者",
+      "display_name": null,
+      "examples": [
+        "锁大门",
+        "锁门",
+        "锁好门",
+        "帮我把大门锁上吧",
+        "卧室门麻烦锁一下",
+        "出门了，把门锁上啊",
+        "那个大门帮我锁一下呗",
+        "帮我锁下卧室门",
+        "大门锁上，我出门了",
+        "把大门琐上"
+      ],
+      "keywords": [
+        "锁门",
+        "锁大门",
+        "上锁",
+        "锁上门",
+        "门锁",
+        "大门"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "door",
+          "description": "门，如大门、卧室门，默认大门",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "medium",
+      "tool": "lock_door",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "lock_door",
+        "enrich_boundary": {
+          "neighbors": [
+            "query_device_status",
+            "unlock_door"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 7,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 0.7,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "unlock_door",
+      "description": "远程解锁大门/房门，涉及入户安全需确认。与 lock_door 相反；临时访客密码不在本工具范围。【边界】与lock_door的区别：本意图是把已锁的门解开、进门前远程开门；lock_door 是上锁关门，方向相反",
+      "display_name": null,
+      "examples": [
+        "开大门",
+        "解锁房门",
+        "开下门",
+        "帮我开一下大门吧",
+        "大门帮我解个锁",
+        "那个大门麻烦给我打开一下",
+        "把卧室门解锁一下",
+        "侧门帮我开一下",
+        "帮我把大门解琐一下",
+        "门还没解锁吗，快点帮我开开门"
+      ],
+      "keywords": [
+        "解锁大门",
+        "开门",
+        "打开房门",
+        "远程开锁",
+        "大门",
+        "门锁"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "door",
+          "description": "门，默认大门",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "high",
+      "tool": "unlock_door",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "unlock_door",
+        "enrich_boundary": {
+          "neighbors": [
+            "lock_door"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 1,
+          "total": 10,
+          "crossfire": 5,
+          "rate": 0.1,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "open_window",
+      "description": "打开窗户/推开窗扇通风。与 open_curtain 区别：开的是窗户本身。【边界】与open_curtain的区别：本意图开窗扇，不拉窗帘；与close_curtain的区别：本意图开窗，不关窗帘；与close_window的区别：本意图打开窗户，关闭窗户用close_window",
+      "display_name": null,
+      "examples": [
+        "开窗",
+        "开窗户",
+        "推开窗",
+        "帮我把卧室窗户打开吧",
+        "客厅那个窗开一下通通风",
+        "书房窗户麻烦推开点",
+        "阳台窗户还没开吗？快开一下",
+        "卧室窗户打开",
+        "厨房窗推开一下",
+        "开窗通凤一下"
+      ],
+      "keywords": [
+        "打开窗户",
+        "开窗通风",
+        "推开窗扇",
+        "开窗",
+        "窗户",
+        "窗扇"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "room",
+          "description": "房间/区域，如客厅、卧室、厨房、卫生间、阳台、书房",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供房间/区域，如客厅、卧室、厨房、卫生间、阳台、书房"
+        }
+      ],
+      "risk": "medium",
+      "tool": "open_window",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "open_window",
+        "enrich_boundary": {
+          "neighbors": [
+            "open_curtain",
+            "close_curtain",
+            "close_window"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 8,
+          "total": 10,
+          "crossfire": 1,
+          "rate": 0.8,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "close_window",
+      "description": "关闭窗户。与 close_curtain 区别：关窗户玻璃扇，不是拉窗帘。【边界】与close_curtain的区别：关的是窗户玻璃扇用本意图，拉上窗帘布用close_curtain；与open_curtain的区别：本意图关窗不是收窗帘；与open_window的区别：方向相反，本意图是关上、对方是推开通风；与set_curtain_position的区别：本意图只管窗户开合，不涉及窗帘百分比",
+      "display_name": null,
+      "examples": [
+        "关窗",
+        "关上窗户",
+        "把窗户关上吧",
+        "帮我关一下窗户呗",
+        "卧室那个窗户麻烦关一下",
+        "客厅窗户帮我关关",
+        "阳台的窗户关一下",
+        "书房窗户还没关吗",
+        "快点把窗护关上要下雨了",
+        "窗户开着呢，赶紧关上"
+      ],
+      "keywords": [
+        "关窗户",
+        "关上窗户",
+        "关窗",
+        "关一下窗户",
+        "窗户",
+        "窗扇"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "room",
+          "description": "房间/区域，如客厅、卧室、厨房、卫生间、阳台、书房",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供房间/区域，如客厅、卧室、厨房、卫生间、阳台、书房"
+        }
+      ],
+      "risk": "low",
+      "tool": "close_window",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "close_window",
+        "enrich_boundary": {
+          "neighbors": [
+            "close_curtain",
+            "open_curtain",
+            "open_window",
+            "set_curtain_position"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 3,
+          "total": 10,
+          "crossfire": 7,
+          "rate": 0.3,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "start_robot_vacuum",
+      "description": "启动扫地机器人清扫，可指定区域。与 stop_robot_vacuum 相反；拖地/回充模式不在本工具。【边界】与 stop_robot_vacuum 的区别：本意图是启动或开始清扫，可以指定区域；对方是停止、暂停并回充。如果要让机器人停下来回充，就用 stop_robot_vacuum",
+      "display_name": null,
+      "examples": [
+        "启动扫地机",
+        "扫地机清扫",
+        "全屋清扫",
+        "帮我开一下扫地机器人吧",
+        "那个扫地机麻烦启动一下呗",
+        "让扫地机器人去扫一圈吧",
+        "扫地机器人去卧室扫一下",
+        "启动扫地机，把客厅扫了",
+        "帮我把扫底机器人开起来",
+        "扫地机器人咋还没动静，快点帮我启动一下"
+      ],
+      "keywords": [
+        "启动扫地机",
+        "开扫地机器人",
+        "扫地机清扫",
+        "全屋清扫",
+        "扫地机器人",
+        "扫地机",
+        "扫地",
+        "地机",
+        "机器人"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "area",
+          "description": "清扫区域，如客厅、卧室、全屋",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "start_robot_vacuum",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "start_robot_vacuum",
+        "enrich_boundary": {
+          "neighbors": [
+            "stop_robot_vacuum"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 10,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 1.0,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "stop_robot_vacuum",
+      "description": "停止/暂停扫地机器人并回充。只针对扫地机，暂停音乐用 pause_music。【边界】与start_robot_vacuum的区别：本意图是让扫地机停下或回充，让它开始清扫用对方；与pause_music的区别：停的是扫地机，暂停音乐播放用对方",
+      "display_name": null,
+      "examples": [
+        "停扫地机",
+        "扫地机停",
+        "暂停扫地",
+        "帮我停一下扫地机器人吧",
+        "那个扫地机先别扫了，停下来",
+        "扫地机太吵了，先暂停一下吧",
+        "客厅的扫地机停一下",
+        "把卧室那台扫地机器人停下，让它回充吧",
+        "扫的机器人别扫了",
+        "怎么还在扫啊，快点停了"
+      ],
+      "keywords": [
+        "停扫地机",
+        "暂停扫地机器人",
+        "停止清扫",
+        "扫地机回充",
+        "扫地机器人",
+        "扫地机",
+        "扫地",
+        "地机"
+      ],
+      "patterns": [],
+      "slots": [],
+      "risk": "low",
+      "tool": "stop_robot_vacuum",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "stop_robot_vacuum",
+        "enrich_boundary": {
+          "neighbors": [
+            "start_robot_vacuum",
+            "pause_music"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 1,
+          "total": 10,
+          "crossfire": 8,
+          "rate": 0.1,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "play_music",
+      "description": "播放音乐/歌曲/歌单。与 pause_music 相反；电视节目用 turn_on_tv/switch_tv_channel。【边界】与turn_on_tv的区别：放音乐/歌曲用本意图，只开电视用对方；与switch_tv_channel的区别：换电视频道用对方；与pause_music的区别：开始播放用本意图，暂停已播音乐用对方",
+      "display_name": null,
+      "examples": [
+        "放首歌",
+        "播音乐",
+        "来首歌",
+        "帮我放点轻音乐吧",
+        "那个，随便放首歌听听",
+        "音箱里来首《晴天》吧",
+        "给我播一下周杰伦的歌",
+        "放一下儿歌歌单",
+        "帮我放首哥听听",
+        "怎么还没放歌啊，快点放一首"
+      ],
+      "keywords": [
+        "放首歌",
+        "播音乐",
+        "播放歌曲",
+        "放歌单",
+        "歌曲",
+        "歌单"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "song",
+          "description": "歌曲名",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        },
+        {
+          "name": "artist",
+          "description": "歌手",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        },
+        {
+          "name": "playlist",
+          "description": "歌单/风格，如轻音乐、儿歌",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "play_music",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "play_music",
+        "enrich_boundary": {
+          "neighbors": [
+            "turn_on_tv",
+            "switch_tv_channel",
+            "pause_music"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 4,
+          "total": 10,
+          "crossfire": 1,
+          "rate": 0.4,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "pause_music",
+      "description": "暂停当前音乐播放。只暂停音乐，不关电视、不停扫地机。【边界】与stop_robot_vacuum的区别：只暂停音乐/歌曲，针对扫地机或回充用对方；与play_music的区别：本意图是暂停，开始播放用对方；与turn_off_tv的区别：只暂停音乐不动电视，关电视用对方",
+      "display_name": null,
+      "examples": [
+        "暂停音乐",
+        "音乐暂停",
+        "停一下歌",
+        "帮我先把音乐暂停一下吧",
+        "那个歌别放了，停一下",
+        "麻烦把正在放的那首歌暂停一下",
+        "把客厅音箱的音乐暂停",
+        "卧室那个音箱的歌先停一下",
+        "暂停音月",
+        "音乐怎么还在放，快暂停一下"
+      ],
+      "keywords": [
+        "暂停音乐",
+        "暂停歌曲",
+        "暂停播放",
+        "停一下音乐",
+        "音乐",
+        "歌曲",
+        "暂停"
+      ],
+      "patterns": [],
+      "slots": [],
+      "risk": "low",
+      "tool": "pause_music",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "pause_music",
+        "enrich_boundary": {
+          "neighbors": [
+            "stop_robot_vacuum",
+            "play_music",
+            "turn_off_tv"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 7,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 0.7,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "set_volume",
+      "description": "调节音箱/电视音量大小或静音。只改音量不开关设备；开关电视用 turn_on/off_tv。【边界】与turn_off_tv的区别：只说调声音或静音用本意图，说关电视用对方；与set_light_brightness的区别：调的是音量不是灯亮度；与turn_off_light、turn_off_ac的区别：本意图不关灯也不关空调",
+      "display_name": null,
+      "examples": [
+        "调音量",
+        "静音",
+        "声音大点",
+        "帮我把电视声音调小一点吧",
+        "音箱声音太大了，麻烦小一点",
+        "那个音量帮我调高一下啊",
+        "声音有点小呢，能不能大点声",
+        "把电视音量调到30",
+        "音箱音量调到60吧",
+        "音箱音亮太大了，帮我调小点"
+      ],
+      "keywords": [
+        "调音量",
+        "静音",
+        "音量调大",
+        "音量调小",
+        "音量",
+        "声音"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "volume",
+          "description": "音量 0-100",
+          "display_name": null,
+          "required": false,
+          "type": "integer",
+          "pattern": "音量(?:调到|调成|调至|设为|设成)?\\s*(\\d{1,3})",
+          "choices": null,
+          "free_text": false,
+          "prompt": null
+        },
+        {
+          "name": "device",
+          "description": "设备，如音箱、电视",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        },
+        {
+          "name": "direction",
+          "description": "相对调节",
+          "display_name": null,
+          "required": false,
+          "type": "enum",
+          "pattern": null,
+          "choices": [
+            "up",
+            "down",
+            "mute"
+          ],
+          "free_text": false,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "set_volume",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "set_volume",
+        "enrich_boundary": {
+          "neighbors": [
+            "turn_off_tv",
+            "set_light_brightness",
+            "turn_off_light",
+            "turn_off_ac"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 9,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 0.9,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "turn_on_tv",
+      "description": "打开电视。与 play_music 区别：开电视机本身；换台用 switch_tv_channel。【边界】与play_music的区别：开电视机本身用本意图，放歌/歌单用play_music；与switch_tv_channel的区别：开机用本意图，已开机只换台换源用对方",
+      "display_name": null,
+      "examples": [
+        "开电视",
+        "开电视机",
+        "把电视开开",
+        "帮我开一下电视吧",
+        "麻烦把电视给我打开一下",
+        "那个电视你帮我开开呗",
+        "把客厅的电视打开",
+        "开一下卧室那台电视",
+        "帮我把电时打开",
+        "电视咋还没开啊，快点帮我开一下"
+      ],
+      "keywords": [
+        "开电视",
+        "打开电视",
+        "开电视机",
+        "打开电视机",
+        "电视",
+        "电视机"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "room",
+          "description": "房间/区域，如客厅、卧室、厨房、卫生间、阳台、书房",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "turn_on_tv",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "turn_on_tv",
+        "enrich_boundary": {
+          "neighbors": [
+            "play_music",
+            "switch_tv_channel"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 8,
+          "total": 10,
+          "crossfire": 1,
+          "rate": 0.8,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "turn_off_tv",
+      "description": "关闭电视。只关电视，不停音乐音箱。【边界】与turn_off_ac的区别：关的是电视不是空调；与set_volume的区别：本意图开关电视，只调音量用对方；与turn_off_light的区别：关电视不是关灯；与pause_music的区别：关电视不是暂停音乐",
+      "display_name": null,
+      "examples": [
+        "关电视",
+        "电视关掉",
+        "把电视关了",
+        "帮我关一下电视吧",
+        "客厅那个电视麻烦关一下",
+        "卧室电视关掉啊",
+        "书房电视帮我关了吧",
+        "电视还开着呢，赶紧关一下",
+        "关电试",
+        "电视怎么还没关，快点关掉"
+      ],
+      "keywords": [
+        "关电视",
+        "关闭电视",
+        "电视关掉",
+        "关电视机",
+        "电视",
+        "电视机"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "room",
+          "description": "房间/区域，如客厅、卧室、厨房、卫生间、阳台、书房",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "turn_off_tv",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "turn_off_tv",
+        "enrich_boundary": {
+          "neighbors": [
+            "turn_off_ac",
+            "set_volume",
+            "turn_off_light",
+            "pause_music"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 3,
+          "total": 10,
+          "crossfire": 6,
+          "rate": 0.3,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "switch_tv_channel",
+      "description": "切换电视频道/节目源。电视需已开启；开机用 turn_on_tv。【边界】与turn_on_tv的区别：电视已开着只换台用本意图，开机才用turn_on_tv；与play_music的区别：看电视频道节目用本意图，听音乐歌曲用play_music；与set_ac_temperature的区别：本意图不涉及空调温度",
+      "display_name": null,
+      "examples": [
+        "换台",
+        "切频道",
+        "调台",
+        "帮我换个台吧",
+        "电视换到湖南卫视呢",
+        "把台切一下，看新闻那个",
+        "麻烦给我换个频道呗",
+        "换到CCTV5",
+        "调到三十二台",
+        "换频到体育频道，快点"
+      ],
+      "keywords": [
+        "换台",
+        "切频道",
+        "换频道",
+        "调台",
+        "频道",
+        "电视台"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "channel",
+          "description": "频道名或台号",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供频道名或台号"
+        }
+      ],
+      "risk": "low",
+      "tool": "switch_tv_channel",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "switch_tv_channel",
+        "enrich_boundary": {
+          "neighbors": [
+            "turn_on_tv",
+            "play_music",
+            "set_ac_temperature"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 5,
+          "total": 10,
+          "crossfire": 1,
+          "rate": 0.5,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "set_timer",
+      "description": "设置倒计时定时器（如10分钟后提醒/关火），到期提醒。与 set_alarm 区别：timer 是相对时长倒计时，alarm 是具体时刻闹钟；日程提醒用 set_reminder。",
+      "display_name": null,
+      "examples": [
+        "设个倒计时",
+        "开倒计时",
+        "帮我定个十分钟的倒计时吧",
+        "麻烦给我设个二十分钟倒计时啊",
+        "那个，煮鸡蛋帮我计时八分钟",
+        "倒计时二十五分钟，蒸包子用，到点喊我",
+        "设一个十五分钟的倒计时，我炸东西",
+        "倒计时三十分钟，到点提醒我关火",
+        "设个二十分钟的倒记时",
+        "倒计时怎么还没响，快点帮我重新设个五分钟的"
+      ],
+      "keywords": [
+        "倒计时",
+        "设倒计时",
+        "开倒计时",
+        "倒计时提醒",
+        "定时器",
+        "计时",
+        "分钟",
+        "倒计"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "duration_minutes",
+          "description": "倒计时分钟数",
+          "display_name": null,
+          "required": true,
+          "type": "number",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": "请提供倒计时分钟数"
+        },
+        {
+          "name": "label",
+          "description": "定时用途，如煮鸡蛋、关火",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "set_timer",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "set_timer",
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 10,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 1.0,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "cancel_timer",
+      "description": "取消正在计时的倒计时。取消闹钟用 cancel_alarm，不要混。【边界】与cancel_alarm的区别：取消倒计时用本意图，取消几点几分的闹钟用对方；与set_timer、set_alarm、set_reminder的区别：本意图只取消已有的倒计时，新建定时、闹钟或事项提醒用对方",
+      "display_name": null,
+      "examples": [
+        "取消倒计时",
+        "关掉定时",
+        "停掉计时",
+        "帮我把那个倒计时取消了吧",
+        "那个计时器帮我停一下呗",
+        "倒计时不用了，取消掉吧",
+        "把刚才那个定时关了吧，别响了",
+        "把煮鸡蛋的倒计时取消掉",
+        "取消那个烘焙用的计时",
+        "取消倒记时，倒计时还在这儿响呢快点"
+      ],
+      "keywords": [
+        "取消倒计时",
+        "取消定时",
+        "关掉计时器",
+        "停止倒计时",
+        "倒计时",
+        "计时器",
+        "计时",
+        "取消",
+        "倒计"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "label",
+          "description": "要取消的定时用途",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "cancel_timer",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "cancel_timer",
+        "enrich_boundary": {
+          "neighbors": [
+            "cancel_alarm",
+            "set_alarm",
+            "set_reminder",
+            "set_timer"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 3,
+          "total": 10,
+          "crossfire": 5,
+          "rate": 0.3,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "set_reminder",
+      "description": "设置日程/事项提醒（某时刻提醒做某事）。与 set_timer 区别：reminder 有具体事项和时间点；纯倒计时用 set_timer，起床闹钟用 set_alarm。【边界】与set_alarm的区别：本意图提醒做某件事，纯起床闹钟用set_alarm；与set_timer的区别：倒计时用set_timer，具体时刻提醒事项用本意图；取消提醒用cancel_alarm/cancel_timer",
+      "display_name": null,
+      "examples": [
+        "设提醒",
+        "加个提醒",
+        "帮我设个提醒吧，明天要交房租",
+        "麻烦提醒我一下，晚上别忘了吃药",
+        "那个，给我加个提醒呗，周五要交报告",
+        "提醒我一下下，出门带伞啊",
+        "明天下午三点提醒我去医院复诊",
+        "6月1号上午十点提醒我给妈妈打电话",
+        "帮我设个题醒，明天要开会",
+        "能不能赶紧帮我设个提醒啊，明天一早要面试"
+      ],
+      "keywords": [
+        "设提醒",
+        "加提醒",
+        "设置提醒",
+        "提醒我",
+        "日程提醒",
+        "提醒事项",
+        "提醒"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "content",
+          "description": "提醒事项",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供提醒事项"
+        },
+        {
+          "name": "time",
+          "description": "提醒时间，ISO 8601",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "set_reminder",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "set_reminder",
+        "import_warnings": [
+          "parameter 'time': enum is not a list; ignored"
+        ],
+        "enrich_boundary": {
+          "neighbors": [
+            "set_alarm",
+            "set_timer",
+            "cancel_alarm",
+            "cancel_timer"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 8,
+          "total": 10,
+          "crossfire": 1,
+          "rate": 0.8,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "query_weather",
+      "description": "查询室外天气/预报。与 query_indoor_temperature 区别：本工具是室外气象，室内温湿度用后者。【边界】与query_indoor_temperature的区别：室外天气用本意图，室内温湿度读数用对方；与query_air_quality的区别：PM2.5/CO2用对方；与turn_on_ac的区别：开关空调用对方；与navigate_to的区别：导航规划路线用对方",
+      "display_name": null,
+      "examples": [
+        "查天气",
+        "看预报",
+        "明天天气咋样",
+        "帮我瞅瞅今天外面天气怎么样",
+        "明早出门要不要带伞啊",
+        "外面这会儿下雨了没",
+        "北京明天天气怎么样",
+        "帮我查下深圳 2025-07-10 的天气",
+        "看下天汽预报",
+        "到底下不下雨啊快点告诉我"
+      ],
+      "keywords": [
+        "查天气",
+        "看天气预报",
+        "天气预报",
+        "天气",
+        "下雨",
+        "气温"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "city",
+          "description": "城市，默认当前城市",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        },
+        {
+          "name": "date",
+          "description": "日期，ISO 8601",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": "(\\d{4}-\\d{2}-\\d{2})",
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "query_weather",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "query_weather",
+        "import_warnings": [
+          "parameter 'date': enum is not a list; ignored"
+        ],
+        "enrich_boundary": {
+          "neighbors": [
+            "query_indoor_temperature",
+            "query_air_quality",
+            "turn_on_ac",
+            "navigate_to"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 7,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 0.7,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "query_indoor_temperature",
+      "description": "查询室内当前温度/湿度。与 query_weather 区别：室内传感器读数，不是室外预报；调空调温度用 set_ac_temperature。【边界】与query_weather的区别:室外天气/预报用它，室内传感器温湿度读数用本意图；与query_air_quality的区别:PM2.5/CO2用它，温湿度用本意图；与turn_on_ac、set_ac_temperature的区别:只查询读数，不开关机或调温",
+      "display_name": null,
+      "examples": [
+        "查室温",
+        "看湿度",
+        "帮我看看现在屋里多少度",
+        "家里温度怎么样啊，闷不闷",
+        "卧室湿度多少呢，帮我瞅一眼",
+        "客厅现在温度多少",
+        "书房这会儿湿度是多少",
+        "查一下室内温渡",
+        "屋里到底多少度啊，怎么这么热",
+        "快帮我看看房间温度，受不了了"
+      ],
+      "keywords": [
+        "查室内温度",
+        "查湿度",
+        "看室温",
+        "室内温度",
+        "室温",
+        "湿度"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "room",
+          "description": "房间/区域，如客厅、卧室、厨房、卫生间、阳台、书房",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "query_indoor_temperature",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "query_indoor_temperature",
+        "enrich_boundary": {
+          "neighbors": [
+            "query_weather",
+            "query_air_quality",
+            "turn_on_ac",
+            "set_ac_temperature"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 4,
+          "total": 10,
+          "crossfire": 1,
+          "rate": 0.4,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "query_device_status",
+      "description": "查询某设备当前状态（开/关、门锁、窗帘位置等）。只查询不控制；控制类意图不要归到这里。【边界】与lock_door的区别：本意图只查门锁开/关状态，不执行上锁；要锁门用lock_door。与query_traffic的区别：本意图查设备状态，不查路段拥堵；查路况用query_traffic",
+      "display_name": null,
+      "examples": [
+        "查设备状态",
+        "看门锁状态",
+        "帮我看看客厅那台空调现在开着没",
+        "那个大门锁现在是什么状态啊",
+        "麻烦看一下窗帘拉到什么位置了",
+        "我瞅一眼卧室设备都开着还是关着呢",
+        "查一下主卧空调的状态",
+        "看看玄关门锁现在是开还是关",
+        "查寻一下客厅设备状态",
+        "门锁现在锁没锁？赶紧查一下"
+      ],
+      "keywords": [
+        "查设备状态",
+        "查窗帘位置",
+        "设备状态",
+        "窗帘位置",
+        "状态"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "device",
+          "description": "设备名称或位置标识",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供设备名称或位置标识"
+        }
+      ],
+      "risk": "low",
+      "tool": "query_device_status",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "query_device_status",
+        "enrich_boundary": {
+          "neighbors": [
+            "lock_door",
+            "query_traffic"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 2,
+          "total": 10,
+          "crossfire": 7,
+          "rate": 0.2,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "activate_scene",
+      "description": "激活预设场景（如回家、离家、睡眠、观影模式），一键联动多设备。与单设备开关区别：明确说场景/模式名才用本工具；新建场景用 create_scene。【边界】与create_scene的区别:本意图是执行已有场景、一键联动多设备,新建/保存场景定义用create_scene;与turn_on_light的区别:本意图说场景名联动多设备,只开某盏灯用turn_on_light",
+      "display_name": null,
+      "examples": [
+        "回家模式",
+        "睡眠模式",
+        "开观影模式",
+        "帮我开一下回家模式吧",
+        "那个睡眠场景给我启动一下",
+        "离家模式切换过去啊",
+        "到家了，把回家场景跑起来",
+        "切换到离家模式",
+        "开启观影模式谢谢",
+        "快点帮我开睡眠模式，困了"
+      ],
+      "keywords": [
+        "激活场景",
+        "切换场景",
+        "开启回家模式",
+        "启动睡眠模式",
+        "观影模式",
+        "离家模式",
+        "模式"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "scene_name",
+          "description": "场景名，如回家、离家、睡眠、观影、起床",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供场景名，如回家、离家、睡眠、观影、起床"
+        }
+      ],
+      "risk": "medium",
+      "tool": "activate_scene",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "activate_scene",
+        "enrich_boundary": {
+          "neighbors": [
+            "create_scene",
+            "turn_on_light"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 8,
+          "total": 10,
+          "crossfire": 2,
+          "rate": 0.8,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "create_scene",
+      "description": "新建/保存一个智能场景配置。与 activate_scene 区别：本工具是创建定义，不立即执行场景。【边界】与activate_scene的区别：本意图新建/保存场景定义，不立即执行；activate_scene是激活已有场景并联动设备。与turn_on_light/turn_on_ac的区别：只创建配置，不直接开关灯或空调",
+      "display_name": null,
+      "examples": [
+        "新建场景",
+        "建个场景",
+        "保存场景",
+        "帮我新建一个场景吧",
+        "我想创建个场景，能把设备联动写进去",
+        "麻烦把这个场景配置保存一下",
+        "帮我新建场景，名字叫“晨起准备”",
+        "建个叫“节能待机”的场景，描述写无人时自动执行联动",
+        "帮我新建个场竟吧",
+        "这个场景到底怎么新建啊，快点帮我建一下"
+      ],
+      "keywords": [
+        "新建场景",
+        "创建场景",
+        "保存场景",
+        "配置场景",
+        "场景",
+        "自定义场景",
+        "新建"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "scene_name",
+          "description": "新场景名",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供新场景名"
+        },
+        {
+          "name": "description",
+          "description": "场景包含的动作描述",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "medium",
+      "tool": "create_scene",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "create_scene",
+        "enrich_boundary": {
+          "neighbors": [
+            "activate_scene",
+            "turn_on_light",
+            "turn_on_ac"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 10,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 1.0,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "set_alarm",
+      "description": "设置具体时刻的起床/闹钟。与 set_timer 区别：alarm 是几点几分；倒计时用 set_timer，事项提醒用 set_reminder。【边界】与set_reminder的区别：几点几分的起床闹钟用本意图，提醒做某事用对方；与set_timer的区别：具体时刻用本意图，倒计时时长用对方；与cancel_alarm的区别：设置用本意图，取消已设闹钟用对方；与cancel_timer的区别：本意图不取消倒计时",
+      "display_name": null,
+      "examples": [
+        "定闹钟",
+        "设个闹钟",
+        "闹钟定上",
+        "帮我设个明天早上的闹钟吧",
+        "麻烦把闹钟给我定到七点啊",
+        "闹钟帮我弄一个呗，每天都得响",
+        "把闹钟定在6:30",
+        "设个工作日早上7:15的闹钟",
+        "帮我定个脑钟，六点半",
+        "闹钟怎么还没设好，快点定个六点的"
+      ],
+      "keywords": [
+        "定闹钟",
+        "设闹钟",
+        "设置闹钟",
+        "设个闹钟",
+        "闹钟",
+        "起床闹钟"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "time",
+          "description": "闹钟时间 HH:MM或ISO",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": "([01]?\\d|2[0-3]):[0-5]\\d",
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供闹钟时间 HH:MM或ISO"
+        },
+        {
+          "name": "repeat",
+          "description": "重复规则，如每天、工作日",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "set_alarm",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "set_alarm",
+        "import_warnings": [
+          "parameter 'time': enum is not a list; ignored"
+        ],
+        "enrich_boundary": {
+          "neighbors": [
+            "set_reminder",
+            "set_timer",
+            "cancel_alarm",
+            "cancel_timer"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 9,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 0.9,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "cancel_alarm",
+      "description": "取消已设闹钟。取消倒计时用 cancel_timer。【边界】与cancel_timer的区别:取消几点几分的闹钟用本意图,取消倒计时用cancel_timer;与set_alarm的区别:本意图是取消闹钟,新建闹钟用set_alarm;与set_reminder、set_timer的区别:它们是新建提醒或倒计时,本意图只取消闹钟",
+      "display_name": null,
+      "examples": [
+        "取消闹钟",
+        "关掉闹钟",
+        "帮我把明天早上那个闹钟关了吧",
+        "闹钟取消一下，别让它响了",
+        "那个七点的闹铃帮我关掉吧",
+        "早上叫我那个闹钟给我取消了",
+        "把6点半的闹钟取消掉",
+        "取消明天7:00的闹钟",
+        "取消脑钟",
+        "闹钟还没取消吗，快点帮我关一下"
+      ],
+      "keywords": [
+        "关掉闹钟",
+        "删除闹钟",
+        "关闭闹铃",
+        "闹钟",
+        "闹铃"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "time",
+          "description": "要取消的闹钟时间",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": "(\\d{1,2}[:：点]\\d{0,2}分?)",
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "cancel_alarm",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "cancel_alarm",
+        "enrich_boundary": {
+          "neighbors": [
+            "cancel_timer",
+            "set_alarm",
+            "set_reminder",
+            "set_timer"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 2,
+          "total": 10,
+          "crossfire": 8,
+          "rate": 0.2,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "navigate_to",
+      "description": "车载导航到目的地，规划路线。与 query_traffic 区别：本工具发起导航，后者只查路况不导航。【边界】与query_traffic的区别：本意图直接发起导航规划路线，只问某路段堵不堵用query_traffic；与query_weather的区别：本意图是导到目的地，问天气用query_weather",
+      "display_name": null,
+      "examples": [
+        "导航回家",
+        "规划路线",
+        "开个导航",
+        "帮我导航到最近的那个加油站吧",
+        "麻烦带我走一下去西湖的路",
+        "那个，先帮我规划个去机场的路线呗",
+        "导航到望京SOHO T1",
+        "帮我导到中山路188号去",
+        "导行到人民广场",
+        "怎么还没开始啊，快点帮我导一下路线"
+      ],
+      "keywords": [
+        "导航",
+        "导航到",
+        "规划路线",
+        "开导航",
+        "路线",
+        "目的地"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "destination",
+          "description": "目的地名称或地址",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供目的地名称或地址"
+        }
+      ],
+      "risk": "medium",
+      "tool": "navigate_to",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "navigate_to",
+        "enrich_boundary": {
+          "neighbors": [
+            "query_traffic",
+            "query_weather"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 7,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 0.7,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "query_traffic",
+      "description": "查询某路段/路线当前路况拥堵。只查路况不发起导航，导航用 navigate_to。【边界】与navigate_to的区别:本意图只问路上堵不堵、不规划路线，要导航去某地才用navigate_to；与query_device_status的区别:查的是道路通行状况，不是设备开关或门锁状态",
+      "display_name": null,
+      "examples": [
+        "查路况",
+        "看堵车",
+        "路况怎么样",
+        "帮我瞅瞅现在路上堵不堵",
+        "那个三环这会儿走得动吗",
+        "前面那段路堵得厉害不啊",
+        "查一下中关村大街现在的路况",
+        "从望京到国贸这段堵不堵",
+        "这会儿三环上路况怎么杨",
+        "到底堵不堵啊快点帮我看看"
+      ],
+      "keywords": [
+        "查路况",
+        "看路况",
+        "查拥堵",
+        "路况",
+        "堵车",
+        "拥堵情况"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "route",
+          "description": "路段或起终点描述",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "query_traffic",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "query_traffic",
+        "enrich_boundary": {
+          "neighbors": [
+            "navigate_to",
+            "query_device_status"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 5,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 0.5,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "call_contact",
+      "description": "车载/音箱拨打电话给联系人。与 send_message 区别：本工具是语音通话，后者发文字消息。【边界】与send_message的区别：本意图是拨号语音通话，发文字/语音消息不拨号用send_message；与turn_on_ac的区别：本意图是打电话给联系人，开空调才用turn_on_ac",
+      "display_name": null,
+      "examples": [
+        "打电话",
+        "拨电话",
+        "呼叫老王",
+        "帮我给老王打个电话吧",
+        "那个，给我妈拨个电话呗",
+        "电话帮我拨给李四，谢谢啊",
+        "给张三打电话，号码13912345678",
+        "打给王小明 138-0013-8000",
+        "给老李打电活",
+        "电话怎么还没拨通啊，快点再打一次给老王"
+      ],
+      "keywords": [
+        "打电话",
+        "拨电话",
+        "拨打号码",
+        "呼叫联系人",
+        "电话",
+        "联系人"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "contact",
+          "description": "联系人姓名",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供联系人姓名"
+        },
+        {
+          "name": "phone_number",
+          "description": "电话号码原文",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": "([+]?\\d[\\d\\- ]{5,20}\\d)",
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "medium",
+      "tool": "call_contact",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "call_contact",
+        "enrich_boundary": {
+          "neighbors": [
+            "send_message",
+            "turn_on_ac"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 7,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 0.7,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "send_message",
+      "description": "给联系人发送文字/语音消息。与 call_contact 区别：发消息不拨号。【边界】与call_contact的区别：本意图把文字或语音消息发出去，不拨号、不接通话；对方是直接打电话给联系人",
+      "display_name": null,
+      "examples": [
+        "发消息",
+        "发短信",
+        "帮我给老王发个消息，说我晚点到",
+        "那个，给小张发条微信吧，就说文件收到了",
+        "麻烦给他发条短信，内容写会议改到三点",
+        "跟媳妇发个消息说加班，别等我了",
+        "给妈妈发消息说明天回家",
+        "给张三发条微信，说下午三点开会",
+        "发肖息告诉他一声",
+        "我那条消息发出去没啊"
+      ],
+      "keywords": [
+        "发消息",
+        "发短信",
+        "发微信",
+        "发条信息",
+        "消息",
+        "短信"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "contact",
+          "description": "联系人",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供联系人"
+        },
+        {
+          "name": "content",
+          "description": "消息内容",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供消息内容"
+        }
+      ],
+      "risk": "medium",
+      "tool": "send_message",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "send_message",
+        "enrich_boundary": {
+          "neighbors": [
+            "call_contact"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 7,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 0.7,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "set_seat_heating",
+      "description": "调节汽车座椅加热档位。只管座椅加热，车内空调温度不在本工具。",
+      "display_name": null,
+      "examples": [
+        "开座椅加热",
+        "关座椅加热",
+        "座椅加热开二档",
+        "帮我开一下座椅加热吧",
+        "座椅加热给我调到二档呗",
+        "副驾那边座椅加热打开一下",
+        "主驾座椅加热调到3档",
+        "副驾座椅加热开到2档",
+        "座倚加热调二档",
+        "快点把座椅加热打开啊"
+      ],
+      "keywords": [
+        "开座椅加热",
+        "关座椅加热",
+        "调座椅加热",
+        "座椅加热调档",
+        "座椅加热",
+        "加热档",
+        "加热",
+        "座椅加"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "level",
+          "description": "加热档位 0-3",
+          "display_name": null,
+          "required": true,
+          "type": "integer",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": "请提供加热档位 0-3"
+        },
+        {
+          "name": "seat",
+          "description": "座位，如主驾、副驾",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "set_seat_heating",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "set_seat_heating",
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 10,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 1.0,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "query_air_quality",
+      "description": "查询室内空气质量 PM2.5/CO2。与 query_indoor_temperature 区别：查空气指标不是温湿度；室外天气用 query_weather。【边界】与query_weather的区别：室外天气、预报用对方，室内空气指标用本意图；与query_indoor_temperature的区别：PM2.5/CO2等空气指标用本意图，温度湿度用对方",
+      "display_name": null,
+      "examples": [
+        "查空气质量",
+        "测一下PM2.5",
+        "看二氧化碳",
+        "帮我瞅瞅客厅空气咋样啊",
+        "屋里空气质量怎么样呢",
+        "卧室那个PM2.5现在多少啊",
+        "书房空气指数查一下呗",
+        "客厅的PM2.5和CO2都看看",
+        "查一下PM2.5浓渡",
+        "空气还没测吗，快点帮我看看"
+      ],
+      "keywords": [
+        "查空气质量",
+        "测二氧化碳",
+        "看空气指数",
+        "空气质量",
+        "空气"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "room",
+          "description": "房间/区域，如客厅、卧室、厨房、卫生间、阳台、书房",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "query_air_quality",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "query_air_quality",
+        "enrich_boundary": {
+          "neighbors": [
+            "query_weather",
+            "query_indoor_temperature"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 4,
+          "total": 10,
+          "crossfire": 2,
+          "rate": 0.4,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    }
+  ]
+}

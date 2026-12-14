@@ -1,0 +1,860 @@
+{
+  "tools": [
+    {
+      "name": "search_doctors",
+      "description": "按科室/医院/姓名查找医生及其擅长方向、排班,只查不挂号。区别于 book_appointment(实际预约挂号)和 search_hospitals(查医院本身)。",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "department": {
+            "type": "string",
+            "description": "科室,如'心内科''儿科'"
+          },
+          "hospital": {
+            "type": "string",
+            "description": "医院名称"
+          },
+          "doctor_name": {
+            "type": "string",
+            "description": "医生姓名"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "search_hospitals",
+      "description": "查找医院的地址、等级、科室设置等信息,只查不挂号。区别于 search_doctors(查具体医生)和 find_nearby_pharmacy(查药店)。",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "keyword": {
+            "type": "string",
+            "description": "医院名或关键词"
+          },
+          "department": {
+            "type": "string",
+            "description": "需要的科室"
+          },
+          "city": {
+            "type": "string",
+            "description": "所在城市"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "book_appointment",
+      "description": "预约挂号:选定医生/科室和就诊时间并锁定号源,可能涉及挂号费支付。区别于 search_doctors(只查医生);涉及支付与号源占用,执行前需确认。",
+      "risk": "high",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "department": {
+            "type": "string",
+            "description": "就诊科室"
+          },
+          "doctor_name": {
+            "type": "string",
+            "description": "医生姓名"
+          },
+          "hospital": {
+            "type": "string",
+            "description": "医院名称"
+          },
+          "date": {
+            "type": "string",
+            "description": "就诊日期,ISO 8601",
+            "format": "date"
+          },
+          "patient_name": {
+            "type": "string",
+            "description": "就诊人姓名"
+          }
+        },
+        "required": [
+          "department",
+          "date"
+        ]
+      }
+    },
+    {
+      "name": "cancel_appointment",
+      "description": "取消已预约的挂号,释放号源,已付挂号费按规则退回。区别于 reschedule_appointment(改时间保留预约)。",
+      "risk": "high",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "appointment_id": {
+            "type": "string",
+            "description": "预约单号"
+          },
+          "department": {
+            "type": "string",
+            "description": "预约科室"
+          },
+          "date": {
+            "type": "string",
+            "description": "预约就诊日期,ISO 8601",
+            "format": "date"
+          }
+        },
+        "required": [
+          "department"
+        ]
+      }
+    },
+    {
+      "name": "query_appointments",
+      "description": "查询用户已有的挂号预约记录及状态。只查预约,不新挂号(book_appointment),也不查问诊记录(query_consultation_history)。",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "description": "预约状态筛选",
+            "enum": [
+              "upcoming",
+              "completed",
+              "cancelled",
+              "all"
+            ]
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "reschedule_appointment",
+      "description": "把已有挂号改到其他日期/时段,预约保留。区别于 cancel_appointment(取消)和 book_appointment(新挂号)。",
+      "risk": "medium",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "department": {
+            "type": "string",
+            "description": "预约科室"
+          },
+          "new_date": {
+            "type": "string",
+            "description": "新的就诊日期,ISO 8601",
+            "format": "date"
+          }
+        },
+        "required": [
+          "department",
+          "new_date"
+        ]
+      }
+    },
+    {
+      "name": "start_online_consultation",
+      "description": "发起在线图文/视频问诊,由执业医生接诊。适用于非急症咨询;出现急症症状应走 emergency_guidance,要求确诊/开方结论须由接诊医生判断,本工具只负责发起问诊。",
+      "risk": "medium",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "department": {
+            "type": "string",
+            "description": "咨询科室"
+          },
+          "symptom": {
+            "type": "string",
+            "description": "主要症状描述"
+          },
+          "mode": {
+            "type": "string",
+            "description": "问诊方式",
+            "enum": [
+              "text",
+              "video"
+            ]
+          }
+        },
+        "required": [
+          "symptom"
+        ]
+      }
+    },
+    {
+      "name": "symptom_self_check",
+      "description": "根据用户描述的症状给出可能相关的情况与就医建议,仅供参考、不是诊断结论。用户要求确切诊断时不得用本工具下结论,应建议就医或转人工医生;急症症状走 emergency_guidance。",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "symptom": {
+            "type": "string",
+            "description": "症状描述"
+          },
+          "duration_days": {
+            "type": "number",
+            "description": "症状持续天数",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "symptom"
+        ]
+      }
+    },
+    {
+      "name": "explain_medical_term",
+      "description": "解释医学名词/检查指标名称的含义,做健康科普。不解读用户本人的报告数值(用 explain_lab_report),也不做诊断。",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "term": {
+            "type": "string",
+            "description": "要解释的医学名词"
+          }
+        },
+        "required": [
+          "term"
+        ]
+      }
+    },
+    {
+      "name": "transfer_to_human",
+      "description": "把会话转接给人工医生/客服处理,如投诉、复杂病情、用户明确要求真人。区别于 emergency_guidance(急症先给急救指引并引导拨打120)。",
+      "risk": "medium",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "description": "转人工原因"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "emergency_guidance",
+      "description": "识别到胸痛、呼吸困难、意识丧失、大出血、疑似中风等急症信号时,立即给出急救指引并引导拨打120/转人工,不做常规问诊和挂号流程。",
+      "risk": "high",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "symptom": {
+            "type": "string",
+            "description": "急症症状描述"
+          }
+        },
+        "required": [
+          "symptom"
+        ]
+      }
+    },
+    {
+      "name": "query_lab_reports",
+      "description": "查询用户已出的检验/检查报告列表(血常规、CT等)。只查报告是否存在与列表,不解读内容(explain_lab_report)。",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "report_type": {
+            "type": "string",
+            "description": "报告类型,如'血常规''CT'"
+          },
+          "date": {
+            "type": "string",
+            "description": "检查日期,ISO 8601",
+            "format": "date"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "explain_lab_report",
+      "description": "对用户已有的检验报告指标做通俗解读,指出哪些指标偏离参考范围,仅供参考、不替代医生诊断。区别于 explain_medical_term(解释名词本身)和 query_lab_reports(查报告列表)。",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "report_type": {
+            "type": "string",
+            "description": "报告类型,如'血常规'"
+          }
+        },
+        "required": [
+          "report_type"
+        ]
+      }
+    },
+    {
+      "name": "book_health_checkup",
+      "description": "预约健康体检,选定套餐与日期,涉及支付。区别于 query_checkup_packages(只看套餐内容价格)和 book_appointment(门诊挂号)。",
+      "risk": "high",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "package_name": {
+            "type": "string",
+            "description": "体检套餐名称"
+          },
+          "date": {
+            "type": "string",
+            "description": "体检日期,ISO 8601",
+            "format": "date"
+          }
+        },
+        "required": [
+          "package_name",
+          "date"
+        ]
+      }
+    },
+    {
+      "name": "query_checkup_packages",
+      "description": "查询体检套餐的内容、价格与适用人群,只查不预约。区别于 book_health_checkup(下单预约)。",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "audience": {
+            "type": "string",
+            "description": "适用人群",
+            "enum": [
+              "adult",
+              "elderly",
+              "women",
+              "men",
+              "children"
+            ]
+          },
+          "budget": {
+            "type": "number",
+            "description": "预算上限(元)",
+            "minimum": 0
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "query_medical_records",
+      "description": "查询用户历史就诊记录/病历摘要。只查已有记录,不上传新资料(upload_medical_record),也不查报告列表(query_lab_reports)。",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "hospital": {
+            "type": "string",
+            "description": "就诊医院筛选"
+          },
+          "date": {
+            "type": "string",
+            "description": "就诊日期,ISO 8601",
+            "format": "date"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "upload_medical_record",
+      "description": "上传病历、报告照片等资料到健康档案,供医生问诊时查看。区别于 query_medical_records(查看已有记录)。",
+      "risk": "medium",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "record_type": {
+            "type": "string",
+            "description": "资料类型",
+            "enum": [
+              "medical_record",
+              "lab_report",
+              "imaging",
+              "prescription",
+              "other"
+            ]
+          }
+        },
+        "required": [
+          "record_type"
+        ]
+      }
+    },
+    {
+      "name": "search_medicine",
+      "description": "按药名/症状关键词查找药品信息与在售情况,只查不下单。区别于 order_medicine(购药支付)和 query_drug_instructions(查说明书用法)。",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "keyword": {
+            "type": "string",
+            "description": "药品名或关键词"
+          }
+        },
+        "required": [
+          "keyword"
+        ]
+      }
+    },
+    {
+      "name": "query_drug_instructions",
+      "description": "查询药品说明书:适应症、用法用量、禁忌与注意事项,以说明书为准。区别于 check_drug_interactions(查两药同服冲突);不提供超说明书的剂量调整建议。",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "medicine_name": {
+            "type": "string",
+            "description": "药品名称"
+          }
+        },
+        "required": [
+          "medicine_name"
+        ]
+      }
+    },
+    {
+      "name": "check_drug_interactions",
+      "description": "检查两种及以上药物同时服用是否存在相互作用/冲突。区别于 query_drug_instructions(单药说明书);涉及停药换药结论须咨询医生。",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "medicines": {
+            "type": "array",
+            "description": "要检查的药品名称列表",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "medicines"
+        ]
+      }
+    },
+    {
+      "name": "request_prescription_refill",
+      "description": "为慢病长期用药申请续方,须经医生审核后开具处方,本工具只提交申请、不直接开方。区别于 order_medicine(凭已有处方购药)。",
+      "risk": "high",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "medicine_name": {
+            "type": "string",
+            "description": "要续方的药品名称"
+          }
+        },
+        "required": [
+          "medicine_name"
+        ]
+      }
+    },
+    {
+      "name": "order_medicine",
+      "description": "在线购药下单并支付,处方药须凭有效处方。区别于 search_medicine(只查药品)和 request_prescription_refill(申请续方)。",
+      "risk": "high",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "medicine_name": {
+            "type": "string",
+            "description": "药品名称"
+          },
+          "quantity": {
+            "type": "integer",
+            "description": "购买数量(盒)",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "medicine_name"
+        ]
+      }
+    },
+    {
+      "name": "find_nearby_pharmacy",
+      "description": "查找附近药店的位置、营业时间与药品库存。区别于 search_medicine(查药品信息)和 order_medicine(线上购药)。",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "medicine_name": {
+            "type": "string",
+            "description": "要找的药品名称"
+          },
+          "location": {
+            "type": "string",
+            "description": "位置范围"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "record_health_metric",
+      "description": "记录一次健康指标测量值,如血压、血糖、体重、心率。区别于 query_health_metrics(查历史趋势)。",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "metric": {
+            "type": "string",
+            "description": "指标类型",
+            "enum": [
+              "blood_pressure",
+              "blood_sugar",
+              "weight",
+              "heart_rate",
+              "temperature",
+              "blood_oxygen"
+            ]
+          },
+          "value": {
+            "type": "string",
+            "description": "测量值,如'120/80''5.6'"
+          }
+        },
+        "required": [
+          "metric",
+          "value"
+        ]
+      }
+    },
+    {
+      "name": "query_health_metrics",
+      "description": "查询历史健康指标记录与趋势,如近一周血压。只查数据,不做诊断判断;记录新测量用 record_health_metric。",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "metric": {
+            "type": "string",
+            "description": "指标类型",
+            "enum": [
+              "blood_pressure",
+              "blood_sugar",
+              "weight",
+              "heart_rate",
+              "temperature",
+              "blood_oxygen"
+            ]
+          },
+          "period": {
+            "type": "string",
+            "description": "查询时段",
+            "enum": [
+              "today",
+              "this_week",
+              "this_month",
+              "last_month"
+            ]
+          }
+        },
+        "required": [
+          "metric"
+        ]
+      }
+    },
+    {
+      "name": "set_medication_reminder",
+      "description": "设置按时服药提醒,可指定药品、时间和频次。区别于 list_medication_reminders(查看已有提醒)。",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "medicine_name": {
+            "type": "string",
+            "description": "药品名称"
+          },
+          "time": {
+            "type": "string",
+            "description": "服药时间,HH:MM 24小时制",
+            "format": "time"
+          },
+          "frequency": {
+            "type": "string",
+            "description": "服药频次",
+            "enum": [
+              "once_daily",
+              "twice_daily",
+              "three_times_daily",
+              "weekly"
+            ]
+          }
+        },
+        "required": [
+          "medicine_name",
+          "time"
+        ]
+      }
+    },
+    {
+      "name": "list_medication_reminders",
+      "description": "查看已设置的服药提醒列表。只查提醒,不新建(set_medication_reminder),也不删除(delete_medication_reminder)。",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      }
+    },
+    {
+      "name": "delete_medication_reminder",
+      "description": "删除一条服药提醒,删除后不再推送,可能影响用药依从性。只删提醒,不停药、不改处方。",
+      "risk": "high",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "medicine_name": {
+            "type": "string",
+            "description": "提醒对应的药品名称"
+          }
+        },
+        "required": [
+          "medicine_name"
+        ]
+      }
+    },
+    {
+      "name": "query_vaccination_records",
+      "description": "查询用户或家人的疫苗接种记录。只查记录,不预约接种(book_vaccination)。",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "person_name": {
+            "type": "string",
+            "description": "接种人姓名"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "book_vaccination",
+      "description": "预约疫苗接种(流感、HPV等),选定疫苗与日期。区别于 query_vaccination_records(查接种记录)和 book_appointment(门诊挂号)。",
+      "risk": "medium",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "vaccine_name": {
+            "type": "string",
+            "description": "疫苗名称,如'流感疫苗''HPV疫苗'"
+          },
+          "date": {
+            "type": "string",
+            "description": "接种日期,ISO 8601",
+            "format": "date"
+          }
+        },
+        "required": [
+          "vaccine_name"
+        ]
+      }
+    },
+    {
+      "name": "query_insurance_balance",
+      "description": "查询医保个人账户余额。只查余额,不查账单明细(query_medical_bills),也不缴费(pay_medical_bill)。",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      }
+    },
+    {
+      "name": "query_medical_bills",
+      "description": "查询就诊费用账单与缴费状态。只查账单,不实际缴费(pay_medical_bill),也不查医保余额(query_insurance_balance)。",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "description": "缴费状态筛选",
+            "enum": [
+              "unpaid",
+              "paid",
+              "all"
+            ]
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "pay_medical_bill",
+      "description": "缴纳门诊/住院费用账单,实际扣款。区别于 query_medical_bills(只查账单);涉及付款,执行前需确认。",
+      "risk": "high",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "bill_id": {
+            "type": "string",
+            "description": "账单号"
+          },
+          "amount": {
+            "type": "number",
+            "description": "缴纳金额(元)",
+            "minimum": 0
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "submit_insurance_claim",
+      "description": "提交医保/商保理赔申请并上传材料,进入审核流程。区别于 query_claim_status(查已提交理赔的进度)。",
+      "risk": "high",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "claim_type": {
+            "type": "string",
+            "description": "理赔类型",
+            "enum": [
+              "outpatient",
+              "inpatient",
+              "pharmacy"
+            ]
+          },
+          "amount": {
+            "type": "number",
+            "description": "申请理赔金额(元)",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "claim_type"
+        ]
+      }
+    },
+    {
+      "name": "query_claim_status",
+      "description": "查询已提交理赔申请的审核进度与结果。只查进度,不新提交(submit_insurance_claim)。",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "claim_id": {
+            "type": "string",
+            "description": "理赔单号"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "add_family_member",
+      "description": "把家人添加到健康档案,便于代挂号/查记录。涉及他人健康信息,需确认授权;区别于 record_allergy(记录过敏信息)。",
+      "risk": "medium",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "家人姓名"
+          },
+          "relation": {
+            "type": "string",
+            "description": "与用户关系,如'母亲''儿子'"
+          }
+        },
+        "required": [
+          "name",
+          "relation"
+        ]
+      }
+    },
+    {
+      "name": "record_allergy",
+      "description": "记录用户或家人的药物/食物过敏信息到健康档案,供开方购药时校验。区别于 query_allergies(查看已记录过敏)。",
+      "risk": "medium",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "allergen": {
+            "type": "string",
+            "description": "过敏原,如'青霉素''花生'"
+          },
+          "person_name": {
+            "type": "string",
+            "description": "过敏人姓名"
+          }
+        },
+        "required": [
+          "allergen"
+        ]
+      }
+    },
+    {
+      "name": "query_allergies",
+      "description": "查看已记录的过敏信息。只查档案,不新增(record_allergy)。",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "person_name": {
+            "type": "string",
+            "description": "查询人姓名"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "create_health_plan",
+      "description": "根据目标生成饮食/运动等健康管理计划建议,非医疗处方。区别于 symptom_self_check(症状分析);涉及疾病治疗方案须咨询医生。",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "goal": {
+            "type": "string",
+            "description": "健康目标,如'减重''控制血糖'"
+          }
+        },
+        "required": [
+          "goal"
+        ]
+      }
+    },
+    {
+      "name": "query_consultation_history",
+      "description": "查询历史在线问诊记录与医生回复。只查问诊记录,不发起新问诊(start_online_consultation),也不查挂号(query_appointments)。",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      }
+    },
+    {
+      "name": "delete_health_record",
+      "description": "删除一条健康档案记录(如误记的指标/上传资料),不可恢复。只删记录,不删服药提醒(delete_medication_reminder)。",
+      "risk": "high",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "record_type": {
+            "type": "string",
+            "description": "要删除的记录类型",
+            "enum": [
+              "metric",
+              "medical_record",
+              "lab_report",
+              "other"
+            ]
+          }
+        },
+        "required": [
+          "record_type"
+        ]
+      }
+    }
+  ]
+}

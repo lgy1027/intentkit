@@ -1,0 +1,296 @@
+{
+  "intents": [
+    {
+      "description": "播放指定的歌曲或歌手,不含暂停、切歌、音量调节",
+      "examples": [
+        "我想听歌",
+        "放一首晴天",
+        "来点音乐",
+        "播放周杰伦的歌"
+      ],
+      "keywords": [
+        "听歌",
+        "放歌",
+        "来点音乐",
+        "放首歌"
+      ],
+      "name": "play_music",
+      "patterns": [
+        "(放一首|来一首|播放.+的歌)"
+      ],
+      "risk": "low",
+      "slots": [
+        {
+          "description": "歌名或歌手",
+          "free_text": true,
+          "name": "song",
+          "prompt": "想听什么歌?",
+          "required": true
+        }
+      ],
+      "tool": "music.play"
+    },
+    {
+      "description": "暂停正在播放的音乐",
+      "examples": [
+        "暂停一下",
+        "先停一下",
+        "别放了"
+      ],
+      "keywords": [
+        "暂停",
+        "停一下",
+        "别放了"
+      ],
+      "name": "pause_music",
+      "patterns": [
+        "(暂停|停一下|别放了|先停)"
+      ],
+      "risk": "low",
+      "tool": "music.pause"
+    },
+    {
+      "description": "切到下一首歌",
+      "examples": [
+        "下一首",
+        "切歌",
+        "换一首听听"
+      ],
+      "keywords": [
+        "下一首",
+        "切歌",
+        "换一首"
+      ],
+      "name": "next_track",
+      "patterns": [
+        "(下一首|切歌|换一首)"
+      ],
+      "risk": "low",
+      "tool": "music.next"
+    },
+    {
+      "description": "调高或调低音量,不含暂停播放",
+      "examples": [
+        "音量大一点",
+        "声音太小了",
+        "把音量调到50"
+      ],
+      "keywords": [
+        "音量",
+        "声音大",
+        "声音小",
+        "大声点",
+        "小声点",
+        "太吵了",
+        "听不清"
+      ],
+      "name": "set_volume",
+      "risk": "low",
+      "slots": [
+        {
+          "choices": [
+            "大一点",
+            "小一点",
+            "大点",
+            "小点",
+            "调高",
+            "调低"
+          ],
+          "description": "调高或调低",
+          "name": "direction",
+          "required": false,
+          "type": "enum"
+        },
+        {
+          "description": "目标音量数值",
+          "name": "level",
+          "pattern": "调到(\\d{1,3})",
+          "required": false,
+          "type": "integer"
+        }
+      ],
+      "tool": "device.set_volume"
+    },
+    {
+      "description": "查询某城市的天气、气温、是否下雨",
+      "examples": [
+        "今天天气怎么样",
+        "明天会下雨吗",
+        "上海气温多少"
+      ],
+      "keywords": [
+        "天气",
+        "下雨",
+        "气温",
+        "温度",
+        "冷不冷",
+        "热不热",
+        "带伞"
+      ],
+      "name": "query_weather",
+      "risk": "low",
+      "slots": [
+        {
+          "choices": [
+            "北京",
+            "上海",
+            "广州",
+            "深圳",
+            "成都",
+            "杭州",
+            "武汉",
+            "西安",
+            "南京",
+            "重庆"
+          ],
+          "description": "城市名",
+          "name": "city",
+          "prompt": "想查哪个城市的天气?",
+          "required": true,
+          "type": "enum"
+        }
+      ],
+      "tool": "weather.query"
+    },
+    {
+      "description": "设置闹钟或到点提醒",
+      "examples": [
+        "定个明天早上7点的闹钟",
+        "叫我明天6点起床",
+        "提醒我下午3点开会"
+      ],
+      "keywords": [
+        "闹钟",
+        "叫我起床",
+        "提醒我",
+        "叫醒我"
+      ],
+      "name": "set_alarm",
+      "risk": "low",
+      "slots": [
+        {
+          "description": "闹钟时间",
+          "name": "time",
+          "pattern": "((?:明天|今晚)?(?:早上|上午|下午|晚上)?\\s*\\d{1,2}[:点](?:\\d{1,2}分?|半)?)",
+          "prompt": "定在几点?",
+          "required": true,
+          "type": "datetime"
+        }
+      ],
+      "tool": "alarm.set"
+    },
+    {
+      "description": "打开或关闭家电设备,如空调、灯、电视",
+      "examples": [
+        "打开空调",
+        "把灯关掉",
+        "关电视"
+      ],
+      "keywords": [
+        "打开",
+        "关掉",
+        "关闭",
+        "开一下",
+        "关一下"
+      ],
+      "name": "home_switch",
+      "risk": "medium",
+      "slots": [
+        {
+          "choices": [
+            "空调",
+            "灯",
+            "电视",
+            "窗帘",
+            "热水器",
+            "风扇"
+          ],
+          "description": "设备名",
+          "name": "device",
+          "prompt": "要控制哪个设备?",
+          "required": true,
+          "type": "enum"
+        },
+        {
+          "choices": [
+            "打开",
+            "关掉",
+            "关闭",
+            "开启",
+            "关上",
+            "开",
+            "关"
+          ],
+          "description": "开或关",
+          "name": "action",
+          "prompt": "是打开还是关闭?",
+          "required": true,
+          "type": "enum"
+        }
+      ],
+      "tool": "home.switch"
+    },
+    {
+      "description": "查询当前时间、日期、星期",
+      "examples": [
+        "现在几点了",
+        "今天星期几",
+        "今天几号"
+      ],
+      "keywords": [
+        "几点了",
+        "星期几",
+        "几号",
+        "什么时间"
+      ],
+      "name": "query_time",
+      "risk": "low",
+      "tool": "clock.query"
+    },
+    {
+      "description": "播报新闻",
+      "examples": [
+        "播报一下新闻",
+        "今天有什么新闻",
+        "听听新闻"
+      ],
+      "keywords": [
+        "新闻",
+        "播报"
+      ],
+      "name": "play_news",
+      "risk": "low",
+      "slots": [
+        {
+          "description": "新闻主题",
+          "free_text": true,
+          "name": "topic",
+          "prompt": "想听哪方面的新闻?",
+          "required": false
+        }
+      ],
+      "tool": "news.play"
+    },
+    {
+      "description": "打招呼、感谢、询问助手身份等闲聊",
+      "examples": [
+        "你好",
+        "谢谢你",
+        "你叫什么名字"
+      ],
+      "keywords": [
+        "你好",
+        "谢谢",
+        "你叫什么",
+        "你是谁",
+        "早上好",
+        "晚安"
+      ],
+      "name": "smalltalk",
+      "risk": "low",
+      "tool": null
+    }
+  ],
+  "name": "voice-assistant",
+  "version": "1"
+}

@@ -1,0 +1,1137 @@
+{
+  "comment": "出行旅行助手验证集工具注册表（MCP inputSchema 风格，risk 为额外字段）。参考日 2026-12-13。",
+  "tools": [
+    {
+      "name": "search_flights",
+      "description": "查询航班列表与票价供比价选择，只查不订；真正下单订票用 book_flight，查已订航班动态用 check_flight_status",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "from_city": {
+            "type": "string",
+            "description": "出发城市"
+          },
+          "to_city": {
+            "type": "string",
+            "description": "到达城市"
+          },
+          "date": {
+            "type": "string",
+            "description": "出发日期",
+            "format": "date"
+          },
+          "cabin_class": {
+            "type": "string",
+            "description": "舱位",
+            "enum": [
+              "economy",
+              "business",
+              "first"
+            ]
+          },
+          "passengers": {
+            "type": "integer",
+            "description": "乘机人数"
+          }
+        },
+        "required": [
+          "from_city",
+          "to_city"
+        ]
+      }
+    },
+    {
+      "name": "book_flight",
+      "description": "下单预订机票并付款出票；只比价查询用 search_flights，退票用 cancel_flight，改期用 change_flight",
+      "risk": "high",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "from_city": {
+            "type": "string",
+            "description": "出发城市"
+          },
+          "to_city": {
+            "type": "string",
+            "description": "到达城市"
+          },
+          "date": {
+            "type": "string",
+            "description": "出发日期",
+            "format": "date"
+          },
+          "flight_no": {
+            "type": "string",
+            "description": "航班号，如 CA1831"
+          },
+          "cabin_class": {
+            "type": "string",
+            "description": "舱位",
+            "enum": [
+              "economy",
+              "business",
+              "first"
+            ]
+          },
+          "passengers": {
+            "type": "integer",
+            "description": "乘机人数"
+          }
+        },
+        "required": [
+          "from_city",
+          "to_city",
+          "date"
+        ]
+      }
+    },
+    {
+      "name": "cancel_flight",
+      "description": "退掉已订机票（退票）；改日期/航班用 change_flight，只查退款进度用 request_refund 的查询而非本工具",
+      "risk": "high",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "order_id": {
+            "type": "string",
+            "description": "机票订单号"
+          },
+          "flight_no": {
+            "type": "string",
+            "description": "航班号"
+          }
+        },
+        "required": [
+          "order_id"
+        ]
+      }
+    },
+    {
+      "name": "change_flight",
+      "description": "已订机票改签到其他日期或航班；整单不要了退票用 cancel_flight，新订一张用 book_flight",
+      "risk": "high",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "order_id": {
+            "type": "string",
+            "description": "机票订单号"
+          },
+          "new_date": {
+            "type": "string",
+            "description": "改签到的新日期",
+            "format": "date"
+          },
+          "new_flight_no": {
+            "type": "string",
+            "description": "改签到的新航班号"
+          }
+        },
+        "required": [
+          "order_id",
+          "new_date"
+        ]
+      }
+    },
+    {
+      "name": "check_flight_status",
+      "description": "查询某航班实时动态：延误、登机口、起降时间；查票价列表用 search_flights",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "flight_no": {
+            "type": "string",
+            "description": "航班号，如 MU5101"
+          },
+          "date": {
+            "type": "string",
+            "description": "航班日期，默认今天",
+            "format": "date"
+          }
+        },
+        "required": [
+          "flight_no"
+        ]
+      }
+    },
+    {
+      "name": "search_trains",
+      "description": "查询火车/高铁车次与余票，只查不订；下单用 book_train",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "from_city": {
+            "type": "string",
+            "description": "出发城市/车站"
+          },
+          "to_city": {
+            "type": "string",
+            "description": "到达城市/车站"
+          },
+          "date": {
+            "type": "string",
+            "description": "出发日期",
+            "format": "date"
+          },
+          "seat_class": {
+            "type": "string",
+            "description": "座席",
+            "enum": [
+              "second_class",
+              "first_class",
+              "business",
+              "hard_sleeper",
+              "soft_sleeper"
+            ]
+          }
+        },
+        "required": [
+          "from_city",
+          "to_city"
+        ]
+      }
+    },
+    {
+      "name": "book_train",
+      "description": "下单预订火车/高铁票并付款；只查车次用 search_trains，退票用 cancel_train",
+      "risk": "high",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "from_city": {
+            "type": "string",
+            "description": "出发城市/车站"
+          },
+          "to_city": {
+            "type": "string",
+            "description": "到达城市/车站"
+          },
+          "date": {
+            "type": "string",
+            "description": "出发日期",
+            "format": "date"
+          },
+          "train_no": {
+            "type": "string",
+            "description": "车次号，如 G2"
+          },
+          "seat_class": {
+            "type": "string",
+            "description": "座席",
+            "enum": [
+              "second_class",
+              "first_class",
+              "business",
+              "hard_sleeper",
+              "soft_sleeper"
+            ]
+          },
+          "passengers": {
+            "type": "integer",
+            "description": "乘车人数"
+          }
+        },
+        "required": [
+          "from_city",
+          "to_city",
+          "date"
+        ]
+      }
+    },
+    {
+      "name": "cancel_train",
+      "description": "退掉已订火车/高铁票；机票退票用 cancel_flight",
+      "risk": "high",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "order_id": {
+            "type": "string",
+            "description": "火车票订单号"
+          },
+          "train_no": {
+            "type": "string",
+            "description": "车次号"
+          }
+        },
+        "required": [
+          "order_id"
+        ]
+      }
+    },
+    {
+      "name": "search_hotels",
+      "description": "按城市/区域/预算查询酒店列表比价，只查不订；下单用 book_hotel",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "city": {
+            "type": "string",
+            "description": "入住城市"
+          },
+          "check_in": {
+            "type": "string",
+            "description": "入住日期",
+            "format": "date"
+          },
+          "check_out": {
+            "type": "string",
+            "description": "离店日期",
+            "format": "date"
+          },
+          "max_price": {
+            "type": "number",
+            "description": "每晚预算上限（元）"
+          },
+          "star_level": {
+            "type": "integer",
+            "description": "星级 1-5"
+          },
+          "area": {
+            "type": "string",
+            "description": "区域/商圈/地标附近"
+          }
+        },
+        "required": [
+          "city"
+        ]
+      }
+    },
+    {
+      "name": "book_hotel",
+      "description": "下单预订酒店房间并付款；只查列表用 search_hotels，取消已订用 cancel_hotel",
+      "risk": "high",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "hotel_name": {
+            "type": "string",
+            "description": "酒店名称"
+          },
+          "city": {
+            "type": "string",
+            "description": "入住城市"
+          },
+          "check_in": {
+            "type": "string",
+            "description": "入住日期",
+            "format": "date"
+          },
+          "check_out": {
+            "type": "string",
+            "description": "离店日期",
+            "format": "date"
+          },
+          "room_type": {
+            "type": "string",
+            "description": "房型，如大床房/双床房"
+          },
+          "rooms": {
+            "type": "integer",
+            "description": "房间数"
+          },
+          "guests": {
+            "type": "integer",
+            "description": "入住人数"
+          }
+        },
+        "required": [
+          "hotel_name",
+          "check_in"
+        ]
+      }
+    },
+    {
+      "name": "cancel_hotel",
+      "description": "取消已预订的酒店订单；退机票/火车票分别用 cancel_flight/cancel_train",
+      "risk": "high",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "order_id": {
+            "type": "string",
+            "description": "酒店订单号"
+          },
+          "hotel_name": {
+            "type": "string",
+            "description": "酒店名称"
+          }
+        },
+        "required": [
+          "order_id"
+        ]
+      }
+    },
+    {
+      "name": "search_attractions",
+      "description": "查询某地景点列表与推荐排行；查单个景点开放时间/票价详情用 get_attraction_detail，买票用 buy_attraction_ticket",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "city": {
+            "type": "string",
+            "description": "目的地城市"
+          },
+          "keyword": {
+            "type": "string",
+            "description": "偏好关键词，如亲子/古镇/夜景"
+          },
+          "date": {
+            "type": "string",
+            "description": "游玩日期",
+            "format": "date"
+          }
+        },
+        "required": [
+          "city"
+        ]
+      }
+    },
+    {
+      "name": "get_attraction_detail",
+      "description": "查询单个景点的开放时间、门票价格、地址、预约要求等详情；找景点列表用 search_attractions",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "attraction_name": {
+            "type": "string",
+            "description": "景点名称"
+          },
+          "city": {
+            "type": "string",
+            "description": "所在城市"
+          }
+        },
+        "required": [
+          "attraction_name"
+        ]
+      }
+    },
+    {
+      "name": "plan_itinerary",
+      "description": "按天数/预算/偏好生成多日行程安排（景点顺序与时间分配）；只看现成攻略文章用 search_travel_guides，单点导航用 navigate_route",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "destination": {
+            "type": "string",
+            "description": "目的地"
+          },
+          "days": {
+            "type": "integer",
+            "description": "游玩天数"
+          },
+          "budget": {
+            "type": "number",
+            "description": "总预算（元）"
+          },
+          "preferences": {
+            "type": "string",
+            "description": "偏好，如亲子/美食/慢节奏"
+          },
+          "start_date": {
+            "type": "string",
+            "description": "出发日期",
+            "format": "date"
+          }
+        },
+        "required": [
+          "destination",
+          "days"
+        ]
+      }
+    },
+    {
+      "name": "get_weather",
+      "description": "查询某地某日天气预报与穿衣建议；查路况拥堵用 check_traffic",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "city": {
+            "type": "string",
+            "description": "城市"
+          },
+          "date": {
+            "type": "string",
+            "description": "日期，默认今天",
+            "format": "date"
+          }
+        },
+        "required": [
+          "city"
+        ]
+      }
+    },
+    {
+      "name": "search_restaurants",
+      "description": "查询目的地餐厅/美食推荐列表，只查不订座；订座用 book_restaurant",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "city": {
+            "type": "string",
+            "description": "城市"
+          },
+          "cuisine": {
+            "type": "string",
+            "description": "菜系，如火锅/日料"
+          },
+          "area": {
+            "type": "string",
+            "description": "区域/商圈"
+          },
+          "max_price_per_person": {
+            "type": "number",
+            "description": "人均预算上限（元）"
+          }
+        },
+        "required": [
+          "city"
+        ]
+      }
+    },
+    {
+      "name": "book_restaurant",
+      "description": "预订餐厅座位/包间；只找餐厅用 search_restaurants，取消订座用 cancel_restaurant",
+      "risk": "medium",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "restaurant_name": {
+            "type": "string",
+            "description": "餐厅名称"
+          },
+          "date": {
+            "type": "string",
+            "description": "用餐日期",
+            "format": "date"
+          },
+          "time": {
+            "type": "string",
+            "description": "用餐时间，如 18:30"
+          },
+          "guests": {
+            "type": "integer",
+            "description": "用餐人数"
+          },
+          "city": {
+            "type": "string",
+            "description": "城市"
+          }
+        },
+        "required": [
+          "restaurant_name",
+          "date"
+        ]
+      }
+    },
+    {
+      "name": "cancel_restaurant",
+      "description": "取消已预订的餐厅座位；取消酒店/机票用各自的 cancel 工具",
+      "risk": "medium",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "order_id": {
+            "type": "string",
+            "description": "订座订单号"
+          },
+          "restaurant_name": {
+            "type": "string",
+            "description": "餐厅名称"
+          }
+        },
+        "required": [
+          "order_id"
+        ]
+      }
+    },
+    {
+      "name": "hail_ride",
+      "description": "市内即时打车下单（网约车）；机场/车站接送机专车用 book_airport_transfer，只查路线走法用 navigate_route",
+      "risk": "medium",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "pickup": {
+            "type": "string",
+            "description": "上车地点"
+          },
+          "dropoff": {
+            "type": "string",
+            "description": "下车地点"
+          },
+          "car_type": {
+            "type": "string",
+            "description": "车型",
+            "enum": [
+              "economy",
+              "comfort",
+              "business",
+              "six_seat"
+            ]
+          }
+        },
+        "required": [
+          "pickup",
+          "dropoff"
+        ]
+      }
+    },
+    {
+      "name": "cancel_ride",
+      "description": "取消已叫的网约车订单；取消接送机用 cancel_airport_transfer（如有）或联系客服",
+      "risk": "medium",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "order_id": {
+            "type": "string",
+            "description": "打车订单号"
+          }
+        },
+        "required": [
+          "order_id"
+        ]
+      }
+    },
+    {
+      "name": "rent_car",
+      "description": "预订自驾租车（取还车门店与车型）；打车用 hail_ride，包车接送机用 book_airport_transfer",
+      "risk": "medium",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "city": {
+            "type": "string",
+            "description": "取车城市"
+          },
+          "pickup_date": {
+            "type": "string",
+            "description": "取车日期",
+            "format": "date"
+          },
+          "return_date": {
+            "type": "string",
+            "description": "还车日期",
+            "format": "date"
+          },
+          "car_type": {
+            "type": "string",
+            "description": "车型，如 SUV/轿车/新能源"
+          }
+        },
+        "required": [
+          "city",
+          "pickup_date"
+        ]
+      }
+    },
+    {
+      "name": "buy_attraction_ticket",
+      "description": "购买景点门票并出票；只查票价/开放时间用 get_attraction_detail，退票用 cancel_attraction_ticket",
+      "risk": "high",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "attraction_name": {
+            "type": "string",
+            "description": "景点名称"
+          },
+          "date": {
+            "type": "string",
+            "description": "游玩日期",
+            "format": "date"
+          },
+          "quantity": {
+            "type": "integer",
+            "description": "票数"
+          },
+          "ticket_type": {
+            "type": "string",
+            "description": "票种",
+            "enum": [
+              "adult",
+              "child",
+              "senior",
+              "student"
+            ]
+          }
+        },
+        "required": [
+          "attraction_name",
+          "date"
+        ]
+      }
+    },
+    {
+      "name": "cancel_attraction_ticket",
+      "description": "退掉已买的景点门票；退机票/酒店用各自 cancel 工具",
+      "risk": "high",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "order_id": {
+            "type": "string",
+            "description": "门票订单号"
+          },
+          "attraction_name": {
+            "type": "string",
+            "description": "景点名称"
+          }
+        },
+        "required": [
+          "order_id"
+        ]
+      }
+    },
+    {
+      "name": "apply_visa",
+      "description": "提交/预约签证办理申请（填表、约面签）；查已递交申请进度用 check_visa_status",
+      "risk": "medium",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "country": {
+            "type": "string",
+            "description": "目的国家"
+          },
+          "visa_type": {
+            "type": "string",
+            "description": "签证类型，如旅游/商务"
+          },
+          "applicants": {
+            "type": "integer",
+            "description": "申请人数量"
+          }
+        },
+        "required": [
+          "country"
+        ]
+      }
+    },
+    {
+      "name": "check_visa_status",
+      "description": "查询已递交签证申请的审理进度；新办签证用 apply_visa",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "country": {
+            "type": "string",
+            "description": "目的国家"
+          },
+          "application_id": {
+            "type": "string",
+            "description": "申请编号"
+          }
+        },
+        "required": [
+          "country"
+        ]
+      }
+    },
+    {
+      "name": "buy_travel_insurance",
+      "description": "购买旅行保险（医疗/延误/行李保障）并付款出单；查行李额规定用 check_baggage_policy",
+      "risk": "high",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "destination": {
+            "type": "string",
+            "description": "目的地"
+          },
+          "start_date": {
+            "type": "string",
+            "description": "保障开始日期",
+            "format": "date"
+          },
+          "end_date": {
+            "type": "string",
+            "description": "保障结束日期",
+            "format": "date"
+          },
+          "travelers": {
+            "type": "integer",
+            "description": "被保险人数"
+          },
+          "plan": {
+            "type": "string",
+            "description": "保障计划，如基础/全面"
+          }
+        },
+        "required": [
+          "destination",
+          "start_date"
+        ]
+      }
+    },
+    {
+      "name": "currency_convert",
+      "description": "汇率换算金额（查汇率或换算）；实际购汇/付款不在本工具范围",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "amount": {
+            "type": "number",
+            "description": "金额"
+          },
+          "from_currency": {
+            "type": "string",
+            "description": "源货币代码，如 USD/CNY/JPY"
+          },
+          "to_currency": {
+            "type": "string",
+            "description": "目标货币代码"
+          }
+        },
+        "required": [
+          "from_currency",
+          "to_currency"
+        ]
+      }
+    },
+    {
+      "name": "translate_phrase",
+      "description": "旅行场景短句翻译（问路/点菜/入住等常用语）；整篇文档翻译不在本工具范围",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "要翻译的短句"
+          },
+          "target_language": {
+            "type": "string",
+            "description": "目标语言，如日语/英语"
+          }
+        },
+        "required": [
+          "text",
+          "target_language"
+        ]
+      }
+    },
+    {
+      "name": "navigate_route",
+      "description": "规划从 A 到 B 的路线与交通方式（公交/地铁/步行/自驾时长）；真正叫车下单用 hail_ride",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "origin": {
+            "type": "string",
+            "description": "出发地"
+          },
+          "destination": {
+            "type": "string",
+            "description": "目的地"
+          },
+          "mode": {
+            "type": "string",
+            "description": "出行方式",
+            "enum": [
+              "transit",
+              "driving",
+              "walking",
+              "cycling"
+            ]
+          }
+        },
+        "required": [
+          "origin",
+          "destination"
+        ]
+      }
+    },
+    {
+      "name": "check_traffic",
+      "description": "查询某路段/区域实时拥堵与限行情况；查天气用 get_weather，规划完整路线用 navigate_route",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "city": {
+            "type": "string",
+            "description": "城市"
+          },
+          "road": {
+            "type": "string",
+            "description": "路段/道路名"
+          }
+        },
+        "required": [
+          "city"
+        ]
+      }
+    },
+    {
+      "name": "find_nearby",
+      "description": "查找当前位置或某地点附近的设施：厕所、药店、ATM、加油站、充电桩等；找餐厅用 search_restaurants、找景点用 search_attractions",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "facility_type": {
+            "type": "string",
+            "description": "设施类型，如药店/厕所/ATM"
+          },
+          "location": {
+            "type": "string",
+            "description": "参照地点，默认当前位置"
+          },
+          "radius_m": {
+            "type": "integer",
+            "description": "搜索半径（米）"
+          }
+        },
+        "required": [
+          "facility_type"
+        ]
+      }
+    },
+    {
+      "name": "set_travel_reminder",
+      "description": "设置出行相关提醒（出发、值机、退房等到点通知）；查订单本身用 list_my_trips/get_order_detail",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "提醒内容"
+          },
+          "remind_at": {
+            "type": "string",
+            "description": "提醒时间",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "title",
+          "remind_at"
+        ]
+      }
+    },
+    {
+      "name": "list_my_trips",
+      "description": "列出我的全部出行订单/行程（机票酒店门票等）；查单个订单详情用 get_order_detail",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "description": "订单状态过滤",
+            "enum": [
+              "upcoming",
+              "completed",
+              "cancelled",
+              "all"
+            ]
+          },
+          "date_from": {
+            "type": "string",
+            "description": "起始日期",
+            "format": "date"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "get_order_detail",
+      "description": "查询单个订单详情（金额、状态、凭证）；列订单用 list_my_trips，申请退款用 request_refund",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "order_id": {
+            "type": "string",
+            "description": "订单号"
+          }
+        },
+        "required": [
+          "order_id"
+        ]
+      }
+    },
+    {
+      "name": "request_refund",
+      "description": "对已取消/异常订单申请退款或查询退款到账进度；取消订单本身用各 cancel 工具",
+      "risk": "high",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "order_id": {
+            "type": "string",
+            "description": "订单号"
+          },
+          "reason": {
+            "type": "string",
+            "description": "退款原因"
+          }
+        },
+        "required": [
+          "order_id"
+        ]
+      }
+    },
+    {
+      "name": "contact_customer_service",
+      "description": "转接人工客服处理投诉/异常（航班取消改签纠纷等）；自助查订单用 get_order_detail",
+      "risk": "medium",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "topic": {
+            "type": "string",
+            "description": "问题主题"
+          },
+          "order_id": {
+            "type": "string",
+            "description": "相关订单号"
+          }
+        },
+        "required": [
+          "topic"
+        ]
+      }
+    },
+    {
+      "name": "search_travel_guides",
+      "description": "搜索现成旅行攻略/游记文章供参考；要生成专属多日行程用 plan_itinerary",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "destination": {
+            "type": "string",
+            "description": "目的地"
+          },
+          "keyword": {
+            "type": "string",
+            "description": "关键词，如避坑/小众/美食"
+          }
+        },
+        "required": [
+          "destination"
+        ]
+      }
+    },
+    {
+      "name": "book_airport_transfer",
+      "description": "预订机场/高铁站接送机专车（按航班号接机）；市内普通打车用 hail_ride",
+      "risk": "medium",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "airport": {
+            "type": "string",
+            "description": "机场/车站名称"
+          },
+          "direction": {
+            "type": "string",
+            "description": "接机还是送机",
+            "enum": [
+              "pickup",
+              "dropoff"
+            ]
+          },
+          "date": {
+            "type": "string",
+            "description": "用车日期",
+            "format": "date"
+          },
+          "time": {
+            "type": "string",
+            "description": "用车时间"
+          },
+          "flight_no": {
+            "type": "string",
+            "description": "航班号"
+          },
+          "address": {
+            "type": "string",
+            "description": "接送地址"
+          },
+          "passengers": {
+            "type": "integer",
+            "description": "乘车人数"
+          }
+        },
+        "required": [
+          "airport",
+          "direction"
+        ]
+      }
+    },
+    {
+      "name": "check_baggage_policy",
+      "description": "查询航空公司行李额/托运与随身行李规定；买保险用 buy_travel_insurance",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "airline": {
+            "type": "string",
+            "description": "航空公司"
+          },
+          "cabin_class": {
+            "type": "string",
+            "description": "舱位",
+            "enum": [
+              "economy",
+              "business",
+              "first"
+            ]
+          }
+        },
+        "required": [
+          "airline"
+        ]
+      }
+    },
+    {
+      "name": "add_travel_companion",
+      "description": "添加/维护同行出行人信息（姓名证件，供订票选人）；实际订票用 book_flight/book_train",
+      "risk": "medium",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "出行人姓名"
+          },
+          "id_type": {
+            "type": "string",
+            "description": "证件类型",
+            "enum": [
+              "id_card",
+              "passport"
+            ]
+          },
+          "phone": {
+            "type": "string",
+            "description": "手机号"
+          }
+        },
+        "required": [
+          "name"
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,124 @@
+{"text": "我想听歌", "intent": "play_music"}
+{"text": "放一首稻香", "intent": "play_music"}
+{"text": "来点音乐吧", "intent": "play_music"}
+{"text": "播放林俊杰的歌", "intent": "play_music"}
+{"text": "放首歌听听", "intent": "play_music"}
+{"text": "来一首夜曲", "intent": "play_music"}
+{"text": "我想听周杰伦", "intent": "play_music"}
+{"text": "放歌", "intent": "play_music"}
+{"text": "给我放一首小幸运", "intent": "play_music"}
+{"text": "听歌", "intent": "play_music"}
+{"text": "暂停一下", "intent": "pause_music"}
+{"text": "先停一下", "intent": "pause_music"}
+{"text": "别放了", "intent": "pause_music"}
+{"text": "暂停播放", "intent": "pause_music"}
+{"text": "停一下吧", "intent": "pause_music"}
+{"text": "先暂停", "intent": "pause_music"}
+{"text": "把音乐停一下", "intent": "pause_music"}
+{"text": "暂停", "intent": "pause_music"}
+{"text": "别放了太吵", "intent": "pause_music"}
+{"text": "停一下，我接个电话", "intent": "pause_music"}
+{"text": "下一首", "intent": "next_track"}
+{"text": "切歌", "intent": "next_track"}
+{"text": "换一首听听", "intent": "next_track"}
+{"text": "下一首歌", "intent": "next_track"}
+{"text": "切到下一首", "intent": "next_track"}
+{"text": "换一首", "intent": "next_track"}
+{"text": "这首不好听，下一首", "intent": "next_track"}
+{"text": "切歌吧", "intent": "next_track"}
+{"text": "换一首别的", "intent": "next_track"}
+{"text": "下一首谢谢", "intent": "next_track"}
+{"text": "音量大一点", "intent": "set_volume", "slots": {"direction": "大一点"}}
+{"text": "声音太小了", "intent": "set_volume"}
+{"text": "把音量调到50", "intent": "set_volume", "slots": {"level": 50}}
+{"text": "大声点", "intent": "set_volume"}
+{"text": "小声点，孩子睡了", "intent": "set_volume"}
+{"text": "音量调低一点", "intent": "set_volume", "slots": {"direction": "调低"}}
+{"text": "太吵了", "intent": "set_volume"}
+{"text": "听不清，声音大一点", "intent": "set_volume", "slots": {"direction": "大一点"}}
+{"text": "把音量调到20", "intent": "set_volume", "slots": {"level": 20}}
+{"text": "声音小一点", "intent": "set_volume", "slots": {"direction": "小一点"}}
+{"text": "北京今天天气怎么样", "intent": "query_weather", "slots": {"city": "北京"}}
+{"text": "上海明天会下雨吗", "intent": "query_weather", "slots": {"city": "上海"}}
+{"text": "今天天气怎么样", "intent": "query_weather"}
+{"text": "广州气温多少", "intent": "query_weather", "slots": {"city": "广州"}}
+{"text": "深圳热不热", "intent": "query_weather", "slots": {"city": "深圳"}}
+{"text": "明天出门要带伞吗", "intent": "query_weather"}
+{"text": "成都冷不冷", "intent": "query_weather", "slots": {"city": "成都"}}
+{"text": "杭州今天温度多少", "intent": "query_weather", "slots": {"city": "杭州"}}
+{"text": "武汉下雨吗", "intent": "query_weather", "slots": {"city": "武汉"}}
+{"text": "西安天气如何", "intent": "query_weather", "slots": {"city": "西安"}}
+{"text": "定个明天早上7点的闹钟", "intent": "set_alarm", "slots": {"time": "2026-12-14T07:00"}}
+{"text": "叫我明天6点起床", "intent": "set_alarm", "slots": {"time": "2026-12-14T06:00"}}
+{"text": "提醒我下午3点开会", "intent": "set_alarm", "slots": {"time": "2026-12-13T15:00"}}
+{"text": "定一个8点30分的闹钟", "intent": "set_alarm", "slots": {"time": "2026-12-13T08:30"}}
+{"text": "明天早上7点叫醒我", "intent": "set_alarm", "slots": {"time": "2026-12-14T07:00"}}
+{"text": "设个闹钟", "intent": "set_alarm"}
+{"text": "提醒我晚上9点吃药", "intent": "set_alarm", "slots": {"time": "2026-12-13T21:00"}}
+{"text": "今晚10点提醒我关窗", "intent": "set_alarm", "slots": {"time": "2026-12-13T22:00"}}
+{"text": "定闹钟，明天5点半", "intent": "set_alarm"}
+{"text": "叫我起床，明早6点", "intent": "set_alarm"}
+{"text": "打开空调", "intent": "home_switch", "slots": {"device": "空调", "action": "打开"}}
+{"text": "把灯关掉", "intent": "home_switch", "slots": {"device": "灯", "action": "关掉"}}
+{"text": "关电视", "intent": "home_switch", "slots": {"device": "电视", "action": "关"}}
+{"text": "打开客厅的灯", "intent": "home_switch", "slots": {"device": "灯", "action": "打开"}}
+{"text": "把窗帘关上", "intent": "home_switch", "slots": {"device": "窗帘", "action": "关上"}}
+{"text": "开启热水器", "intent": "home_switch", "slots": {"device": "热水器", "action": "开启"}}
+{"text": "关一下风扇", "intent": "home_switch", "slots": {"device": "风扇", "action": "关"}}
+{"text": "开空调吧，太热了", "intent": "home_switch", "slots": {"device": "空调", "action": "开"}}
+{"text": "关闭电视", "intent": "home_switch", "slots": {"device": "电视", "action": "关闭"}}
+{"text": "把空调关掉", "intent": "home_switch", "slots": {"device": "空调", "action": "关掉"}}
+{"text": "现在几点了", "intent": "query_time"}
+{"text": "今天星期几", "intent": "query_time"}
+{"text": "今天几号", "intent": "query_time"}
+{"text": "现在什么时间", "intent": "query_time"}
+{"text": "几点了", "intent": "query_time"}
+{"text": "今天是星期几", "intent": "query_time"}
+{"text": "现在几点", "intent": "query_time"}
+{"text": "今天几号了", "intent": "query_time"}
+{"text": "告诉我现在的时间", "intent": "query_time"}
+{"text": "星期几了今天", "intent": "query_time"}
+{"text": "播报一下新闻", "intent": "play_news"}
+{"text": "今天有什么新闻", "intent": "play_news"}
+{"text": "听听新闻", "intent": "play_news"}
+{"text": "放新闻", "intent": "play_news"}
+{"text": "来段新闻", "intent": "play_news"}
+{"text": "播报新闻", "intent": "play_news"}
+{"text": "有什么大新闻", "intent": "play_news"}
+{"text": "听新闻", "intent": "play_news"}
+{"text": "今日新闻播报", "intent": "play_news"}
+{"text": "讲讲新闻", "intent": "play_news"}
+{"text": "你好", "intent": "smalltalk"}
+{"text": "谢谢你", "intent": "smalltalk"}
+{"text": "你叫什么名字", "intent": "smalltalk"}
+{"text": "早上好", "intent": "smalltalk"}
+{"text": "晚安", "intent": "smalltalk"}
+{"text": "你是谁", "intent": "smalltalk"}
+{"text": "谢谢", "intent": "smalltalk"}
+{"text": "你好呀", "intent": "smalltalk"}
+{"text": "辛苦了谢谢", "intent": "smalltalk"}
+{"text": "你好，你叫什么", "intent": "smalltalk"}
+{"text": "今天股票涨了吗", "intent": null}
+{"text": "帮我写一封邮件", "intent": null}
+{"text": "订一张去北京的机票", "intent": null}
+{"text": "附近有什么好吃的", "intent": null}
+{"text": "翻译一下这句话", "intent": null}
+{"text": "给我讲个笑话", "intent": null}
+{"text": "查一下我的快递", "intent": null}
+{"text": "怎么做红烧肉", "intent": null}
+{"text": "帮我订个外卖", "intent": null}
+{"text": "附近的加油站在哪", "intent": null}
+{"text": "这道数学题怎么解", "intent": null}
+{"text": "帮我打个电话给妈妈", "intent": null}
+{"text": "晴天", "intent": "play_music", "slots": {"song": "晴天"}, "state": {"v": 1, "context": {"active_intent": "play_music", "slots": {}, "awaiting_slot": "song", "attempts": 0}}, "action": "execute"}
+{"text": "就听稻香吧", "intent": "play_music", "slots": {"song": "稻香"}, "state": {"v": 1, "context": {"active_intent": "play_music", "slots": {}, "awaiting_slot": "song", "attempts": 0}}, "action": "execute"}
+{"text": "周杰伦的", "intent": "play_music", "slots": {"song": "周杰伦的"}, "state": {"v": 1, "context": {"active_intent": "play_music", "slots": {}, "awaiting_slot": "song", "attempts": 0}}, "action": "execute"}
+{"text": "算了", "intent": null, "state": {"v": 1, "context": {"active_intent": "play_music", "slots": {}, "awaiting_slot": "song", "attempts": 0}}, "action": "fallback"}
+{"text": "打开空调", "intent": "home_switch", "slots": {"device": "空调"}, "state": {"v": 1, "context": {"active_intent": "play_music", "slots": {}, "awaiting_slot": "song", "attempts": 0}}}
+{"text": "北京", "intent": "query_weather", "slots": {"city": "北京"}, "state": {"v": 1, "context": {"active_intent": "query_weather", "slots": {}, "awaiting_slot": "city", "attempts": 0}}, "action": "execute"}
+{"text": "上海吧", "intent": "query_weather", "slots": {"city": "上海"}, "state": {"v": 1, "context": {"active_intent": "query_weather", "slots": {}, "awaiting_slot": "city", "attempts": 0}}, "action": "execute"}
+{"text": "明天早上7点", "intent": "set_alarm", "slots": {"time": "2026-12-14T07:00"}, "state": {"v": 1, "context": {"active_intent": "set_alarm", "slots": {}, "awaiting_slot": "time", "attempts": 0}}, "action": "execute"}
+{"text": "嗯嗯", "intent": "set_alarm", "state": {"v": 1, "context": {"active_intent": "set_alarm", "slots": {}, "awaiting_slot": "time", "attempts": 0}}, "action": "clarify"}
+{"text": "空调", "intent": "home_switch", "slots": {"device": "空调"}, "state": {"v": 1, "context": {"active_intent": "home_switch", "slots": {"action": "打开"}, "awaiting_slot": "device", "attempts": 0}}, "action": "execute"}
+{"text": "好", "intent": "home_switch", "slots": {"device": "空调"}, "state": {"v": 1, "context": {"pending_confirm": {"intent": "home_switch", "slots": {"device": "空调", "action": "打开"}}}}, "action": "execute"}
+{"text": "算了", "intent": null, "state": {"v": 1, "context": {"pending_confirm": {"intent": "home_switch", "slots": {"device": "空调", "action": "打开"}}}}, "action": "fallback"}

@@ -1,0 +1,929 @@
+{
+  "tools": [
+    {
+      "name": "send_email",
+      "description": "新写一封邮件发送给收件人;回复已有邮件用 reply_email,发即时消息用 send_message",
+      "risk": "high",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "to": {
+            "type": "string",
+            "description": "收件人姓名或邮箱"
+          },
+          "subject": {
+            "type": "string",
+            "description": "邮件主题"
+          },
+          "body": {
+            "type": "string",
+            "description": "邮件正文"
+          },
+          "cc": {
+            "type": "array",
+            "description": "抄送人列表",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "to",
+          "subject"
+        ]
+      }
+    },
+    {
+      "name": "reply_email",
+      "description": "回复一封已收到的邮件(在原线程内);全新邮件用 send_email",
+      "risk": "high",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "email_id": {
+            "type": "string",
+            "description": "邮件编号或可定位邮件的标识"
+          },
+          "body": {
+            "type": "string",
+            "description": "回复内容"
+          }
+        },
+        "required": [
+          "email_id"
+        ]
+      }
+    },
+    {
+      "name": "search_email",
+      "description": "按关键词/发件人搜索查找邮件;删邮件用 delete_email,归档用 archive_email",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "keyword": {
+            "type": "string",
+            "description": "搜索关键词或发件人"
+          }
+        },
+        "required": [
+          "keyword"
+        ]
+      }
+    },
+    {
+      "name": "delete_email",
+      "description": "删除一封邮件(移入已删除/彻底删除);保留但收起用 archive_email",
+      "risk": "high",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "email_id": {
+            "type": "string",
+            "description": "邮件编号或可定位邮件的标识"
+          },
+          "sender": {
+            "type": "string",
+            "description": "发件人,用于定位"
+          }
+        },
+        "required": [
+          "email_id"
+        ]
+      }
+    },
+    {
+      "name": "archive_email",
+      "description": "把邮件归档收起(不删除,可找回);彻底不要了用 delete_email",
+      "risk": "medium",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "email_id": {
+            "type": "string",
+            "description": "邮件编号或可定位邮件的标识"
+          },
+          "sender": {
+            "type": "string",
+            "description": "发件人,用于定位"
+          }
+        },
+        "required": [
+          "email_id"
+        ]
+      }
+    },
+    {
+      "name": "create_calendar_event",
+      "description": "创建日历日程/会议(定时间定主题,可邀人);只订会议室场地用 book_meeting_room,改已有会议时间用 reschedule_meeting",
+      "risk": "medium",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "日程/会议标题"
+          },
+          "start_time": {
+            "type": "string",
+            "description": "开始时间",
+            "format": "date-time"
+          },
+          "end_time": {
+            "type": "string",
+            "description": "结束时间",
+            "format": "date-time"
+          },
+          "attendees": {
+            "type": "array",
+            "description": "参会人列表",
+            "items": {
+              "type": "string"
+            }
+          },
+          "location": {
+            "type": "string",
+            "description": "地点"
+          }
+        },
+        "required": [
+          "title",
+          "start_time"
+        ]
+      }
+    },
+    {
+      "name": "query_calendar",
+      "description": "查询我的日历日程安排(某天/本周有什么会);新建日程用 create_calendar_event",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string",
+            "description": "要查的日期",
+            "format": "date"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "cancel_calendar_event",
+      "description": "取消一个已定的日程/会议(整场不要了);只是改时间用 reschedule_meeting",
+      "risk": "high",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "event_id": {
+            "type": "string",
+            "description": "日程编号"
+          },
+          "title": {
+            "type": "string",
+            "description": "日程标题,用于定位"
+          }
+        },
+        "required": [
+          "event_id"
+        ]
+      }
+    },
+    {
+      "name": "reschedule_meeting",
+      "description": "把已有会议改到另一个时间(会议保留);整场取消用 cancel_calendar_event,新建用 create_calendar_event",
+      "risk": "medium",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "event_id": {
+            "type": "string",
+            "description": "日程编号"
+          },
+          "new_start_time": {
+            "type": "string",
+            "description": "新的开始时间",
+            "format": "date-time"
+          },
+          "title": {
+            "type": "string",
+            "description": "会议标题,用于定位"
+          }
+        },
+        "required": [
+          "event_id",
+          "new_start_time"
+        ]
+      }
+    },
+    {
+      "name": "book_meeting_room",
+      "description": "预订会议室场地(占一个房间);查哪间空着用 query_meeting_room_availability,建会议日程邀人用 create_calendar_event",
+      "risk": "medium",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "start_time": {
+            "type": "string",
+            "description": "使用开始时间",
+            "format": "date-time"
+          },
+          "end_time": {
+            "type": "string",
+            "description": "使用结束时间",
+            "format": "date-time"
+          },
+          "capacity": {
+            "type": "integer",
+            "description": "需要容纳人数"
+          },
+          "room_name": {
+            "type": "string",
+            "description": "指定会议室名称"
+          }
+        },
+        "required": [
+          "start_time"
+        ]
+      }
+    },
+    {
+      "name": "query_meeting_room_availability",
+      "description": "查询某时段哪些会议室空闲;确定要订用 book_meeting_room",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "start_time": {
+            "type": "string",
+            "description": "查询时段开始",
+            "format": "date-time"
+          },
+          "capacity": {
+            "type": "integer",
+            "description": "需要容纳人数"
+          }
+        },
+        "required": [
+          "start_time"
+        ]
+      }
+    },
+    {
+      "name": "create_task",
+      "description": "创建一条待办任务(给自己或记录事项);派活给别人用 assign_task,查任务用 query_tasks",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "任务标题"
+          },
+          "due_date": {
+            "type": "string",
+            "description": "截止日期",
+            "format": "date"
+          },
+          "assignee": {
+            "type": "string",
+            "description": "负责人"
+          }
+        },
+        "required": [
+          "title"
+        ]
+      }
+    },
+    {
+      "name": "query_tasks",
+      "description": "查询我的待办任务列表/进度;新建用 create_task,标记完成用 complete_task",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "description": "任务状态",
+            "enum": [
+              "pending",
+              "in_progress",
+              "completed",
+              "overdue"
+            ]
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "complete_task",
+      "description": "把一条任务标记为已完成;新建任务用 create_task",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "description": "任务编号"
+          },
+          "title": {
+            "type": "string",
+            "description": "任务标题,用于定位"
+          }
+        },
+        "required": [
+          "task_id"
+        ]
+      }
+    },
+    {
+      "name": "assign_task",
+      "description": "把任务分派/指派给某位同事并通知对方;给自己建待办用 create_task",
+      "risk": "high",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "description": "任务编号"
+          },
+          "assignee": {
+            "type": "string",
+            "description": "被分派的同事姓名"
+          },
+          "title": {
+            "type": "string",
+            "description": "任务标题,用于定位"
+          }
+        },
+        "required": [
+          "task_id",
+          "assignee"
+        ]
+      }
+    },
+    {
+      "name": "create_document",
+      "description": "新建一份空白文档/表格/演示文稿;找已有文档用 search_document,写周报提交用 submit_weekly_report",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "文档标题"
+          },
+          "doc_type": {
+            "type": "string",
+            "description": "文档类型",
+            "enum": [
+              "doc",
+              "sheet",
+              "slides"
+            ]
+          }
+        },
+        "required": [
+          "title"
+        ]
+      }
+    },
+    {
+      "name": "search_document",
+      "description": "按关键词搜索查找已有文档;新建用 create_document,总结内容用 summarize_document",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "keyword": {
+            "type": "string",
+            "description": "搜索关键词"
+          }
+        },
+        "required": [
+          "keyword"
+        ]
+      }
+    },
+    {
+      "name": "share_document",
+      "description": "把文档分享给同事(授予查看/编辑权限);发邮件附件用 send_email,删文档用 delete_document",
+      "risk": "high",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "document_id": {
+            "type": "string",
+            "description": "文档编号"
+          },
+          "share_with": {
+            "type": "string",
+            "description": "分享给谁(姓名)"
+          },
+          "permission": {
+            "type": "string",
+            "description": "权限",
+            "enum": [
+              "view",
+              "edit"
+            ]
+          },
+          "title": {
+            "type": "string",
+            "description": "文档标题,用于定位"
+          }
+        },
+        "required": [
+          "document_id",
+          "share_with"
+        ]
+      }
+    },
+    {
+      "name": "delete_document",
+      "description": "删除一份文档(移入回收站/彻底删除);只是收起归档的邮件用 archive_email,文档分享用 share_document",
+      "risk": "high",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "document_id": {
+            "type": "string",
+            "description": "文档编号"
+          },
+          "title": {
+            "type": "string",
+            "description": "文档标题,用于定位"
+          }
+        },
+        "required": [
+          "document_id"
+        ]
+      }
+    },
+    {
+      "name": "summarize_document",
+      "description": "总结/提炼一份已有文档的要点;翻译文档用 translate_text,找文档用 search_document",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "document_id": {
+            "type": "string",
+            "description": "文档编号"
+          },
+          "title": {
+            "type": "string",
+            "description": "文档标题,用于定位"
+          }
+        },
+        "required": [
+          "document_id"
+        ]
+      }
+    },
+    {
+      "name": "translate_text",
+      "description": "把一段文本翻译成目标语言;总结长文用 summarize_document",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "待翻译文本"
+          },
+          "target_language": {
+            "type": "string",
+            "description": "目标语言,如 英文/日文"
+          }
+        },
+        "required": [
+          "text",
+          "target_language"
+        ]
+      }
+    },
+    {
+      "name": "query_attendance",
+      "description": "查询我的考勤记录(打卡/迟到/缺卡);请假用 apply_leave,查假期余额用 query_leave_balance",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "month": {
+            "type": "string",
+            "description": "查询月份,格式 YYYY-MM"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "apply_leave",
+      "description": "提交请假申请(年假/病假/事假等,送审批);查还剩多少假用 query_leave_balance,查打卡用 query_attendance",
+      "risk": "high",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "leave_type": {
+            "type": "string",
+            "description": "假期类型",
+            "enum": [
+              "annual",
+              "sick",
+              "personal",
+              "marriage",
+              "maternity",
+              "compensatory"
+            ]
+          },
+          "start_date": {
+            "type": "string",
+            "description": "请假开始日期",
+            "format": "date"
+          },
+          "end_date": {
+            "type": "string",
+            "description": "请假结束日期",
+            "format": "date"
+          },
+          "reason": {
+            "type": "string",
+            "description": "请假原因"
+          }
+        },
+        "required": [
+          "leave_type",
+          "start_date"
+        ]
+      }
+    },
+    {
+      "name": "query_leave_balance",
+      "description": "查询假期余额(年假/调休还剩几天);真正请假用 apply_leave",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "leave_type": {
+            "type": "string",
+            "description": "假期类型",
+            "enum": [
+              "annual",
+              "sick",
+              "personal",
+              "marriage",
+              "maternity",
+              "compensatory"
+            ]
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "approve_request",
+      "description": "审批通过一条待我审批的申请(请假/报销/权限等);驳回用 reject_request,自己提交报销用 submit_expense",
+      "risk": "high",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "request_id": {
+            "type": "string",
+            "description": "申请编号"
+          },
+          "comment": {
+            "type": "string",
+            "description": "审批意见"
+          }
+        },
+        "required": [
+          "request_id"
+        ]
+      }
+    },
+    {
+      "name": "reject_request",
+      "description": "审批驳回/拒绝一条待审批申请;通过用 approve_request",
+      "risk": "high",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "request_id": {
+            "type": "string",
+            "description": "申请编号"
+          },
+          "reason": {
+            "type": "string",
+            "description": "驳回原因"
+          }
+        },
+        "required": [
+          "request_id"
+        ]
+      }
+    },
+    {
+      "name": "submit_expense",
+      "description": "提交费用报销单(填金额/类型/发票送审批);查报销到哪步用 query_expense_progress",
+      "risk": "high",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "amount": {
+            "type": "number",
+            "description": "报销金额(元)"
+          },
+          "expense_type": {
+            "type": "string",
+            "description": "费用类型",
+            "enum": [
+              "travel",
+              "meal",
+              "transport",
+              "office_supplies",
+              "other"
+            ]
+          },
+          "expense_date": {
+            "type": "string",
+            "description": "费用发生日期",
+            "format": "date"
+          }
+        },
+        "required": [
+          "amount",
+          "expense_type"
+        ]
+      }
+    },
+    {
+      "name": "query_expense_progress",
+      "description": "查询已提交报销单的审批/打款进度;新提交报销用 submit_expense",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "expense_id": {
+            "type": "string",
+            "description": "报销单编号"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "query_payslip",
+      "description": "查询我的工资条/薪资明细;报销进度用 query_expense_progress,考勤用 query_attendance",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "month": {
+            "type": "string",
+            "description": "查询月份,格式 YYYY-MM"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "apply_business_trip",
+      "description": "提交出差申请(目的地/时间/事由送审批);出差费用报销用 submit_expense,请假用 apply_leave",
+      "risk": "high",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "destination": {
+            "type": "string",
+            "description": "出差目的地城市"
+          },
+          "start_date": {
+            "type": "string",
+            "description": "出发日期",
+            "format": "date"
+          },
+          "end_date": {
+            "type": "string",
+            "description": "返回日期",
+            "format": "date"
+          },
+          "purpose": {
+            "type": "string",
+            "description": "出差事由"
+          }
+        },
+        "required": [
+          "destination",
+          "start_date"
+        ]
+      }
+    },
+    {
+      "name": "query_company_policy",
+      "description": "查询公司制度/规章(报销标准/考勤规则/福利政策等);查自己的假期余额用 query_leave_balance",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "topic": {
+            "type": "string",
+            "description": "制度主题,如 报销标准/加班"
+          }
+        },
+        "required": [
+          "topic"
+        ]
+      }
+    },
+    {
+      "name": "search_contacts",
+      "description": "查找同事的联系方式/部门/工位;给同事发消息用 send_message,发邮件用 send_email",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "同事姓名"
+          }
+        },
+        "required": [
+          "name"
+        ]
+      }
+    },
+    {
+      "name": "send_message",
+      "description": "给同事发一条即时消息(IM/企业微信/钉钉);正式邮件用 send_email,拉群用 create_group_chat",
+      "risk": "high",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "recipient": {
+            "type": "string",
+            "description": "收消息的同事姓名"
+          },
+          "content": {
+            "type": "string",
+            "description": "消息内容"
+          }
+        },
+        "required": [
+          "recipient",
+          "content"
+        ]
+      }
+    },
+    {
+      "name": "create_group_chat",
+      "description": "新建一个群聊并拉人进群;给单个人发消息用 send_message",
+      "risk": "high",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "group_name": {
+            "type": "string",
+            "description": "群名称"
+          },
+          "members": {
+            "type": "array",
+            "description": "群成员姓名列表",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "group_name"
+        ]
+      }
+    },
+    {
+      "name": "schedule_reminder",
+      "description": "设置一个定时提醒(到点提醒我做某事);建日历会议用 create_calendar_event,建待办用 create_task",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "提醒内容"
+          },
+          "remind_time": {
+            "type": "string",
+            "description": "提醒时间",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "title",
+          "remind_time"
+        ]
+      }
+    },
+    {
+      "name": "query_announcement",
+      "description": "查看公司公告/通知;查制度条文用 query_company_policy,查邮件用 search_email",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "keyword": {
+            "type": "string",
+            "description": "公告关键词"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "submit_weekly_report",
+      "description": "提交本周周报给上级;新建普通文档用 create_document",
+      "risk": "high",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "content": {
+            "type": "string",
+            "description": "周报内容"
+          },
+          "week": {
+            "type": "string",
+            "description": "周报所属周,如 2026-W50"
+          }
+        },
+        "required": [
+          "content"
+        ]
+      }
+    },
+    {
+      "name": "request_it_support",
+      "description": "提交 IT 报修/技术支持工单(电脑/网络/账号故障);重置密码走 reset_password,申请系统权限用 apply_access_permission",
+      "risk": "medium",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "issue": {
+            "type": "string",
+            "description": "故障描述"
+          },
+          "urgency": {
+            "type": "string",
+            "description": "紧急程度",
+            "enum": [
+              "low",
+              "normal",
+              "high"
+            ]
+          }
+        },
+        "required": [
+          "issue"
+        ]
+      }
+    },
+    {
+      "name": "reset_password",
+      "description": "重置我的账号密码(邮箱/VPN/系统登录密码);电脑故障报修用 request_it_support,申请新系统权限用 apply_access_permission",
+      "risk": "high",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "account": {
+            "type": "string",
+            "description": "要重置的账号,如 邮箱/VPN"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "apply_access_permission",
+      "description": "申请某个系统/数据的访问权限(送审批);已有账号忘密码用 reset_password",
+      "risk": "medium",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "system_name": {
+            "type": "string",
+            "description": "系统名称"
+          },
+          "reason": {
+            "type": "string",
+            "description": "申请理由"
+          },
+          "duration_days": {
+            "type": "integer",
+            "description": "申请天数"
+          }
+        },
+        "required": [
+          "system_name"
+        ]
+      }
+    }
+  ]
+}

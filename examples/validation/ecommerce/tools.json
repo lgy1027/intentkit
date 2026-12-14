@@ -1,0 +1,863 @@
+{
+  "tools": [
+    {
+      "name": "query_order",
+      "description": "查询单个订单的状态与详情(是否付款/发货/签收、金额、商品清单);只问快递走到哪、派送进度用 query_logistics,看全部订单用 list_orders",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "order_id": {
+            "type": "string",
+            "description": "订单编号,原文如 AB123456"
+          }
+        },
+        "required": [
+          "order_id"
+        ]
+      }
+    },
+    {
+      "name": "query_logistics",
+      "description": "查询单个订单的快递物流轨迹与派送进度(到哪个网点、预计送达);问订单本身状态/金额用 query_order,催派送用 urge_delivery",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "order_id": {
+            "type": "string",
+            "description": "订单编号,原文如 AB123456"
+          }
+        },
+        "required": [
+          "order_id"
+        ]
+      }
+    },
+    {
+      "name": "list_orders",
+      "description": "列出我的订单列表,可按状态筛选;查某一个订单详情用 query_order",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "description": "订单状态筛选",
+            "enum": [
+              "pending_payment",
+              "pending_shipment",
+              "shipped",
+              "completed",
+              "cancelled",
+              "after_sales"
+            ]
+          },
+          "limit": {
+            "type": "integer",
+            "description": "最多返回条数"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "cancel_order",
+      "description": "取消尚未发货的订单并释放库存/退款;已发货想退用 apply_return_refund,只退款不退货用 apply_refund",
+      "risk": "high",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "order_id": {
+            "type": "string",
+            "description": "订单编号,原文如 AB123456"
+          },
+          "reason": {
+            "type": "string",
+            "description": "取消原因"
+          }
+        },
+        "required": [
+          "order_id"
+        ]
+      }
+    },
+    {
+      "name": "apply_refund",
+      "description": "申请仅退款(未收到货,或与商家协商不退货只退钱);已收到货要把商品寄回用 apply_return_refund,查退款到账进度用 query_refund_progress",
+      "risk": "high",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "order_id": {
+            "type": "string",
+            "description": "订单编号,原文如 AB123456"
+          },
+          "amount": {
+            "type": "number",
+            "description": "申请退款金额(元)"
+          },
+          "reason": {
+            "type": "string",
+            "description": "退款原因"
+          }
+        },
+        "required": [
+          "order_id"
+        ]
+      }
+    },
+    {
+      "name": "apply_return_refund",
+      "description": "申请退货退款(已收到货,把商品寄回后退款);不寄回只退钱用 apply_refund,换同款/尺码用 apply_exchange",
+      "risk": "high",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "order_id": {
+            "type": "string",
+            "description": "订单编号,原文如 AB123456"
+          },
+          "reason": {
+            "type": "string",
+            "description": "退货原因"
+          },
+          "pickup_address": {
+            "type": "string",
+            "description": "上门取件地址"
+          }
+        },
+        "required": [
+          "order_id"
+        ]
+      }
+    },
+    {
+      "name": "query_refund_progress",
+      "description": "查询已申请退款的处理/到账进度;新申请退款用 apply_refund 或 apply_return_refund",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "order_id": {
+            "type": "string",
+            "description": "订单编号,原文如 AB123456"
+          }
+        },
+        "required": [
+          "order_id"
+        ]
+      }
+    },
+    {
+      "name": "apply_exchange",
+      "description": "申请换货(换尺码/颜色/同款新品,不退钱);退钱寄回用 apply_return_refund,坏了维修用 apply_repair",
+      "risk": "medium",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "order_id": {
+            "type": "string",
+            "description": "订单编号,原文如 AB123456"
+          },
+          "target_sku": {
+            "type": "string",
+            "description": "想换成的规格,如 L码/黑色"
+          },
+          "reason": {
+            "type": "string",
+            "description": "换货原因"
+          }
+        },
+        "required": [
+          "order_id"
+        ]
+      }
+    },
+    {
+      "name": "modify_shipping_address",
+      "description": "修改未发货订单的收货地址;只改收件人姓名/电话用 modify_receiver_info,已发货改派送时间用 reschedule_delivery",
+      "risk": "medium",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "order_id": {
+            "type": "string",
+            "description": "订单编号,原文如 AB123456"
+          },
+          "new_address": {
+            "type": "string",
+            "description": "新的完整收货地址"
+          }
+        },
+        "required": [
+          "order_id",
+          "new_address"
+        ]
+      }
+    },
+    {
+      "name": "modify_receiver_info",
+      "description": "修改订单收件人姓名或联系电话(地址不变);改地址用 modify_shipping_address",
+      "risk": "medium",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "order_id": {
+            "type": "string",
+            "description": "订单编号,原文如 AB123456"
+          },
+          "new_name": {
+            "type": "string",
+            "description": "新的收件人姓名"
+          },
+          "new_phone": {
+            "type": "string",
+            "description": "新的收件人手机号",
+            "format": "phone"
+          }
+        },
+        "required": [
+          "order_id"
+        ]
+      }
+    },
+    {
+      "name": "urge_shipment",
+      "description": "催促商家尽快发货(订单还没发出);已发货催快递派送用 urge_delivery",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "order_id": {
+            "type": "string",
+            "description": "订单编号,原文如 AB123456"
+          }
+        },
+        "required": [
+          "order_id"
+        ]
+      }
+    },
+    {
+      "name": "urge_delivery",
+      "description": "催促快递尽快派送(包裹已在途/已到网点);还没发货催商家用 urge_shipment,只看轨迹用 query_logistics",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "order_id": {
+            "type": "string",
+            "description": "订单编号,原文如 AB123456"
+          }
+        },
+        "required": [
+          "order_id"
+        ]
+      }
+    },
+    {
+      "name": "query_product",
+      "description": "查询某个具体商品的详情/参数/规格/价格;泛泛找一类商品用 search_product,查有没有货用 query_stock,两款对比用 compare_products",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "product_name": {
+            "type": "string",
+            "description": "商品名称或品类名,取用户原话中的说法"
+          },
+          "product_id": {
+            "type": "string",
+            "description": "商品编号"
+          }
+        },
+        "required": [
+          "product_name"
+        ]
+      }
+    },
+    {
+      "name": "search_product",
+      "description": "按关键词搜索/推荐一类商品;问某个已确定商品的详情用 query_product",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "keyword": {
+            "type": "string",
+            "description": "搜索关键词"
+          },
+          "max_price": {
+            "type": "number",
+            "description": "价格上限(元)"
+          },
+          "sort_by": {
+            "type": "string",
+            "description": "排序方式",
+            "enum": [
+              "price_asc",
+              "price_desc",
+              "sales",
+              "rating"
+            ]
+          }
+        },
+        "required": [
+          "keyword"
+        ]
+      }
+    },
+    {
+      "name": "compare_products",
+      "description": "对比两款以上商品的参数/价格/优缺点;只看一款详情用 query_product",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "product_names": {
+            "type": "array",
+            "description": "要对比的商品名称列表",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "product_names"
+        ]
+      }
+    },
+    {
+      "name": "query_stock",
+      "description": "查询商品库存/是否有货/何时补货;问价格参数用 query_product",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "product_name": {
+            "type": "string",
+            "description": "商品名称或品类名,取用户原话中的说法"
+          },
+          "sku": {
+            "type": "string",
+            "description": "具体规格,如 256G/黑色"
+          }
+        },
+        "required": [
+          "product_name"
+        ]
+      }
+    },
+    {
+      "name": "query_promotion",
+      "description": "查询当前优惠活动/满减/大促规则与时间;查我已有的券用 query_coupon,领新券用 claim_coupon",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "product_name": {
+            "type": "string",
+            "description": "商品名称或品类名,取用户原话中的说法"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "query_coupon",
+      "description": "查询我账户里已有的优惠券(面额/门槛/过期时间);领新券用 claim_coupon,问活动规则用 query_promotion",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "description": "券状态",
+            "enum": [
+              "unused",
+              "used",
+              "expired"
+            ]
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "claim_coupon",
+      "description": "领取一张新的优惠券到账户;查已有券用 query_coupon",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "coupon_name": {
+            "type": "string",
+            "description": "要领取的券,如 满200减30券"
+          }
+        },
+        "required": [
+          "coupon_name"
+        ]
+      }
+    },
+    {
+      "name": "query_points",
+      "description": "查询我的积分余额与到期情况;用积分换东西用 redeem_points,查现金余额用 query_balance",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      }
+    },
+    {
+      "name": "redeem_points",
+      "description": "用积分兑换商品/优惠券/权益(消耗积分);只查积分多少用 query_points",
+      "risk": "high",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "points": {
+            "type": "integer",
+            "description": "要使用的积分数量"
+          },
+          "reward_name": {
+            "type": "string",
+            "description": "想兑换的奖品/权益名称"
+          }
+        },
+        "required": [
+          "points"
+        ]
+      }
+    },
+    {
+      "name": "query_balance",
+      "description": "查询账户余额/购物金/红包金额;积分是另一套体系,用 query_points",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      }
+    },
+    {
+      "name": "add_to_cart",
+      "description": "把商品加入购物车(暂不付款);直接付款购买用 buy_now,结算购物车用 checkout_cart",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "product_name": {
+            "type": "string",
+            "description": "商品名称或品类名,取用户原话中的说法"
+          },
+          "quantity": {
+            "type": "integer",
+            "description": "数量"
+          },
+          "sku": {
+            "type": "string",
+            "description": "规格,如 L码"
+          }
+        },
+        "required": [
+          "product_name"
+        ]
+      }
+    },
+    {
+      "name": "query_cart",
+      "description": "查看购物车里有什么/总价;往里加东西用 add_to_cart,移出用 remove_from_cart,付款用 checkout_cart",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      }
+    },
+    {
+      "name": "remove_from_cart",
+      "description": "把某件商品从购物车移出/删除;取消已下订单用 cancel_order",
+      "risk": "high",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "product_name": {
+            "type": "string",
+            "description": "商品名称或品类名,取用户原话中的说法"
+          }
+        },
+        "required": [
+          "product_name"
+        ]
+      }
+    },
+    {
+      "name": "checkout_cart",
+      "description": "结算购物车并下单付款(买购物车里已有的东西);单件立即购买用 buy_now,只加购不付款用 add_to_cart",
+      "risk": "high",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "coupon_name": {
+            "type": "string",
+            "description": "结算时要用的优惠券"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "buy_now",
+      "description": "立即购买单件商品并直接下单付款(不经购物车);先放购物车用 add_to_cart,结算购物车用 checkout_cart",
+      "risk": "high",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "product_name": {
+            "type": "string",
+            "description": "商品名称或品类名,取用户原话中的说法"
+          },
+          "quantity": {
+            "type": "integer",
+            "description": "数量"
+          },
+          "sku": {
+            "type": "string",
+            "description": "规格"
+          }
+        },
+        "required": [
+          "product_name"
+        ]
+      }
+    },
+    {
+      "name": "query_invoice",
+      "description": "查询已开具发票的状态/下载电子发票;新申请开票用 apply_invoice,改抬头用 modify_invoice_title",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "order_id": {
+            "type": "string",
+            "description": "订单编号,原文如 AB123456"
+          }
+        },
+        "required": [
+          "order_id"
+        ]
+      }
+    },
+    {
+      "name": "apply_invoice",
+      "description": "为已完成订单申请开具发票;查已开的用 query_invoice,开错改抬头用 modify_invoice_title",
+      "risk": "medium",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "order_id": {
+            "type": "string",
+            "description": "订单编号,原文如 AB123456"
+          },
+          "invoice_type": {
+            "type": "string",
+            "description": "发票类型",
+            "enum": [
+              "personal",
+              "company",
+              "vat_special"
+            ]
+          },
+          "invoice_title": {
+            "type": "string",
+            "description": "发票抬头"
+          },
+          "tax_number": {
+            "type": "string",
+            "description": "纳税人识别号"
+          }
+        },
+        "required": [
+          "order_id"
+        ]
+      }
+    },
+    {
+      "name": "modify_invoice_title",
+      "description": "修改已申请/已开具发票的抬头;还没开票先申请用 apply_invoice",
+      "risk": "medium",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "order_id": {
+            "type": "string",
+            "description": "订单编号,原文如 AB123456"
+          },
+          "new_title": {
+            "type": "string",
+            "description": "新的发票抬头"
+          }
+        },
+        "required": [
+          "order_id",
+          "new_title"
+        ]
+      }
+    },
+    {
+      "name": "transfer_to_human",
+      "description": "转接人工客服处理(机器人解决不了/用户明确要求真人);投诉商家用 file_complaint",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "description": "转人工原因"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "file_complaint",
+      "description": "投诉商家/快递的服务问题并要求平台介入;只是转人工沟通用 transfer_to_human,商品坏了走售后用 report_damaged_item/apply_return_refund",
+      "risk": "medium",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "order_id": {
+            "type": "string",
+            "description": "订单编号,原文如 AB123456"
+          },
+          "complaint_content": {
+            "type": "string",
+            "description": "投诉内容"
+          }
+        },
+        "required": [
+          "order_id"
+        ]
+      }
+    },
+    {
+      "name": "submit_review",
+      "description": "给已购商品提交评价/晒单打分;投诉商家用 file_complaint",
+      "risk": "medium",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "order_id": {
+            "type": "string",
+            "description": "订单编号,原文如 AB123456"
+          },
+          "rating": {
+            "type": "integer",
+            "description": "评分1-5星"
+          },
+          "content": {
+            "type": "string",
+            "description": "评价文字"
+          }
+        },
+        "required": [
+          "order_id",
+          "rating"
+        ]
+      }
+    },
+    {
+      "name": "query_after_sales_policy",
+      "description": "咨询售后政策规则(七天无理由/退换时限/运费谁出等通用规则);真正提交退换申请用 apply_return_refund/apply_exchange",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "topic": {
+            "type": "string",
+            "description": "咨询主题,如 七天无理由/运费险"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "query_warranty",
+      "description": "查询商品保修期/保修范围;已经坏了要修用 apply_repair",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "product_name": {
+            "type": "string",
+            "description": "商品名称或品类名,取用户原话中的说法"
+          },
+          "order_id": {
+            "type": "string",
+            "description": "订单编号,原文如 AB123456"
+          }
+        },
+        "required": [
+          "product_name"
+        ]
+      }
+    },
+    {
+      "name": "apply_repair",
+      "description": "申请售后维修(商品故障送修);在退换期内想换新用 apply_exchange,想退钱用 apply_return_refund",
+      "risk": "medium",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "order_id": {
+            "type": "string",
+            "description": "订单编号,原文如 AB123456"
+          },
+          "issue": {
+            "type": "string",
+            "description": "故障描述"
+          }
+        },
+        "required": [
+          "order_id"
+        ]
+      }
+    },
+    {
+      "name": "report_damaged_item",
+      "description": "反馈签收异常:破损/少件/错发/漏发,要求补发或处理;不想要了退货用 apply_return_refund",
+      "risk": "medium",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "order_id": {
+            "type": "string",
+            "description": "订单编号,原文如 AB123456"
+          },
+          "damage_type": {
+            "type": "string",
+            "description": "异常类型",
+            "enum": [
+              "damaged",
+              "missing_item",
+              "wrong_item",
+              "leaking"
+            ]
+          },
+          "description": {
+            "type": "string",
+            "description": "异常描述"
+          }
+        },
+        "required": [
+          "order_id"
+        ]
+      }
+    },
+    {
+      "name": "reschedule_delivery",
+      "description": "改预约配送/派送时间(大件预约、改天再送);改收货地址用 modify_shipping_address,催快点送用 urge_delivery",
+      "risk": "medium",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "order_id": {
+            "type": "string",
+            "description": "订单编号,原文如 AB123456"
+          },
+          "new_date": {
+            "type": "string",
+            "description": "新的配送日期",
+            "format": "date"
+          },
+          "time_slot": {
+            "type": "string",
+            "description": "时间段,如 上午/14:00-16:00"
+          }
+        },
+        "required": [
+          "order_id",
+          "new_date"
+        ]
+      }
+    },
+    {
+      "name": "query_pickup_code",
+      "description": "查询驿站/快递柜取件码;查包裹到哪用 query_logistics",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "order_id": {
+            "type": "string",
+            "description": "订单编号,原文如 AB123456"
+          }
+        },
+        "required": [
+          "order_id"
+        ]
+      }
+    },
+    {
+      "name": "query_store_info",
+      "description": "查询线下门店地址/营业时间/电话;线上商品库存用 query_stock",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "store_name": {
+            "type": "string",
+            "description": "门店名称"
+          },
+          "city": {
+            "type": "string",
+            "description": "城市"
+          }
+        },
+        "required": [
+          "store_name"
+        ]
+      }
+    },
+    {
+      "name": "book_installation",
+      "description": "预约上门安装服务(空调/热水器/家具等);坏了维修用 apply_repair",
+      "risk": "medium",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "order_id": {
+            "type": "string",
+            "description": "订单编号,原文如 AB123456"
+          },
+          "appointment_date": {
+            "type": "string",
+            "description": "预约日期",
+            "format": "date"
+          },
+          "time_slot": {
+            "type": "string",
+            "description": "时间段"
+          }
+        },
+        "required": [
+          "order_id",
+          "appointment_date"
+        ]
+      }
+    },
+    {
+      "name": "query_membership",
+      "description": "查询会员等级/成长值/会员权益;积分余额用 query_points,账户余额用 query_balance",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": []
+      }
+    }
+  ]
+}

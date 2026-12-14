@@ -1,0 +1,6 @@
+include README.md README.en.md LICENSE CHANGELOG.md CONTRIBUTING.md pyproject.toml
+recursive-include docs *.md *.png
+recursive-include examples *.py *.json *.jsonl *.md
+recursive-include tests *.py
+global-exclude *.py[cod]
+global-exclude __pycache__
