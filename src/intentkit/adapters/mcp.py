@@ -1,0 +1,232 @@
+"""MCP adapter: expose the engine as a stdio MCP server (optional, not core).
+
+Any MCP client (Hermes, OpenClaw, Claude Code, ...) can register this as a
+server and call two tools:
+
+    recognize    {text, state?, history?} -> RecognitionResult JSON
+    list_intents {}                       -> taxonomy JSON
+
+This is the *soft* integration: the host model decides whether to call
+``recognize`` and whether to follow the result. Hard routing (short-circuit
+clarify before the main model, restrict tools on execute) needs the host's
+plugin hooks; this adapter exists to validate the intent layer first with
+zero host-specific code.
+
+Transport is newline-delimited JSON-RPC 2.0 over stdio, per the MCP stdio
+transport. Zero dependencies: the protocol surface we need (initialize,
+ping, tools/list, tools/call) is small enough to speak directly.
+
+Run standalone:
+
+    PYTHONPATH=src python3 -m intentkit.adapters.mcp \
+        --taxonomy examples/general-agent/intents.json
+
+Rule backend only by default. Set INTENTKIT_LLM_BASE_URL /
+INTENTKIT_LLM_API_KEY / INTENTKIT_LLM_MODEL to add any OpenAI-compatible
+chat model as the main backend (DeepSeek, Qwen, a local vLLM/Ollama, ...).
+The key is read from the environment of the server process, which the MCP
+client config controls; it never passes through tool arguments.
+
+SECURITY: ``state`` arrives as a tool argument filled by the host model,
+i.e. untrusted. Set INTENTKIT_STATE_SECRET in the server environment so
+next_state is HMAC-signed and forged state is discarded. Production
+deployments MUST set it.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+import urllib.request
+from typing import Any, Optional, TextIO
+
+from ..engine import Engine
+from ..recognizers import LLMRecognizer
+from ..taxonomy import Taxonomy
+
+PROTOCOL_VERSION = "2024-11-05"
+
+TOOLS = [
+    {
+        "name": "recognize",
+        "description": (
+            "Recognize the intent of a user utterance against the configured "
+            "taxonomy. Returns intent (null = unknown/out of scope), slots, "
+            "confidence, and an action: execute / clarify / confirm / "
+            "fallback / human. When action is clarify, ask clarify_question "
+            "verbatim and pass next_state back as `state` on the next turn. "
+            "Always persist next_state per conversation and return it "
+            "unchanged on the following call."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "text": {"type": "string", "description": "The user utterance."},
+                "state": {
+                    "type": "object",
+                    "description": "next_state from the previous recognize call.",
+                },
+                "history": {
+                    "type": "array",
+                    "items": {"type": "object"},
+                    "description": "Optional recent turns [{role, content}].",
+                },
+            },
+            "required": ["text"],
+        },
+    },
+    {
+        "name": "list_intents",
+        "description": (
+            "List the configured intent taxonomy (names, descriptions, "
+            "slots, risk, tool references) so the caller can build its "
+            "intent -> tool/agent mapping."
+        ),
+        "inputSchema": {"type": "object", "properties": {}},
+    },
+]
+
+
+class MCPServer:
+    """Transport-agnostic MCP request handler around one Engine."""
+
+    def __init__(self, engine: Engine, name: str = "intentkit", version: str = "0.2.0"):
+        if not engine.state_secret_set:
+            secret = os.environ.get("INTENTKIT_STATE_SECRET", "")
+            if secret:
+                engine.set_state_secret(secret)
+        self.engine = engine
+        self.name = name
+        self.version = version
+
+    def handle(self, message: dict) -> Optional[dict]:
+        """Handle one JSON-RPC message; None means notification, no reply."""
+        method = message.get("method", "")
+        msg_id = message.get("id")
+        if msg_id is None or method.startswith("notifications/"):
+            return None
+        params = message.get("params") or {}
+        try:
+            if method == "initialize":
+                result = {
+                    "protocolVersion": params.get("protocolVersion", PROTOCOL_VERSION),
+                    "capabilities": {"tools": {}},
+                    "serverInfo": {"name": self.name, "version": self.version},
+                }
+            elif method == "ping":
+                result = {}
+            elif method == "tools/list":
+                result = {"tools": TOOLS}
+            elif method == "tools/call":
+                result = self._call_tool(params)
+            else:
+                return self._error(msg_id, -32601, f"method not found: {method}")
+        except _ToolError as exc:
+            result = {
+                "content": [{"type": "text", "text": str(exc)}],
+                "isError": True,
+            }
+        return {"jsonrpc": "2.0", "id": msg_id, "result": result}
+
+    def _call_tool(self, params: dict) -> dict:
+        name = params.get("name")
+        args = params.get("arguments") or {}
+        if name == "recognize":
+            text = args.get("text")
+            if not isinstance(text, str) or not text.strip():
+                raise _ToolError("recognize requires a non-empty `text` string")
+            payload = self.engine.recognize(
+                text,
+                history=args.get("history"),
+                state=args.get("state"),
+            ).to_dict()
+        elif name == "list_intents":
+            payload = self.engine.taxonomy.to_dict()
+        else:
+            raise _ToolError(f"unknown tool: {name}")
+        return {
+            "content": [
+                {"type": "text", "text": json.dumps(payload, ensure_ascii=False)}
+            ],
+            "structuredContent": payload,
+            "isError": False,
+        }
+
+    @staticmethod
+    def _error(msg_id: Any, code: int, text: str) -> dict:
+        return {
+            "jsonrpc": "2.0",
+            "id": msg_id,
+            "error": {"code": code, "message": text},
+        }
+
+
+class _ToolError(Exception):
+    pass
+
+
+def serve_stdio(server: MCPServer, stdin: TextIO, stdout: TextIO) -> None:
+    """Newline-delimited JSON-RPC loop. Logs must never go to stdout."""
+    for line in stdin:
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            message = json.loads(line)
+        except json.JSONDecodeError:
+            continue  # not ours to answer; a parse error has no id to echo
+        response = server.handle(message)
+        if response is not None:
+            stdout.write(json.dumps(response, ensure_ascii=False) + "\n")
+            stdout.flush()
+
+
+def _llm_recognizer_from_env() -> Optional[LLMRecognizer]:
+    base_url = os.environ.get("INTENTKIT_LLM_BASE_URL", "").rstrip("/")
+    model = os.environ.get("INTENTKIT_LLM_MODEL", "")
+    if not base_url or not model:
+        return None
+    api_key = os.environ.get("INTENTKIT_LLM_API_KEY", "")
+
+    def chat(system_prompt: str, user_prompt: str) -> str:
+        body = json.dumps(
+            {
+                "model": model,
+                "temperature": 0,
+                "messages": [
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": user_prompt},
+                ],
+            }
+        ).encode("utf-8")
+        request = urllib.request.Request(
+            f"{base_url}/chat/completions",
+            data=body,
+            headers={
+                "Content-Type": "application/json",
+                **({"Authorization": f"Bearer {api_key}"} if api_key else {}),
+            },
+        )
+        with urllib.request.urlopen(request, timeout=60) as response:
+            data = json.loads(response.read())
+        return data["choices"][0]["message"]["content"]
+
+    return LLMRecognizer(chat)
+
+
+def main(argv: Optional[list[str]] = None) -> int:
+    parser = argparse.ArgumentParser(description="intentkit MCP server (stdio)")
+    parser.add_argument("--taxonomy", required=True, help="path to intents.json")
+    args = parser.parse_args(argv)
+    engine = Engine(
+        Taxonomy.load(args.taxonomy),
+        recognizer=_llm_recognizer_from_env(),
+        state_secret=os.environ.get("INTENTKIT_STATE_SECRET") or None,
+    )
+    serve_stdio(MCPServer(engine), sys.stdin, sys.stdout)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

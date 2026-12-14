@@ -1,0 +1,1658 @@
+"""Context layer: step 1 of the four-step flow (DESIGN-v1 §4).
+
+Runs before any recognizer and handles everything that needs conversation
+state:
+
+  1. confirmation replies   ("好" / "确认下单" / "算了" after a confirm)
+  2. disambiguation replies ("第一个" / "就订第一家" / "前者" after an
+                             ambiguity question, or a slot value that
+                             answers the top candidate's missing slot)
+  3. pending slot filling   (the reply IS the missing value -- including
+                             free-text slots like a song name, and mixed
+                             typed+free-text replies like "客厅26度")
+  4. cancel / topic switch  (breaking out of a pending flow; cancel
+                             phrasing wins over free-text slot filling)
+  5. change of mind         ("改成24度" / "换成牛肉面" after execute,
+                             confirm or clarify: inherit the previous
+                             intent + slots, update only changed slots,
+                             high-risk re-confirms)
+  6. suspended flows        (a topic switch out of a collecting/confirm
+                             flow suspends it; "好，提醒定明天9点"
+                             resumes it instead of losing the slots)
+
+The framework is stateless: the caller persists ``result.next_state`` and
+passes it back as ``state`` next turn. State shapes are in DESIGN-v1 §2.
+Because state round-trips through the caller it is untrusted input
+(audit #1): pending_confirm is re-validated before executing, and the
+engine can HMAC-sign state (Engine(state_secret=...)).
+"""
+from __future__ import annotations
+
+import math
+import re
+from dataclasses import dataclass
+from typing import Any, Callable, Optional
+
+from .models import (
+    Action,
+    Candidate,
+    IntentSpec,
+    RecognitionRequest,
+    RecognitionResult,
+    SubIntentResult,
+    TraceStep,
+)
+from .policy import DecisionPolicy
+from .recognizers.base import StageResult
+from .normalize import extract_typed, normalize_value
+from .slots import (
+    extract_slots_detailed,
+    missing_required,
+    normalize_slots,
+    validate_slots,
+)
+from .taxonomy import UNKNOWN, Taxonomy
+
+CANCEL_PHRASES = ("算了", "取消", "不用了", "不要了", "没事了", "不听了", "不查了")
+# Confirmation replies are matched against the pending intent, never as
+# bare substrings (audit #2): "好像不要了" / "可以取消吗" must never
+# confirm, and "确认取消" affirms a pending cancel_* intent but denies
+# a pending refund. See _is_affirm / _is_deny.
+AFFIRM_PHRASES = frozenset({
+    "好", "好的", "好啊", "嗯", "嗯嗯", "可以", "确认", "确认执行",
+    "就这个", "就这样", "就它", "对", "对的", "行", "是的", "没错",
+    "没问题", "同意", "ok", "yes", "订吧", "下单吧", "提交吧",
+    "确认下单", "就订吧", "执行吧", "开始吧", "就这样订", "就这个订",
+})
+DENY_PHRASES = frozenset({
+    "不", "不要", "不行", "不是", "换一个", "算了", "取消", "不用了",
+    "不要了", "没事了", "不确认", "不同意", "拒绝", "不要执行",
+    "拒绝执行", "先不要了", "no",
+})
+# Denial markers checked before affirmation, as substrings: a reply that
+# hedges ("好贵啊算了") is a no, never a yes.
+_DENY_MARKERS = (
+    "不要", "不行", "不是", "算了", "不用了", "不确认", "不同意",
+    "拒绝", "先别", "先停下", "停下吧", "留着吧", "还是留着",
+    "保留吧", "点错了", "确认错了", "搞错了", "我还要",
+)
+_PUNCT = re.compile(r"[\s，。！？!?、,.~～·…]+")
+# Prefixes stripped when capturing a free-text slot value
+_VALUE_PREFIX = re.compile(
+    r"^(就听|我想听|想听|放一首|来一首|播放|换成|改成|就要|就吃|"
+    r"就订|就买|就挂|派给|分享给|发给|给|放|听|吃|点|订|买|就|是)\s*")
+_VALUE_SUFFIX = re.compile(r"(吧|啊|呀|。|！|!)+$")
+# Filler words allowed around a structured slot value ("订单号是AB123456").
+# Command verbs （查/订/退...) are deliberately absent: their presence means
+# the reply is a new command that merely contains a value (audit #4).
+_FILLER = (
+    "订单号", "单号", "号码", "我的订单", "我的", "订单", "这个", "那个",
+    "帮我", "麻烦", "我想", "我要", "我是", "就选", "选择", "请", "选",
+    "用", "成", "为", "是", "的", "了", "吧", "啊", "呀", "嗯", "呢",
+    "号", "我", "就",
+)
+# Confidence assumed for collecting states that carry none
+# (malformed state). Below the high-risk bar on purpose:
+# completing such a flow confirms instead of executing blind.
+DEFAULT_STATE_CONFIDENCE = 0.85
+
+# Change-of-mind markers. The segment after the LAST marker is where
+# the new parameter values live ("不去机场了，改去火车站": extracting
+# from the whole reply would re-find the old destination).
+_CHANGE_MARKERS = (
+    "改成", "改为", "换成", "改到", "改去", "改买", "改看", "改订",
+    "改发", "改派", "扩到", "调到", "调成", "还是", "改", "换",
+)
+_CHANGE_HINT = re.compile(
+    r"(改成|改为|换成|改到|改去|改买|改看|改订|改发|改派|扩到|调到|"
+    r"调成|不对|等一下|等等|还是|不够|太久|太晒|没空|"
+    r"[改换](?=[\u4e00-\u9fff]))")
+# Negation/cancel lead-ins that may precede a change or a new command
+# ("算了换成牛肉面" / "别重启了，先看日志" / "先别删，分享给李四").
+_NEGATION_LEAD = re.compile(
+    r"^\s*(等一下|等等|等下|先等一下|先等等)?[，,]?\s*"
+    r"(算了|先别|别|先不|不用了|不要了|不用|不要|不[^，。；;]{1,6}了|"
+    r"取消吧|取消|先停下|停下)")
+# Topic-switch lead-ins while a flow is pending ("先查一下…" / "对了…").
+_TOPIC_LEAD = re.compile(
+    r"^\s*(先等一下|先等等|等一下|等等|等下|对了|顺便问下|顺便|"
+    r"先不说这个|先停一下|话说|先)")
+# Reference markers: the reply points at the previous turn's entity.
+_REFERENCE_HINT = re.compile(
+    r"(它|那个|这个|刚才|第一|第二|第三|最便宜|这家|那家|这班|那班|"
+    r"这张|那张|这份|那份|这首|那首|就订|就买|就挂|就选)")
+# Resume markers for a suspended flow.
+_RESUME_LEAD = re.compile(
+    r"^\s*(好|好的|那|继续|回到刚才|刚才那个|说回)[，,]?\s*")
+# Ordinal answer to a disambiguation question, with any measure word:
+# 第一个 / 第一家 / 第一款 / 第一条 / 第一班 / 就订第一家 / 第二个订单.
+_ORDINAL = re.compile(r"第([一二三四五六七八九十\d]+)[个家款条班位张份台首项种]")
+_CN_ORDINAL = {"一": 1, "二": 2, "三": 3, "四": 4, "五": 5,
+               "六": 6, "七": 7, "八": 8, "九": 9, "十": 10}
+# Verbs that affirm the pending action generically after 确认
+# ("确认下单" / "确认订" / "确认提交"). 取消/删除 are deliberately
+# absent: they affirm only when they are part of the pending intent
+# itself ("确认取消" for cancel_order, denial for apply_refund).
+_AFFIRM_VERBS = ("执行", "下单", "订", "提交", "支付", "付款", "开始")
+# Leading verbs stripped from a residual free-text value.
+_RESIDUAL_LEAD = re.compile(
+    r"^(就订|就买|就挂|就选|派给|分享给|发给|改到|改去|去|到|给|"
+    r"订|买|发|看|存|还|转|挂|吃|点|住|坐|约|是|为|就|先|"
+    r"入住|出发|的|\s)+")
+_RESIDUAL_TAIL = re.compile(
+    r"(入住|出发|附近的|分钟|小时|秒钟|块钱|的|吧|了|啊|呀|度|到|元|块|就行|就好)+$")
+
+
+def _normalize_reply(text: str) -> str:
+    return _PUNCT.sub("", text.strip().lower())
+
+
+_CANCEL_TRAILING = ("谢谢", "吧", "啊", "呀", "了", "呢")
+_CANCEL_PREFIX = re.compile(
+    r"^\s*(" + "|".join(CANCEL_PHRASES) + r")\s*[，,。！!；;、]\s*(.+)$",
+    re.DOTALL,
+)
+
+
+def cancel_kind(text: str) -> Optional[str]:
+    """Public boundary for queue handling in the engine.
+
+    Classify a reply while collecting slots (audit #16).
+
+    Returns "cancel" for a whole-sentence cancel, "switch" for a
+    cancel prefix followed by a new command, else None. Substring
+    matching is deliberately NOT used: while awaiting a free-text
+    value, a song called 《算了》 ("就听算了") is a value, not a
+    cancellation. Only a reply that IS a cancel phrase (modulo
+    punctuation/trailing particles, or several cancel phrases in a
+    row) cancels; "算了，取消订单" is cancel+command and the new
+    command is recognized fresh, intact -- the remainder is never
+    carved up by deleting cancel words inside it.
+    """
+    reply = _normalize_reply(text)
+    if not reply:
+        return None
+    core = reply
+    changed = True
+    while changed:
+        changed = False
+        for tail in _CANCEL_TRAILING:
+            if core.endswith(tail) and len(core) > len(tail):
+                # Only strip when what remains is itself a cancel phrase,
+                # so values ending in 吧/了 are untouched.
+                if core[: -len(tail)] in CANCEL_PHRASES:
+                    core = core[: -len(tail)]
+                    changed = True
+    if core in CANCEL_PHRASES:
+        return "cancel"
+    # Several cancel phrases in a row: "算了不听了" / "算了不用了"
+    rest = reply
+    while rest:
+        hit = next((p for p in CANCEL_PHRASES if rest.startswith(p)), None)
+        if hit is None:
+            break
+        rest = rest[len(hit):]
+    else:
+        return "cancel"
+    m = _CANCEL_PREFIX.match(text.strip())
+    if m and len(_normalize_reply(m.group(2))) >= 2:
+        # If the remainder is itself only cancel phrases, it is a
+        # plain cancel, not a switch.
+        if cancel_kind(m.group(2)) == "cancel":
+            return "cancel"
+        return "switch"
+    return None
+
+
+def _spec_words(spec: IntentSpec) -> list[str]:
+    """Words that name the pending action itself: label + keywords.
+    Used to tell "确认取消" (affirm cancel_order) from "确认取消"
+    (deny apply_refund), and "别删" (deny delete_*) from a free-text
+    value that merely starts with 别."""
+    words = [spec.label] if spec.label else []
+    words += [k for k in spec.keywords if len(k) >= 2]
+    return words
+
+
+def _is_affirm(text: str, spec: IntentSpec) -> bool:
+    """Does this reply affirm the pending confirmation for ``spec``?
+
+    Beyond the exact set: 确认+verb where the verb is generic
+    （下单/订/提交/执行/支付） or part of the pending intent's own
+    label/keywords （确认取消 for cancel_*, 确认删除 for delete_*,
+    确认回滚/确认轮换/确认挂号）, deictic affirmations
+    ("对，就这个，订" / "没错，就这样订" / "确认，就这班"), bare
+    action verbs in confirm context ("订吧" / "下单吧" / "提交吧"),
+    and affirm-plus-next-instruction in a compound queue
+    ("确认下单，账也记上" / "机票确认，酒店接着订"). Denial markers
+    veto everything except an explicit 确认+own-verb."""
+    reply = _normalize_reply(text)
+    if not reply:
+        return False
+    if reply in AFFIRM_PHRASES:
+        return True
+    own = _spec_words(spec)
+    if reply.startswith("确认") and len(reply) > 2:
+        rest = reply[2:]
+        if rest.startswith(("就这个", "就这样", "就它", "就这")):
+            return True
+        if any(rest.startswith(v) for v in _AFFIRM_VERBS):
+            return True
+        # 确认取消 / 确认删除 / 确认回滚…: the verb must belong to
+        # the pending intent, otherwise it negates it (audit #2).
+        if any(rest.startswith(w) or w.startswith(rest[:2])
+               for w in own if len(w) >= 2):
+            return True
+        if any(kw in rest for kw in spec.keywords if len(kw) >= 2):
+            return True
+        return False
+    if any(m in reply for m in _DENY_MARKERS):
+        return False
+    # 对，就这个，订 / 没错，就这样订 / 好，就它
+    if re.fullmatch(
+            r"(对|没错|是的|好|嗯|可以)"
+            r"(就这个|就这样|就它|就这班|就这家|就这份|就后天|就明天|就它了)?"
+            r"(订|下单|提交|吧|了)*", reply):
+        return True
+    # 机票确认，酒店接着订 / 门票确认，提醒也设上 (queue progression)
+    m = re.match(r"^[^确认]{1,6}确认(.+)?$", reply)
+    if m and not reply.startswith(("我", "先", "别", "不")):
+        return True
+    # Bare action verb in confirm context: 订吧 / 发吧 / 买吧.
+    # Generic verbs always affirm; others must name the pending
+    # action （挂吧 only for a booking intent, etc.).
+    m = re.fullmatch(r"(就)?([\u4e00-\u9fff]{1,2})(吧|了)", reply)
+    if m:
+        verb = m.group(2)
+        if verb in ("订", "下单", "提交", "执行", "开始"):
+            return True
+        if any(verb in w for w in own):
+            return True
+    return False
+
+
+def _is_deny(text: str, spec: IntentSpec, *, loose: bool = True) -> bool:
+    """Does this reply reject/cancel the pending flow for ``spec``?
+
+    Covers whole-sentence denials, denial markers, and negated-action
+    phrasing: 不订了 / 先不买了 / 别删了 / 先别付 / 不要赎回 /
+    等等还是留着吧 / 金额不对先停下. With ``loose=False`` (collecting
+    a free-text slot) a bare 别X/不X only counts when X names the
+    pending action, so a value like 《别问我》 is not swallowed as a
+    cancellation -- but explicit cancel phrasing （算了/不用了/先别…)
+    always wins over slot filling."""
+    reply = _normalize_reply(text)
+    if not reply:
+        return False
+    if reply in DENY_PHRASES or cancel_kind(text) == "cancel":
+        return True
+    if any(m in reply for m in _DENY_MARKERS):
+        return True
+    own = _spec_words(spec)
+    # 先别付 / 等一下先别交 / 材料还没齐先别提交
+    if re.search(r"(先别|别再)([\u4e00-\u9fff]{1,3})", reply):
+        verb = re.search(r"(先别|别再)([\u4e00-\u9fff]{1,3})", reply).group(2)
+        if loose or any(verb[:1] in w or verb in w for w in own):
+            return True
+    # 先不买了 / 先不批 / 先不申请了
+    if re.search(r"先不[\u4e00-\u9fff]{1,3}(了|$)", reply):
+        return True
+    # 不订了 / 不买了 / 不删了 / 不取消了 / 不重置了 (clause-initial)
+    for clause in re.split(r"[，。；;！？!?、,]", text):
+        c = _normalize_reply(clause)
+        m = re.match(r"^不([\u4e00-\u9fff]{1,3})了$", c)
+        if m:
+            verb = m.group(1)
+            if loose or any(verb[:1] in w or verb in w for w in own):
+                return True
+        # 别删 / 别取消 / 别发了 (clause-initial)
+        m = re.match(r"^别([\u4e00-\u9fff]{1,3})(了)?$", c)
+        if m:
+            verb = m.group(1)
+            if loose or any(verb[:1] in w or verb in w for w in own):
+                return True
+        # 不要赎回 / 不要解锁 / 不要执行
+        m = re.match(r"^不要([\u4e00-\u9fff]{1,3})$", c)
+        if m:
+            verb = m.group(1)
+            if loose or any(verb[:1] in w or verb in w for w in own):
+                return True
+    # 取消转账 / 取消赎回 / 取消订单吧，家里还有: 取消 + the pending
+    # action's own noun/verb cancels the flow (but 取消订单 as a fresh
+    # command while collecting a song is a topic switch, handled by
+    # the probe before this is consulted in collecting).
+    if reply.startswith("取消") and len(reply) > 2:
+        rest = reply[2:].rstrip("吧了")
+        if any(rest in w or w in rest or rest[:2] in w for w in own):
+            return True
+        if loose and len(rest) <= 4:
+            return True
+    return False
+
+
+def _change_segment(text: str) -> Optional[str]:
+    """Text after the last change-of-mind marker, or None."""
+    best_idx, best_marker = -1, None
+    for marker in _CHANGE_MARKERS:
+        idx = text.rfind(marker)
+        if idx > best_idx:
+            best_idx, best_marker = idx, marker
+    if best_marker is None:
+        return None
+    segment = text[best_idx + len(best_marker):].strip(" ，,。；;")
+    return segment or None
+
+
+_VAGUE_PATTERNS = (
+    re.compile(
+        r"^\s*(帮我|请|麻烦)?(订|查|发|约|处理|买|还|卖掉|卖|放|关掉|关|"
+        r"打开|调|定|看看|看|找|搜|转|交|办|预约|申请)"
+        r"(一下|一点|个|点)?(那个|这个|它|一下|东西|那笔钱|那个药|时间)?"
+        r"\s*[吧啊呀。！!？?]*$"),
+    re.compile(r"^\s*(把)?(那个|这个|它)(打开|关掉|关了|调一下|处理一下|删掉|取消掉)\s*$"),
+    re.compile(r"^\s*定个(时间|一下)\s*$"),
+)
+
+
+def vague_request(text: str) -> bool:
+    """A request-shaped utterance with no identifiable object
+    ("帮我订一下" / "查一下" / "把那个打开" / "定个时间"): the right
+    action is clarify, not fallback -- the user clearly wants the
+    system to do something, we just cannot tell what. Chitchat and
+    knowledge questions do not match (no generic action verb +
+    vague/absent object)."""
+    stripped = text.strip()
+    if not stripped or len(stripped) > 14:
+        return False
+    return any(p.match(stripped) for p in _VAGUE_PATTERNS)
+
+
+def _safe_int(value: Any, default: int = 0) -> int:
+    if isinstance(value, bool):
+        return default
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def _safe_confidence(value: Any) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return DEFAULT_STATE_CONFIDENCE
+    if not math.isfinite(value):
+        return DEFAULT_STATE_CONFIDENCE
+    return max(0.0, min(1.0, float(value)))
+
+
+def slot_question(spec: IntentSpec, missing: list[str]) -> str:
+    for slot in spec.slots:
+        if slot.name == missing[0] and slot.prompt:
+            return slot.prompt
+    return f"还需要补充:{'、'.join(missing)}"
+
+
+def build_result(
+    *, spec, confidence, action, candidates, slots, missing,
+    question, source, trace, prior_state, metadata=None,
+    clarify_candidates=None, clarify_text="", slots_raw=None,
+) -> RecognitionResult:
+    """Assemble a result + next_state per the contract (DESIGN-v1 §2).
+
+    The originating confidence is stored in collecting/confirm state so
+    completing a flow can re-enter the policy with it (audit #3) instead
+    of executing unconditionally. An ambiguity clarify that also has
+    missing slots carries BOTH pending_clarify (so "第二个" can pick
+    the runner-up) and the top candidate's collecting state (so a slot
+    value reply -- "订单NP445566" -- fills the top candidate instead
+    of being recognized fresh and hijacked by another intent)."""
+    intent = spec.name if spec and action not in (Action.FALLBACK, Action.HUMAN) else None
+    next_state: dict[str, Any] = {}
+    if intent and action == Action.CLARIFY and clarify_candidates:
+        next_state = {
+            "pending_clarify": {
+                "candidates": clarify_candidates,
+                "text": clarify_text,
+            }
+        }
+        if missing:
+            next_state.update({
+                "active_intent": intent,
+                "slots": slots,
+                "missing_slots": missing,
+                "awaiting_slot": missing[0],
+                "confidence": confidence,
+                "attempts": _safe_int(prior_state.get("attempts"))
+                if isinstance(prior_state, dict)
+                and prior_state.get("active_intent") == intent else 0,
+            })
+    elif intent and action == Action.CLARIFY and missing:
+        next_state = {
+            "active_intent": intent,
+            "slots": slots,
+            "missing_slots": missing,
+            "awaiting_slot": missing[0],
+            "confidence": confidence,
+            "attempts": _safe_int(prior_state.get("attempts"))
+            if isinstance(prior_state, dict)
+            and prior_state.get("active_intent") == intent else 0,
+        }
+    elif intent and action == Action.CONFIRM:
+        next_state = {
+            "pending_confirm": {
+                "intent": intent, "slots": slots, "confidence": confidence,
+            }
+        }
+    elif intent and action == Action.EXECUTE:
+        # last_* is the inheritance source for change-of-mind and
+        # reference turns ("改成24度" / "把它调暗一点").
+        next_state = {
+            "last_intent": intent, "last_slots": slots,
+            "last_confidence": confidence,
+        }
+    return RecognitionResult(
+        intent=intent,
+        confidence=confidence,
+        action=action,
+        candidates=candidates,
+        slots=slots,
+        slots_raw=slots_raw or {},
+        missing_slots=missing,
+        intents=[SubIntentResult(
+            id="main", text=clarify_text, intent=intent,
+            confidence=confidence, action=action, slots=slots,
+            slots_raw=slots_raw or {}, missing_slots=missing,
+            clarify_question=question,
+        )],
+        clarify_question=question,
+        source=source,
+        next_state=next_state,
+        trace=trace,
+        metadata=metadata or {},
+    )
+
+
+@dataclass
+class ContextOutcome:
+    """Either a finished result, or fall through to recognition --
+    possibly with a precomputed stage result (topic-switch probe)
+    and/or a suspended flow to attach to the fresh result's state."""
+
+    result: Optional[RecognitionResult] = None
+    precomputed: Optional[StageResult] = None
+    suspended: Optional[dict] = None
+
+
+class ContextHandler:
+    def __init__(
+        self,
+        taxonomy: Taxonomy,
+        probe: Callable[[RecognitionRequest], StageResult],
+        max_clarify_attempts: int = 2,
+        topic_switch_threshold: float = 0.85,
+        policy: Optional[DecisionPolicy] = None,
+        now_fn: Optional[Callable[[], Any]] = None,
+        probe_is_backend: bool = False,
+    ):
+        self.taxonomy = taxonomy
+        # Reference clock for relative date/time slot normalization;
+        # Engine injects its now_fn so evaluation can pin "now".
+        self.now_fn = now_fn
+        # probe runs the recognizer pipeline; only used to tell a free-text
+        # slot value apart from a clear new command.
+        self.probe = probe
+        self.max_clarify_attempts = max_clarify_attempts
+        self.topic_switch_threshold = topic_switch_threshold
+        self.policy = policy or DecisionPolicy()
+        # When the probe is the main backend (opt-in), its topic
+        # switch verdict overrides the value-shaped guard below:
+        # the caller explicitly paid for a model decision.
+        self.probe_is_backend = probe_is_backend
+
+    def _now(self):
+        return self.now_fn() if self.now_fn is not None else None
+
+    def _clean(self, spec, slots) -> tuple[dict, dict]:
+        """Validate + normalize typed slots coming from state or a
+        fill. State normally carries normalized values already;
+        normalization is idempotent, so raw wording ("明天") in
+        state is normalized here too."""
+        clean = validate_slots(spec, slots if isinstance(slots, dict) else {})
+        normalized, raw, _failed = normalize_slots(spec, clean, self._now())
+        return normalized, raw
+
+    def handle(self, request: RecognitionRequest) -> ContextOutcome:
+        gen = self._handle_gen(request)
+        try:
+            yielded = next(gen)  # probe needed: run it synchronously
+        except StopIteration as done:
+            return done.value
+        try:
+            gen.send(self.probe(yielded))
+        except StopIteration as done:
+            return done.value
+        raise RuntimeError("context handler yielded more than once")
+
+    async def handle_async(
+        self, request: RecognitionRequest, async_probe
+    ) -> ContextOutcome:
+        """Same state machine as handle(); the topic-switch probe is
+        awaited instead of called, so a backend probe on the async
+        path never blocks the event loop. Cancellation propagates."""
+        gen = self._handle_gen(request)
+        try:
+            yielded = next(gen)
+        except StopIteration as done:
+            return done.value
+        stage = await async_probe(yielded)
+        try:
+            gen.send(stage)
+        except StopIteration as done:
+            return done.value
+        raise RuntimeError("context handler yielded more than once")
+
+    def _handle_gen(self, request: RecognitionRequest):
+        """Generator form of the context check: yields the request
+        exactly once if (and only if) the probe is needed, and
+        expects the probe StageResult sent back. Sync and async
+        drivers above share this one implementation so the two
+        paths cannot drift."""
+        state = request.state if isinstance(request.state, dict) else {}
+        text = request.text
+        # One probe per distinct text per turn: clarify may probe for
+        # a switch and then fall through to collecting, which must
+        # reuse the same stage instead of yielding a second time.
+        cache: dict[str, StageResult] = {}
+
+        # 1. Answering a confirmation question
+        pending = state.get("pending_confirm")
+        if isinstance(pending, dict) and pending:
+            outcome = yield from self._handle_confirm_gen(
+                pending, text, state, request, cache)
+            if outcome is not None:
+                return outcome
+            # Not an answer (or invalid pending): drop it and keep
+            # going -- a collecting flow underneath may still be live.
+
+        # 2. Answering a disambiguation question
+        clarify = state.get("pending_clarify")
+        if isinstance(clarify, dict) and clarify:
+            outcome = yield from self._handle_clarify_gen(
+                clarify, text, state, request, cache)
+            if outcome is not None:
+                return outcome
+            # Not an answer: if the ambiguity also carried the top
+            # candidate's collecting state, the reply may be its
+            # slot value -- fall through to collecting below.
+
+        # 3. Inside a flow collecting slots
+        if state.get("active_intent"):
+            return (yield from self._handle_collecting(
+                state, text, request, cache))
+
+        # 4. A suspended flow (topic switch earlier) being resumed
+        suspended = state.get("suspended")
+        if isinstance(suspended, dict) and suspended:
+            outcome = yield from self._handle_suspended_gen(
+                suspended, text, state, request, cache)
+            if outcome is not None:
+                return outcome
+
+        # 5. Change of mind / reference after an executed intent
+        if state.get("last_intent"):
+            outcome = yield from self._handle_last_gen(
+                state, text, request, cache)
+            if outcome is not None:
+                return outcome
+
+        return ContextOutcome()
+
+    def _probe_once(self, cache, request):
+        """Yield for the probe at most once per text; later handlers
+        in the same turn reuse the cached stage."""
+        if cache is None:
+            cache = {}
+        if request.text in cache:
+            return cache[request.text]
+        stage = yield request
+        cache[request.text] = stage
+        return stage
+
+    # ------------------------------------------------- shared decisions
+    def _probe_top(self, stage: StageResult, exclude: Optional[str],
+                   text: str = ""):
+        """Strong different-intent probe hit, or None. The bar is
+        deliberately high: this decides that a reply inside a pending
+        flow is really a new command (switch/change target), so a
+        tie among keyword hints must not hijack the flow."""
+        top = stage.top() if stage else None
+        if top is None or top.intent in (exclude, UNKNOWN):
+            return None
+        if top.confidence < 0.86:
+            return None
+        if stage.margin() < 0.05 and top.confidence < 0.95:
+            # Tie among keyword hints: trust it only when a long
+            # (specific) keyword/example of the top intent appears
+            # verbatim in the reply ("发消息" / "分享给" / "收件人").
+            evidence = top.evidence or ""
+            words = []
+            if evidence.startswith("keywords:"):
+                words = [w.strip() for w in
+                         evidence[len("keywords:"):].split(",")]
+            if not any(len(w) >= 3 and w in text for w in words):
+                return None
+        return top
+
+    def _switch_result(self, top: Candidate, text: str, prior_slots: dict,
+                       state: dict, detail: str,
+                       force: bool = False) -> Optional[RecognitionResult]:
+        """New intent mid-flow （别重启了，先看日志 / 算了发消息吧）:
+        recognize it with slots inherited by name from the prior flow
+        （订单号/服务名 carry over) plus whatever the reply itself
+        extracts. Returns None when the new intent still lacks
+        required slots that inheritance cannot fill and the reply is
+        not value-dominated -- then fresh recognition (with engine
+        slot inheritance) decides instead."""
+        spec = self.taxonomy.get(top.intent)
+        if spec is None:
+            return None
+        detailed = extract_slots_detailed(spec, text, self._now())
+        extracted = {n: v for n, (v, _r, _s) in detailed.items()}
+        inherited = {
+            s.name: prior_slots[s.name]
+            for s in spec.required_slots()
+            if s.name in prior_slots and s.name not in extracted
+        }
+        slots = {**inherited, **extracted}
+        slots, slots_raw = self._clean(spec, slots)
+        missing = missing_required(spec, slots)
+        if missing:
+            # Mixed fill from the reply itself ("订锦江宾馆明天入住"
+            # -> hotel_name + check_in).
+            fills, fill_raw = self._mixed_fills(spec, slots, missing, text)
+            if fills:
+                slots = {**slots, **fills}
+                slots, raw2 = self._clean(spec, slots)
+                slots_raw = {**slots_raw, **raw2, **fill_raw}
+                missing = missing_required(spec, slots)
+        if missing and not inherited and not force:
+            return None
+        return self._decide_filled(
+            spec, slots, top.confidence, state,
+            detail=f"{detail}: switch to {spec.name}",
+            slots_raw=slots_raw)
+
+    def _change_result(self, spec: IntentSpec, prior_slots: dict,
+                       confidence: float, text: str, state: dict,
+                       detail: str) -> Optional[RecognitionResult]:
+        """Change of mind on the same intent: inherit prior slots,
+        update only the changed ones, re-enter the policy (high-risk
+        re-confirms -- the user changed the deal, the old yes does
+        not cover the new parameters)."""
+        fills, fill_raw = self._extract_change_fills(spec, prior_slots, text)
+        if not fills:
+            return None
+        slots = {**prior_slots, **fills}
+        slots, raw = self._clean(spec, slots)
+        return self._decide_filled(
+            spec, slots, confidence, state,
+            detail=f"{detail}: changed {sorted(fills)} for {spec.name}",
+            slots_raw={**raw, **fill_raw})
+
+    # ---------------------------------------------------------- confirm
+    def _handle_confirm_gen(self, pending, text, state, request, cache):
+        spec = self.taxonomy.get(pending.get("intent"))
+        if spec is None:
+            return None
+        prior_slots, prior_raw = self._clean(spec, pending.get("slots") or {})
+        confidence = _safe_confidence(pending.get("confidence"))
+        reply = _normalize_reply(text)
+
+        # Pure affirmation first: "确认取消" for a cancel intent is
+        # an affirmation, not a denial, and must not reach the
+        # change/switch probe.
+        if _is_affirm(text, spec) and not _CHANGE_HINT.search(text):
+            return ContextOutcome(result=self._confirmed(
+                spec, prior_slots, prior_raw, state))
+
+        # Change / switch / topic / deny all need the probe to tell
+        # "算了换成牛肉面" (change) from "算了不订了" (deny) from
+        # "先查一下版本" (topic switch, suspend the confirm).
+        needs_probe = bool(
+            _CHANGE_HINT.search(text) or _NEGATION_LEAD.search(text)
+            or _TOPIC_LEAD.search(text) or _is_deny(text, spec)
+            or _REFERENCE_HINT.search(text))
+        stage = (yield from self._probe_once(cache, request)) \
+            if needs_probe else StageResult()
+        top = self._probe_top(stage, exclude=spec.name, text=text)
+
+        # 1. Change of mind on the same intent （改成转3000 /
+        #    等一下改成后天去杭州 / 算了换成牛肉面）.
+        if _CHANGE_HINT.search(text) and top is None:
+            changed = self._change_result(
+                spec, prior_slots, confidence, text, state,
+                detail="change of mind at confirm")
+            if changed is not None:
+                return ContextOutcome(result=changed)
+        # 2. Switch to a different intent with slot inheritance
+        #    （别重启了先看日志 / 先别删分享给李四 / 算了发消息吧）.
+        if top is not None and (_NEGATION_LEAD.search(text)
+                                or _CHANGE_HINT.search(text)):
+            switched = self._switch_result(
+                top, text, prior_slots, state,
+                detail="change of mind at confirm")
+            if switched is not None:
+                return ContextOutcome(result=switched)
+        # 3. Denial / cancel: state cleaned, nothing executes.
+        if _is_deny(text, spec):
+            return ContextOutcome(result=self._cancelled(spec.name))
+        # 4. Affirmation with trailing instruction etc.
+        if _is_affirm(text, spec):
+            return ContextOutcome(result=self._confirmed(
+                spec, prior_slots, prior_raw, state))
+        # 5. Topic switch: a clear new command while awaiting
+        #    confirmation suspends the confirm instead of dropping
+        #    it （部署确认中先查版本）.
+        if top is not None and top.confidence >= self.topic_switch_threshold:
+            return ContextOutcome(
+                precomputed=stage,
+                suspended={"kind": "confirm", "pending_confirm": pending,
+                           "turns": 0})
+        # 6. A slot value differing from the pending one is a change
+        #    even without a marker （先发 staging 验证）.
+        changed = self._change_result(
+            spec, prior_slots, confidence, text, state,
+            detail="parameter change at confirm")
+        if changed is not None and _TOPIC_LEAD.search(text):
+            return ContextOutcome(result=changed)
+        return None  # not an answer; recognize fresh
+
+    def _confirmed(self, spec, slots, slots_raw, state) -> RecognitionResult:
+        # Re-validate before executing (audit #1): state is untrusted,
+        # so intent-in-taxonomy is not enough -- required slots must be
+        # present and every value must pass validation. An incomplete
+        # pending confirm never executes; it re-asks for the slots.
+        if missing_required(spec, slots):
+            return self._decide_filled(
+                spec, slots, DEFAULT_STATE_CONFIDENCE, state,
+                detail=f"confirmed {spec.name} but slots incomplete",
+                slots_raw=slots_raw)
+        return build_result(
+            spec=spec, confidence=0.98, action=Action.EXECUTE,
+            candidates=[Candidate(spec.name, 0.98, "state", "confirmed")],
+            slots=slots, slots_raw=slots_raw, missing=[],
+            question=None, source="state",
+            trace=[TraceStep("context", f"confirmed {spec.name}")],
+            prior_state=state,
+        )
+
+    # --------------------------------------------------------- clarify
+    def _handle_clarify_gen(self, clarify, text, state, request, cache):
+        raw = clarify.get("candidates")
+        if not isinstance(raw, list) or not raw:
+            return None
+        options = []
+        for item in raw:
+            if not isinstance(item, dict):
+                continue
+            spec = self.taxonomy.get(item.get("intent"))
+            if spec is not None:
+                options.append((spec, item))
+        if not options:
+            return None
+        reply = _normalize_reply(text)
+
+        # Cancel/deny wins over disambiguation, unless the reply is a
+        # change/switch （算了发消息吧 while clarifying send_email).
+        if _is_deny(text, options[0][0]) \
+                and not _CHANGE_HINT.search(text):
+            # A strong different intent in the reply means switch,
+            # not cancel -- but only probe when a negation lead-in
+            # suggests there is more than a bare denial.
+            if _NEGATION_LEAD.search(text) and len(reply) > 4:
+                stage = yield from self._probe_once(cache, request)
+                top = self._probe_top(stage, exclude=options[0][0].name, text=text)
+                if top is not None:
+                    prior = options[0][1].get("slots") or {}
+                    switched = self._switch_result(
+                        top, text, prior if isinstance(prior, dict) else {},
+                        state, detail="switch at clarify")
+                    if switched is not None:
+                        return ContextOutcome(result=switched)
+            return ContextOutcome(result=self._cancelled(options[0][0].name))
+
+        # Negation lead-in + a different strong intent is a switch,
+        # not a disambiguation answer ("算了发消息吧…" while
+        # clarifying send_email must not pick reschedule_meeting
+        # just because the reply mentions 会议）.
+        if _NEGATION_LEAD.search(text) and len(reply) > 4:
+            stage = yield from self._probe_once(cache, request)
+            option_names = {spec.name for spec, _i in options}
+            top = self._probe_top(stage, exclude=options[0][0].name,
+                                  text=text)
+            if top is not None and top.intent not in option_names:
+                prior = options[0][1].get("slots") or {}
+                switched = self._switch_result(
+                    top, text, prior if isinstance(prior, dict) else {},
+                    state, detail="switch at clarify", force=True)
+                if switched is not None:
+                    return ContextOutcome(result=switched)
+            # Top may be an option mentioned in the reason clause
+            # ("算了发消息吧，告诉张三会议改到…"): a non-option
+            # candidate whose long keyword sits in the first clause
+            # is the real switch target.
+            first_clause = re.split(r"[，,；;]", text)[0]
+            for cand in stage.candidates:
+                if cand.intent in option_names or cand.intent == UNKNOWN \
+                        or cand.confidence < 0.86:
+                    continue
+                evidence = cand.evidence or ""
+                words = [w.strip() for w in
+                         evidence[len("keywords:"):].split(",")] \
+                    if evidence.startswith("keywords:") else []
+                if any(len(w) >= 3 and w in first_clause for w in words):
+                    prior = options[0][1].get("slots") or {}
+                    switched = self._switch_result(
+                        cand, text,
+                        prior if isinstance(prior, dict) else {},
+                        state, detail="switch at clarify", force=True)
+                    if switched is not None:
+                        return ContextOutcome(result=switched)
+                    break
+
+        chosen = None
+        # Explicit intent name / label.
+        for spec, item in options:
+            if reply == spec.name.lower() \
+                    or reply == _normalize_reply(spec.label):
+                chosen = (spec, item)
+                break
+        # Keyword mention: "订机票" picks book_flight over
+        # search_flights; "发消息" picks send_message. Longest
+        # verbatim keyword/label/example match wins, must be unique.
+        if chosen is None and len(options) >= 2:
+            scored = []
+            for spec, item in options:
+                best = 0
+                for word in [spec.label] + spec.keywords + spec.examples:
+                    if word and len(word) >= 2 and word in text:
+                        best = max(best, len(word))
+                scored.append((best, spec, item))
+            scored.sort(key=lambda x: -x[0])
+            if scored[0][0] >= 2 and scored[0][0] > scored[1][0]:
+                chosen = (scored[0][1], scored[0][2])
+        # Ordinal with any measure word: 第一个/第一家/第二款/就订第一家.
+        # The ordinal refers to the item the user saw; when the reply
+        # also carries an action verb matching one candidate
+        # ("就订第一家" -> book_hotel, not search_hotels), the verb
+        # candidate wins over position.
+        if chosen is None:
+            m = _ORDINAL.search(text)
+            index = None
+            if m:
+                token = m.group(1)
+                index = int(token) if token.isdigit() \
+                    else _CN_ORDINAL.get(token)
+            elif re.search(r"(前者)", reply):
+                index = 1
+            elif re.search(r"(后者)", reply):
+                index = 2
+            elif re.fullmatch(r"[12一二]", reply):
+                index = int(reply) if reply.isdigit() \
+                    else _CN_ORDINAL.get(reply)
+            if index is not None:
+                verb_pick = None
+                for spec, item in options:
+                    if any(len(kw) >= 2 and kw in text
+                           for kw in spec.keywords) or any(
+                            verb in text and verb in spec.label
+                            for verb in "订买挂选退删发派分享"):
+                        verb_pick = (spec, item)
+                        break
+                if verb_pick is not None and len(options) >= 2 \
+                        and verb_pick[0] is not options[0][0]:
+                    chosen = verb_pick
+                elif 1 <= index <= len(options):
+                    chosen = options[index - 1]
+                elif verb_pick is not None:
+                    chosen = verb_pick
+        # Deictic affirmation: 就这个/就它 picks the top candidate;
+        # a bare affirmation answers a single-candidate clarify.
+        if chosen is None and reply in AFFIRM_PHRASES:
+            chosen = options[0]
+        if chosen is None:
+            # Change of mind against the top candidate ("改成6000吧"
+            # after a set/query budget ambiguity): inherit its slots.
+            if _CHANGE_HINT.search(text):
+                spec0, item0 = options[0]
+                prior0, _r0 = self._clean(spec0, item0.get("slots") or {})
+                changed = self._change_result(
+                    spec0, prior0,
+                    _safe_confidence(item0.get("confidence")),
+                    text, state, detail="change at clarify")
+                if changed is not None:
+                    return ContextOutcome(result=changed)
+            return None  # not an answer; collecting/fresh may handle it
+        spec, item = chosen
+        slots, slots_raw = self._clean(spec, item.get("slots") or {})
+        # The answer may also carry slot values, mixed typed+free
+        # ("就订第一家，明天入住" / "沪深300基金买5000" / "给张三，
+        # 主题是…"): mixed-fill the chosen intent's missing slots.
+        missing = missing_required(spec, slots)
+        if missing:
+            fills, fill_raw = self._mixed_fills(spec, slots, missing, text)
+            if fills:
+                slots = {**slots, **fills}
+                slots, raw2 = self._clean(spec, slots)
+                slots_raw = {**slots_raw, **raw2, **fill_raw}
+        confidence = _safe_confidence(item.get("confidence"))
+        return ContextOutcome(result=self._decide_filled(
+            spec, slots, confidence, state,
+            detail=f"disambiguated to {spec.name}", slots_raw=slots_raw,
+        ))
+
+    # ------------------------------------------------------ suspended
+    def _handle_suspended_gen(self, suspended, text, state, request, cache):
+        """Resume a flow suspended by a topic switch. Only explicit
+        resume phrasing, the suspended intent's own keywords, or a
+        slot fill for it counts -- anything else is a fresh request
+        and the suspension simply expires."""
+        kind = suspended.get("kind")
+        if kind == "collecting":
+            flow = {k: suspended.get(k) for k in (
+                "active_intent", "slots", "missing_slots",
+                "awaiting_slot", "confidence", "attempts")}
+            spec = self.taxonomy.get(flow.get("active_intent"))
+            if spec is None:
+                return None
+            resume_text = _RESUME_LEAD.sub("", text).strip(" ，,")
+            keyword_hit = any(
+                len(kw) >= 2 and kw in text for kw in spec.keywords)
+            detailed = extract_slots_detailed(spec, resume_text, self._now())
+            missing = missing_required(
+                spec, self._clean(spec, flow.get("slots") or {})[0])
+            fills_missing = any(n in missing for n in detailed)
+            if not (_RESUME_LEAD.search(text) or keyword_hit
+                    or fills_missing):
+                return None
+            # Replay as a collecting turn on the suspended flow.
+            sub_request = RecognitionRequest(
+                text=resume_text or text, history=request.history,
+                state=flow, metadata=request.metadata)
+            outcome = yield from self._handle_collecting(
+                flow, resume_text or text, sub_request, cache)
+            return outcome
+        if kind == "confirm":
+            pending = suspended.get("pending_confirm")
+            if not isinstance(pending, dict):
+                return None
+            spec = self.taxonomy.get(pending.get("intent"))
+            if spec is None:
+                return None
+            if not (_RESUME_LEAD.search(text)
+                    or _is_affirm(text, spec) or _is_deny(text, spec)):
+                return None
+            resume_text = _RESUME_LEAD.sub("", text).strip(" ，,") or text
+            sub_request = RecognitionRequest(
+                text=resume_text, history=request.history,
+                state={"pending_confirm": pending},
+                metadata=request.metadata)
+            return (yield from self._handle_confirm_gen(
+                pending, resume_text, {"pending_confirm": pending},
+                sub_request, cache))
+        return None
+
+    # ------------------------------------------------- last (executed)
+    def _handle_last_gen(self, state, text, request, cache):
+        """Change of mind / reference after an executed intent.
+        Gated on change/reference/negation markers so an ordinary new
+        command never pays for (or is hijacked by) this path."""
+        spec = self.taxonomy.get(state.get("last_intent"))
+        if spec is None:
+            return None
+        if not (_CHANGE_HINT.search(text) or _REFERENCE_HINT.search(text)
+                or _NEGATION_LEAD.search(text)):
+            return None
+        prior_slots, _raw = self._clean(spec, state.get("last_slots") or {})
+        confidence = _safe_confidence(state.get("last_confidence"))
+        # Pure cancel of the just-executed thing with no new command
+        # is a fresh recognition concern (cancel_timer etc. may be a
+        # real intent); only negation+change is handled here.
+        stage = yield from self._probe_once(cache, request)
+        top = self._probe_top(stage, exclude=spec.name, text=text)
+        if top is not None and (_NEGATION_LEAD.search(text)
+                                or _CHANGE_HINT.search(text)
+                                or _REFERENCE_HINT.search(text)):
+            switched = self._switch_result(
+                top, text, prior_slots, state,
+                detail="change/reference after execute")
+            if switched is not None:
+                return ContextOutcome(result=switched)
+        if _CHANGE_HINT.search(text):
+            changed = self._change_result(
+                spec, prior_slots, confidence, text, state,
+                detail="change of mind after execute")
+            if changed is not None:
+                return ContextOutcome(result=changed)
+        # Progression statement about the just-executed intent
+        # ("灯也关了" / "窗帘已关，接下来呢"): confirm it as done
+        # with inherited slots instead of falling back.
+        top_same = stage.top() if stage else None
+        if top_same is not None and top_same.intent == spec.name \
+                and top_same.confidence >= 0.86 \
+                and re.search(r"(也|已|接下来|呢|好了)", text):
+            return ContextOutcome(result=self._decide_filled(
+                spec, prior_slots, confidence, state,
+                detail=f"progression reference to {spec.name}"))
+        # Reference with a differing slot value but no marker verb:
+        # "温度调到24" is caught by _CHANGE_HINT （调到）; "开一半就行"
+        # is a different intent (probe/switch above) or fresh.
+        return None
+
+    # ------------------------------------------------------ collecting
+    def _handle_collecting(self, state, text, request, cache=None) -> ContextOutcome:
+        spec = self.taxonomy.get(state.get("active_intent"))
+        if spec is None:
+            return ContextOutcome()
+        prior_slots, prior_raw = self._clean(spec, state.get("slots") or {})
+        missing = missing_required(spec, prior_slots)
+        if not missing:
+            # Still collecting an optional slot the caller asked about
+            # (e.g. invoice title): treat it as the pending fill.
+            awaiting_opt = state.get("awaiting_slot")
+            if (
+                isinstance(awaiting_opt, str)
+                and awaiting_opt not in prior_slots
+                and any(s.name == awaiting_opt for s in spec.slots)
+            ):
+                missing = [awaiting_opt]
+            else:
+                return ContextOutcome()
+        confidence = _safe_confidence(state.get("confidence"))
+        awaiting = state.get("awaiting_slot")
+        if not isinstance(awaiting, str) or awaiting in prior_slots \
+                or awaiting not in missing:
+            awaiting = missing[0]
+        slot_spec = next((s for s in spec.slots if s.name == awaiting), None)
+
+        # Cancel priority: explicit cancel phrasing is never swallowed
+        # as a free-text slot value ("不用了，已经交了" while awaiting
+        # a title cancels; "就听算了" is a song, not a cancel).
+        value_lead = bool(re.match(
+            r"^\s*(就听|我想听|想听|放一首|来一首|播放|就吃|吃|点份|点个)",
+            text)) and slot_spec is not None and slot_spec.free_text
+        if cancel_kind(text) == "cancel":
+            return ContextOutcome(result=self._cancelled(spec.name))
+
+        # Probe before filling (audit #4): a clear new command breaks
+        # out instead of being swallowed as a value.
+        stage = yield from self._probe_once(cache, request)
+        top = stage.top()
+        topic_top = None
+        # A short value-shaped reply for a free-text slot is a fill,
+        # not a topic switch, even if a stray keyword matches some
+        # other intent ("orders 库" while awaiting a database name).
+        value_shaped = (
+            not self.probe_is_backend
+            and slot_spec is not None and slot_spec.free_text
+            and len(text.strip()) <= 20
+            and not re.search(
+                r"(帮我|我要|我想|请|查|订|退|放|打开|关掉|调|发|提醒|"
+                r"取消|改|换|搜|转|打|听|看|买|卖|交|办|预约|申请|"
+                r"删除|分享|挂|吃|点)", text))
+        if (
+            top is not None
+            and top.intent not in (spec.name, UNKNOWN)
+            and top.confidence >= self.topic_switch_threshold
+            and stage.margin() >= 0.10
+            and not value_shaped
+        ):
+            topic_top = top
+
+        # Change / switch: "地址不用改了，改收件人电话138…" /
+        # "算了发消息吧" / "不查了，订单…直接取消".
+        strong_other = self._probe_top(stage, exclude=spec.name, text=text)
+        if _CHANGE_HINT.search(text) or _NEGATION_LEAD.search(text):
+            if strong_other is not None:
+                switched = self._switch_result(
+                    strong_other, text, prior_slots, state,
+                    detail="change/switch while collecting")
+                if switched is not None:
+                    return ContextOutcome(result=switched)
+                # Strong other intent we cannot complete here. A
+                # denial lead-in without an explicit new command
+                # ("不用订了，改线上会了") is a cancel, not a switch;
+                # an explicit command ("算了，我要退款" / "不查了，
+                # 订单直接取消") goes fresh with slot inheritance.
+                if _is_deny(text, spec, loose=False) and not re.search(
+                        r"(我要|帮我|直接|请帮|麻烦)", text):
+                    return ContextOutcome(
+                        result=self._cancelled(spec.name))
+                if _NEGATION_LEAD.search(text) or topic_top is not None:
+                    return ContextOutcome(
+                        precomputed=stage if topic_top else None,
+                        suspended=self._suspend_collecting(
+                            state, spec, prior_slots, missing, confidence)
+                        if topic_top else None)
+            elif _CHANGE_HINT.search(text):
+                # A change marker buried inside content for the
+                # awaiting free-text slot ("会议改到下午三点" as an
+                # email body) is the value, not a change of mind.
+                # Only a leading marker (start / after punctuation /
+                # after a negation lead-in) or a typed value change
+                # counts while collecting.
+                segment = _change_segment(text) or ""
+                marker_at = len(text) - len(segment)
+                prefix = text[:marker_at].rstrip(" ，,。；;")
+                leading = (
+                    not prefix
+                    or prefix.endswith(("等一下", "等等", "不对", "算了",
+                                        "先", "了"))
+                    or text[:marker_at].rstrip().endswith(
+                        ("，", ",", "。", "；", ";")))
+                fills, _fr = self._extract_change_fills(
+                    spec, prior_slots, text)
+                typed_change = any(
+                    next((sl for sl in spec.slots if sl.name == n), None)
+                    is not None
+                    and next(sl for sl in spec.slots
+                             if sl.name == n).type != "string"
+                    for n in fills)
+                if leading or typed_change:
+                    changed = self._change_result(
+                        spec, prior_slots, confidence, text, state,
+                        detail="change while collecting")
+                    if changed is not None:
+                        return ContextOutcome(result=changed)
+
+        # Denial/cancel with a reason tail ("不用预约了，师傅已经
+        # 联系我了" / "不请了，项目赶进度") cancels the flow; it is
+        # not a slot value and not a topic switch.
+        if not value_lead and _is_deny(text, spec, loose=False):
+            return ContextOutcome(result=self._cancelled(spec.name))
+        if cancel_kind(text) == "switch":
+            # "算了，我要退款": abandon the pending flow, recognize
+            # the whole reply fresh and intact (audit #16).
+            return ContextOutcome()
+
+        # Topic-lead switch: "对了，我积分还有多少" / "先问下，运费
+        # 谁出" / "先不说这个，电视打开" -- an explicit topic lead
+        # plus a question/command for another intent breaks out even
+        # when rule candidates tie (margin guard above is for
+        # unmarked switches).
+        if topic_top is None and _TOPIC_LEAD.search(text) \
+                and top is not None \
+                and top.intent not in (spec.name, UNKNOWN) \
+                and top.confidence >= 0.86 \
+                and re.search(r"(多少|谁|啥|什么|怎么样|吗|查|看|打开|"
+                              r"关|放|问|哪|几)", text):
+            topic_top = top
+        # Topic switch: suspend the collecting flow so a later
+        # "好，提醒定明天9点" can resume it with slots intact.
+        if topic_top is not None:
+            return ContextOutcome(
+                precomputed=stage,
+                suspended=self._suspend_collecting(
+                    state, spec, prior_slots, missing, confidence))
+
+        # Structured + mixed fill: typed/enum/pattern extraction for
+        # some missing slots, residual text for the free-text one(s)
+        # ("客厅26度" / "成都希尔顿，明天入住" / "给张三，主题是…").
+        fills, fill_raw = self._mixed_fills(spec, prior_slots, missing, text)
+        if fills:
+            return ContextOutcome(result=self._filled(
+                spec, prior_slots, fills, state, confidence,
+                slots_raw={**prior_raw, **fill_raw}))
+
+        # Typed whole-reply fill: the reply IS the value in raw
+        # wording ("三百块" / "下午三点" / "两个人").
+        if slot_spec is not None and slot_spec.type not in ("string", "enum"):
+            value, ok = normalize_value(
+                slot_spec.type, text.strip(), self._now())
+            if ok:
+                raw = {awaiting: text.strip()} if value != text.strip() else {}
+                return ContextOutcome(result=self._filled(
+                    spec, prior_slots, {awaiting: value}, state, confidence,
+                    slots_raw={**prior_raw, **raw}))
+
+        # String slot that is really temporal ("明天早上7点" for a
+        # time slot whose enrich pattern only accepts HH:MM): extract
+        # the temporal value instead of re-asking forever.
+        if slot_spec is not None and slot_spec.type == "string" and (
+                slot_spec.name in ("time", "datetime", "date",
+                                   "start_time", "end_time", "remind_at")
+                or "时间" in (slot_spec.description or "")
+                or "日期" in (slot_spec.description or "")):
+            for temporal in ("datetime", "time", "date"):
+                found = extract_typed(temporal, text, self._now())
+                if found is not None:
+                    return ContextOutcome(result=self._filled(
+                        spec, prior_slots, {awaiting: found[0]}, state,
+                        confidence,
+                        slots_raw={**prior_raw, awaiting: found[1]}))
+
+        # Free-text fill: the whole reply is the value ("晴天").
+        # Pattern slots are excluded: their value must match the
+        # pattern, not be whatever sentence arrived.
+        if slot_spec is not None and slot_spec.free_text \
+                and not slot_spec.pattern:
+            value = _VALUE_SUFFIX.sub("", _VALUE_PREFIX.sub("", text)).strip()
+            # A labelled segment for a different slot is not this
+            # slot's value; mixed fill above already claimed those.
+            if value:
+                return ContextOutcome(result=self._filled(
+                    spec, prior_slots, {awaiting: value}, state, confidence,
+                    slots_raw=prior_raw))
+
+        # Could not fill: re-ask a bounded number of times, then give up
+        attempts = _safe_int(state.get("attempts")) + 1
+        if attempts > self.max_clarify_attempts:
+            return ContextOutcome(result=RecognitionResult(
+                intent=None, confidence=0.0, action=Action.FALLBACK,
+                source="state", next_state={},
+                trace=[TraceStep("context", f"gave up collecting {awaiting}")],
+                metadata={"abandoned_intent": spec.name},
+            ))
+        return ContextOutcome(result=build_result(
+            spec=spec, confidence=confidence, action=Action.CLARIFY,
+            candidates=[Candidate(spec.name, confidence, "state", "awaiting slot")],
+            slots=prior_slots, slots_raw=prior_raw, missing=missing,
+            question=slot_question(spec, missing), source="state",
+            trace=[TraceStep("context", f"still awaiting {awaiting}, attempt {attempts}")],
+            prior_state={**state, "attempts": attempts},
+        ))
+
+    @staticmethod
+    def _suspend_collecting(state, spec, slots, missing, confidence) -> dict:
+        return {
+            "kind": "collecting",
+            "active_intent": spec.name,
+            "slots": slots,
+            "missing_slots": missing,
+            "awaiting_slot": missing[0] if missing else None,
+            "confidence": confidence,
+            "attempts": _safe_int(state.get("attempts")),
+            "turns": 0,
+        }
+
+    # ------------------------------------------- slot extraction helpers
+    def _dedupe_extracted(self, spec, detailed, prior_slots):
+        """Several slots of the same type extract the same span
+        (check_in/check_out both find 明天）: keep one, preferring a
+        slot already present in prior state, then required, then
+        spec order. Also drop number/money extractions that are
+        really a duration/quantity phrase when a free-text slot can
+        take the whole phrase ("改成存三年" is term=三年， not
+        amount=3)."""
+        declared = {s.name: s for s in spec.slots}
+        order = {s.name: i for i, s in enumerate(spec.slots)}
+        has_free = any(s.free_text and s.type == "string"
+                       for s in spec.slots)
+        items = []
+        for name, (value, raw, span) in detailed.items():
+            slot = declared.get(name)
+            if slot is None:
+                continue
+            if has_free and slot.type in ("number", "money") \
+                    and isinstance(raw, str) \
+                    and re.fullmatch(r"[一二三四五六七八九十两]+", raw):
+                # Pure Chinese numeral: 三年/五天/一盒 are phrases for
+                # the free-text slot, not an amount. 三千/五万 carry
+                # a magnitude unit and stay amounts.
+                continue
+            items.append((name, value, raw, span))
+        by_span: dict[tuple, list] = {}
+        for item in items:
+            by_span.setdefault(item[3], []).append(item)
+        kept = {}
+        for span, group in by_span.items():
+            if len(group) == 1:
+                kept[group[0][0]] = group[0][1:]
+                continue
+            def rank(item):
+                name = item[0]
+                slot = declared[name]
+                return (name not in prior_slots, not slot.required,
+                        order[name])
+            best = min(group, key=rank)
+            kept[best[0]] = best[1:]
+        return kept  # name -> (value, raw, span)
+
+    @staticmethod
+    def _residual(text: str, spans: list[tuple[int, int]]) -> str:
+        chars = list(text)
+        for start, end in spans:
+            for i in range(max(start, 0), min(end, len(chars))):
+                chars[i] = " "
+        residual = _PUNCT.sub("", "".join(chars))
+        for filler in _FILLER:
+            residual = residual.replace(filler, "")
+        return residual
+
+    @staticmethod
+    def _clean_residual_value(segment: str) -> str:
+        value = segment.strip(" ，,。；;、")
+        value = _RESIDUAL_LEAD.sub("", value)
+        value = _RESIDUAL_TAIL.sub("", value)
+        value = _VALUE_SUFFIX.sub("", value).strip(" ，,。；;、")
+        # Leading measure word left by a quantity extraction
+        # ("一盒氯雷他定" -> quantity span covers 一， residual 盒氯雷他定）.
+        value = re.sub(r"^[盒个张份台条本次件](?=[\u4e00-\u9fff]{2,})", "", value)
+        return value.strip()
+
+    def _mixed_fills(self, spec, prior_slots, missing, text):
+        """Fill missing slots from one reply that mixes structured
+        values with free text. Returns (fills, fills_raw); empty when
+        the reply does not look like a slot answer at all (the caller
+        then tries whole-reply fills / re-asks).
+
+        Acceptance guards (audit #4): a structured value embedded in
+        a new command ("查一下123456号航班") must not fill the slot --
+        when structured extraction completes every missing slot, the
+        residual must not be command-like; when it only partially
+        fills, the residual must be short or become a free-text
+        value."""
+        detailed = extract_slots_detailed(spec, text, self._now())
+        extracted = self._dedupe_extracted(spec, detailed, prior_slots)
+        structured = {
+            name: value for name, (value, _r, _s) in extracted.items()
+            if name in missing and name not in prior_slots
+        }
+        structured = validate_slots(spec, structured)
+        spans = [extracted[n][2] for n in structured if n in extracted]
+        # Spans of optional structured values also leave the residual
+        # ("牛肉面，微辣" / "小龙坎，明晚六点半四个人").
+        optional_spans = [
+            span for name, (_v, _r, span) in extracted.items()
+            if name not in structured and name not in prior_slots
+        ]
+        remaining = [n for n in missing if n not in structured]
+        declared = {s.name: s for s in spec.slots}
+        fills = dict(structured)
+        fill_raw = {
+            n: extracted[n][1] for n in structured
+            if n in extracted and extracted[n][1] != structured[n]
+        }
+
+        if remaining:
+            free_remaining = [
+                n for n in remaining
+                if declared[n].free_text and declared[n].type == "string"
+            ]
+            # Residual assignment only makes sense alongside a
+            # structured value, or for several free slots at once
+            # (labelled/route segments). A lone free-text reply is
+            # the whole-reply fill below, which strips value
+            # prefixes properly ("就听周杰伦的晴天").
+            if free_remaining and (structured or optional_spans
+                                   or len(free_remaining) > 1):
+                residual_fills = self._residual_fills(
+                    spec, free_remaining, text, spans + optional_spans)
+                fills.update(residual_fills)
+                remaining = [n for n in remaining if n not in fills]
+            # Enum remaining: a choice synonym is not guessed; the
+            # structured extraction already checked exact choices.
+
+        if not fills:
+            return {}, {}
+        # Optional structured values extracted from the same reply
+        # ride along ("北京明天的" -> city + date).
+        optional_fills = validate_slots(spec, {
+            name: value for name, (value, _r, _s) in extracted.items()
+            if name not in missing and name not in prior_slots
+            and name not in fills
+        })
+        residual = self._residual(text, spans + optional_spans)
+        if not remaining:
+            # Complete: accept unless the leftover reads as a command
+            # the value was embedded in (hijack guard).
+            # Hijack guard applies to pattern/ID slots embedded in a
+            # command ("查一下123456号航班"); a typed value with a
+            # verb around it ("沪深300基金买5000") is normal phrasing.
+            pattern_fill = any(
+                declared[n].pattern and declared[n].type == "string"
+                for n in structured)
+            if structured and pattern_fill \
+                    and len(fills) == len(structured) \
+                    and not self._value_dominates(
+                        text, {n: (extracted[n][0], extracted[n][2])
+                               for n in structured}, structured) \
+                    and self._command_like_residual(residual):
+                return {}, {}
+            return validate_slots(
+                spec, {**optional_fills, **fills}), fill_raw
+        # Partial fill: accept when the reply is value-shaped --
+        # structured value dominates, or a free-text residual was
+        # claimed, or the leftover is short.
+        if structured and (self._value_dominates(
+                text, {n: (extracted[n][0], extracted[n][2])
+                       for n in structured}, structured)
+                or len(residual) <= 6
+                or any(n not in structured for n in fills)):
+            return validate_slots(
+                spec, {**optional_fills, **fills}), fill_raw
+        if any(n not in structured for n in fills):
+            return validate_slots(
+                spec, {**optional_fills, **fills}), fill_raw
+        return {}, {}
+
+    @staticmethod
+    def _command_like_residual(residual: str) -> bool:
+        if len(residual) <= 2:
+            return False
+        return bool(re.search(
+            r"(查|订|退|放|打开|关掉|调|发|提醒|取消|改|换|搜|转|打|"
+            r"听|看|买|卖|交|办|预约|申请|删除|分享|挂|航班|机票|酒店)",
+            residual))
+
+    def _residual_fills(self, spec, free_remaining, text, spans):
+        """Assign residual text to free-text missing slots.
+
+        One slot: the cleaned residual ("客厅26度" -> 客厅，
+        "明天去上海的" -> 上海 via the 到 rule, "转5000给张三" ->
+        张三）. Several slots: labelled segments first
+        ("主题是项目延期说明"), then segment order
+        ("给张三，主题是…"), then 从X到Y / X到Y route splitting
+        ("广州到西安" -> from/to)."""
+        declared = {s.name: s for s in spec.slots}
+        # Blank out structured spans, keep segment structure.
+        chars = list(text)
+        for start, end in spans:
+            for i in range(max(start, 0), min(end, len(chars))):
+                chars[i] = " "
+        blanked = "".join(chars)
+        segments = [s.strip() for s in re.split(r"[，,；;、]", blanked)]
+        segments = [s for s in segments if _PUNCT.sub("", s)]
+        fills: dict[str, Any] = {}
+
+        # Route splitting: 从春熙路到成都东站 / 广州到西安 / 北京到上海.
+        joined = "".join(segments)
+        route = re.match(r"^(?:从)?(.+?)到(.+)$", joined)
+        if route and len(free_remaining) >= 1:
+            left = self._clean_residual_value(route.group(1))
+            right = self._clean_residual_value(route.group(2))
+            from_like = [n for n in free_remaining if n.startswith(
+                ("from", "origin", "pickup", "start", "departure"))]
+            to_like = [n for n in free_remaining if n.startswith(
+                ("to", "destination", "dropoff", "end", "arrival", "dest"))]
+            if from_like and to_like and left and right:
+                return {from_like[0]: left, to_like[0]: right}
+            if to_like and right and len(free_remaining) == 1:
+                fills[to_like[0]] = right
+                # The origin half fills a declared from_* slot too,
+                # even when optional ("明天北京到上海").
+                for slot in spec.slots:
+                    if slot.name.startswith(("from", "origin", "departure")) \
+                            and left:
+                        fills[slot.name] = left
+                        break
+                return fills
+
+        if len(free_remaining) == 1:
+            # First segment that is not pure filler/verb.
+            for segment in segments:
+                value = self._clean_residual_value(segment)
+                # Labelled value for this slot: 主题是X / 收件人：X
+                label = re.match(r"^[^：:是]{1,6}[：:是](.+)$", segment)
+                slot = declared[free_remaining[0]]
+                if label and slot.description and \
+                        segment.split("是")[0].split("：")[0] in slot.description:
+                    value = self._clean_residual_value(label.group(1))
+                if value and len(value) <= 40:
+                    return {free_remaining[0]: value}
+            return {}
+
+        # Several free slots: labelled segments, then order.
+        unassigned = list(free_remaining)
+        leftover_segments = []
+        for segment in segments:
+            label = re.match(r"^([^：:是]{1,6})[：:是](.+)$", segment)
+            matched = None
+            if label:
+                for name in unassigned:
+                    desc = declared[name].description or ""
+                    if label.group(1) in desc or desc.startswith(label.group(1)):
+                        matched = name
+                        break
+            if matched:
+                value = self._clean_residual_value(label.group(2))
+                if value:
+                    fills[matched] = value
+                    unassigned.remove(matched)
+                    continue
+            leftover_segments.append(segment)
+        for segment, name in zip(leftover_segments, unassigned):
+            value = self._clean_residual_value(segment)
+            if value and len(value) <= 40:
+                fills[name] = value
+        return fills
+
+    def _extract_change_fills(self, spec, prior_slots, text):
+        """Changed slot values from a change-of-mind reply. Extracts
+        from the segment after the last change marker so old values
+        mentioned in the negation clause ("不去机场了，改去火车站")
+        do not overwrite; falls back to the whole reply when the
+        segment yields nothing ("先发 staging 验证")."""
+        segment = _change_segment(text)
+        candidates = [segment] if segment else []
+        candidates.append(text)
+        declared = {s.name: s for s in spec.slots}
+        for source in candidates:
+            if not source:
+                continue
+            detailed = extract_slots_detailed(spec, source, self._now())
+            extracted = self._dedupe_extracted(spec, detailed, prior_slots)
+            fills = {}
+            spans = []
+            for name, (value, _raw, span) in extracted.items():
+                if prior_slots.get(name) == value:
+                    continue
+                # Optional slots only change when already present;
+                # a stray typed value must not invent optional slots.
+                if not declared[name].required and name not in prior_slots:
+                    continue
+                fills[name] = value
+                spans.append(span)
+            fills = validate_slots(spec, fills)
+            # Residual free-text change ("换成牛肉面" / "改去火车站" /
+            # "改成一盒氯雷他定"): first clause of the segment only,
+            # so a reason tail ("改成病假吧，我感冒了") is not a value.
+            free_candidates = [
+                s.name for s in spec.slots
+                if s.free_text and s.type == "string"
+                and s.name not in fills
+                and (s.required or s.name in prior_slots)
+            ]
+            if free_candidates and segment:
+                first_clause = re.split(r"[，,；;]", segment)[0]
+                clause_spans = [
+                    (s, e) for (s, e) in spans if e <= len(first_clause)]
+                residual = self._residual_fills(
+                    spec, free_candidates[:1], first_clause, clause_spans)
+                for name, value in residual.items():
+                    # "还是留着吧" is a denial, not a new dish.
+                    if value.startswith(("留着", "保留", "算了", "不用",
+                                         "不要", "没事")):
+                        continue
+                    if prior_slots.get(name) != value and value:
+                        fills[name] = value
+            if fills:
+                fill_raw = {
+                    n: extracted[n][1] for n in fills
+                    if n in extracted and extracted[n][1] != fills[n]
+                }
+                return validate_slots(spec, fills), fill_raw
+        return {}, {}
+
+    @staticmethod
+    def _value_dominates(text, extracted, new_fills) -> bool:
+        """True if, after removing the matched values and filler words,
+        little command-like content remains in the reply."""
+        chars = list(text)
+        for name in new_fills:
+            _value, (start, end) = extracted[name]
+            for i in range(start, min(end, len(chars))):
+                chars[i] = " "
+        residual = _PUNCT.sub("", "".join(chars))
+        for filler in _FILLER:
+            residual = residual.replace(filler, "")
+        if len(residual) <= 2:
+            return True
+        compact = _PUNCT.sub("", text)
+        return len(residual) <= 0.35 * max(len(compact), 1)
+
+    # ------------------------------------------------------------ fill
+    def _filled(self, spec, prior, new_fills, state, confidence,
+                slots_raw=None) -> RecognitionResult:
+        slots = {**prior, **new_fills}
+        return self._decide_filled(
+            spec, slots, confidence, state,
+            detail=f"filled {list(new_fills)} for {spec.name}",
+            slots_raw=slots_raw,
+        )
+
+    def _decide_filled(self, spec, slots, confidence, state, detail,
+                       slots_raw=None):
+        """A completed (or disambiguated / changed / switched) flow
+        re-enters the policy with its originating confidence (audit
+        #3) -- never unconditional execute. High-risk intents confirm
+        per policy.needs_confirm (default: always), on every path."""
+        missing = missing_required(spec, slots)
+        candidates = [Candidate(spec.name, confidence, "state", detail)]
+        if missing:
+            action, question = Action.CLARIFY, slot_question(spec, missing)
+            clarify_candidates = None
+        else:
+            action, question, _ = self.policy.decide(candidates, spec, [])
+            if action == Action.EXECUTE and \
+                    self.policy.needs_confirm(spec, confidence):
+                action = Action.CONFIRM
+                question = f"确认要执行「{spec.label}」吗?"
+            clarify_candidates = (
+                [{"intent": spec.name, "confidence": confidence, "slots": slots}]
+                if action == Action.CLARIFY else None
+            )
+        return build_result(
+            spec=spec, confidence=confidence, action=action,
+            candidates=candidates, slots=slots, slots_raw=slots_raw,
+            missing=missing, question=question, source="state",
+            trace=[TraceStep("context", detail)],
+            prior_state={**state, "attempts": 0},
+            clarify_candidates=clarify_candidates,
+        )
+
+    @staticmethod
+    def _cancelled(intent: str) -> RecognitionResult:
+        # intent=None + metadata.cancelled_intent is the established
+        # contract: nothing executes, state is cleaned, and the
+        # caller learns what was cancelled from metadata. (Some
+        # validation scripts label the cancelled turn with the prior
+        # intent instead; see docs/VALIDATION-8-SCENARIOS.md.)
+        return RecognitionResult(
+            intent=None, confidence=0.95, action=Action.FALLBACK,
+            source="state", next_state={},
+            intents=[SubIntentResult(
+                id="main", intent=None, confidence=0.95,
+                action=Action.FALLBACK)],
+            trace=[TraceStep("context", f"cancelled {intent}")],
+            metadata={"cancelled_intent": intent},
+        )

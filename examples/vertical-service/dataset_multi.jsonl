@@ -1,0 +1,26 @@
+{"text": "查一下我的订单AB123456，顺便申请退货AB123456", "intents": [{"intent": "query_order", "action": "execute", "slots": {"order_id": "AB123456"}}, {"intent": "apply_refund", "action": "confirm", "slots": {"order_id": "AB123456"}}]}
+{"text": "查一下物流AB123456，顺便帮我开发票AB123456", "intents": [{"intent": "query_logistics", "action": "execute", "slots": {}}, {"intent": "request_invoice", "action": "execute", "slots": {}}]}
+{"text": "你好，顺便查一下我的订单AB123456", "intents": [{"intent": "greeting", "action": "execute", "slots": {}}, {"intent": "query_order", "action": "execute", "slots": {}}]}
+{"text": "查一下我的订单AB123456，另外快递到哪了", "intents": [{"intent": "query_order", "action": "execute", "slots": {}}, {"intent": "query_logistics", "action": "clarify", "slots": {}}]}
+{"text": "申请退货AB123456，顺便查一下物流AB123456", "intents": [{"intent": "apply_refund", "action": "confirm", "slots": {}}, {"intent": "query_logistics", "action": "execute", "slots": {}}]}
+{"text": "帮我开发票AB123456，另外查一下我的订单AB123456", "intents": [{"intent": "request_invoice", "action": "execute", "slots": {}}, {"intent": "query_order", "action": "execute", "slots": {}}]}
+{"text": "查一下我的订单AB123456，顺便取消这个订单AB123456", "intents": [{"intent": "query_order", "action": "execute", "slots": {}}, {"intent": "cancel_order", "action": "confirm", "slots": {}}]}
+{"text": "这个有货吗，顺便查一下我的订单AB123456", "intents": [{"intent": "product_consult", "action": "execute", "slots": {}}, {"intent": "query_order", "action": "execute", "slots": {}}]}
+{"text": "我要投诉，顺便查一下我的订单AB123456", "intents": [{"intent": "complaint", "action": "execute", "slots": {}}, {"intent": "query_order", "action": "execute", "slots": {}}]}
+{"text": "查一下物流AB123456，还有这个多少钱", "intents": [{"intent": "query_logistics", "action": "execute", "slots": {}}, {"intent": "product_consult", "action": "execute", "slots": {}}]}
+{"text": "改一下收货地址AB123456，顺便查一下我的订单AB123456", "intents": [{"intent": "change_address", "action": "clarify", "slots": {}}, {"intent": "query_order", "action": "execute", "slots": {}}]}
+{"text": "查一下我的订单AB123456，顺便帮我做饭", "intents": [{"intent": "query_order", "action": "execute", "slots": {}}, {"intent": null, "action": "fallback", "slots": {}}]}
+{"text": "你好，另外这个有货吗", "intents": [{"intent": "greeting", "action": "execute", "slots": {}}, {"intent": "product_consult", "action": "execute", "slots": {}}]}
+{"text": "快递到哪了，顺便申请退货AB123456", "intents": [{"intent": "query_logistics", "action": "clarify", "slots": {}}, {"intent": "apply_refund", "action": "confirm", "slots": {}}]}
+{"text": "查一下我的订单AB123456，然后转人工", "intents": [{"intent": "query_order", "action": "execute", "slots": {}}, {"intent": "transfer_human", "action": "execute", "slots": {}}]}
+{"text": "帮我开发票AB123456，顺便查一下物流AB123456", "intents": [{"intent": "request_invoice", "action": "execute", "slots": {}}, {"intent": "query_logistics", "action": "execute", "slots": {}}]}
+{"text": "这个多少钱，另外查一下我的订单AB123456", "intents": [{"intent": "product_consult", "action": "execute", "slots": {}}, {"intent": "query_order", "action": "execute", "slots": {}}]}
+{"text": "查一下我的订单AB123456，还有帮我开发票AB123456", "intents": [{"intent": "query_order", "action": "execute", "slots": {}}, {"intent": "request_invoice", "action": "execute", "slots": {}}]}
+{"text": "我要投诉，另外转人工", "intents": [{"intent": "complaint", "action": "execute", "slots": {}}, {"intent": "transfer_human", "action": "execute", "slots": {}}]}
+{"text": "申请退货AB123456，还有查一下我的订单AB123456", "intents": [{"intent": "apply_refund", "action": "confirm", "slots": {}}, {"intent": "query_order", "action": "execute", "slots": {}}]}
+{"text": "查一下物流AB123456，顺便改一下收货地址AB123456", "intents": [{"intent": "query_logistics", "action": "execute", "slots": {}}, {"intent": "change_address", "action": "clarify", "slots": {}}]}
+{"text": "你好，顺便这个多少钱", "intents": [{"intent": "greeting", "action": "execute", "slots": {}}, {"intent": "product_consult", "action": "execute", "slots": {}}]}
+{"text": "取消这个订单AB123456，顺便查一下物流AB123456", "intents": [{"intent": "cancel_order", "action": "confirm", "slots": {}}, {"intent": "query_logistics", "action": "execute", "slots": {}}]}
+{"text": "查一下我的订单AB123456，另外我要投诉", "intents": [{"intent": "query_order", "action": "execute", "slots": {}}, {"intent": "complaint", "action": "execute", "slots": {}}]}
+{"text": "查一下我的订单AB123456把这单退了", "intents": [{"intent": "query_order", "action": "execute", "slots": {}}, {"intent": "apply_refund", "action": "confirm", "slots": {}}]}
+{"text": "查一下物流AB123456帮我开发票AB123456", "intents": [{"intent": "query_logistics", "action": "execute", "slots": {}}, {"intent": "request_invoice", "action": "execute", "slots": {}}]}

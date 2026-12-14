@@ -1,0 +1,1099 @@
+{
+  "comment": "开发者运维助手验证集工具注册表（MCP inputSchema 风格，risk 为额外字段）。参考日 2026-12-13。",
+  "tools": [
+    {
+      "name": "deploy_service",
+      "description": "将指定服务/镜像版本部署到目标环境（prod/staging）发布上线；回滚旧版本用 rollback_deployment，只重启不换版本用 restart_service",
+      "risk": "high",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "service": {
+            "type": "string",
+            "description": "服务名，如 api-gateway"
+          },
+          "environment": {
+            "type": "string",
+            "description": "目标环境",
+            "enum": [
+              "prod",
+              "staging",
+              "dev"
+            ]
+          },
+          "version": {
+            "type": "string",
+            "description": "镜像tag/版本号，如 v1.4.2"
+          },
+          "strategy": {
+            "type": "string",
+            "description": "发布策略",
+            "enum": [
+              "rolling",
+              "canary",
+              "blue_green"
+            ]
+          }
+        },
+        "required": [
+          "service",
+          "environment"
+        ]
+      }
+    },
+    {
+      "name": "rollback_deployment",
+      "description": "把服务回滚到上一个/指定历史版本；发布新版本用 deploy_service",
+      "risk": "high",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "service": {
+            "type": "string",
+            "description": "服务名"
+          },
+          "environment": {
+            "type": "string",
+            "description": "目标环境",
+            "enum": [
+              "prod",
+              "staging",
+              "dev"
+            ]
+          },
+          "target_version": {
+            "type": "string",
+            "description": "回滚到的版本号"
+          }
+        },
+        "required": [
+          "service"
+        ]
+      }
+    },
+    {
+      "name": "restart_service",
+      "description": "重启服务进程/容器（不换版本）；换版本上线用 deploy_service，扩缩容用 scale_service",
+      "risk": "high",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "service": {
+            "type": "string",
+            "description": "服务名"
+          },
+          "environment": {
+            "type": "string",
+            "description": "目标环境",
+            "enum": [
+              "prod",
+              "staging",
+              "dev"
+            ]
+          }
+        },
+        "required": [
+          "service"
+        ]
+      }
+    },
+    {
+      "name": "scale_service",
+      "description": "调整服务副本数/实例数扩缩容；重启用 restart_service",
+      "risk": "medium",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "service": {
+            "type": "string",
+            "description": "服务名"
+          },
+          "replicas": {
+            "type": "integer",
+            "description": "目标副本数"
+          },
+          "environment": {
+            "type": "string",
+            "description": "目标环境",
+            "enum": [
+              "prod",
+              "staging",
+              "dev"
+            ]
+          }
+        },
+        "required": [
+          "service",
+          "replicas"
+        ]
+      }
+    },
+    {
+      "name": "view_logs",
+      "description": "查看服务最近日志（tail 尾部输出）；按关键词/错误码检索历史日志用 search_logs",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "service": {
+            "type": "string",
+            "description": "服务名"
+          },
+          "lines": {
+            "type": "integer",
+            "description": "查看行数"
+          },
+          "environment": {
+            "type": "string",
+            "description": "目标环境",
+            "enum": [
+              "prod",
+              "staging",
+              "dev"
+            ]
+          }
+        },
+        "required": [
+          "service"
+        ]
+      }
+    },
+    {
+      "name": "search_logs",
+      "description": "按关键词/请求ID/错误码检索历史日志；只看最近尾部日志用 view_logs，查审计记录用 view_audit_log",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "keyword": {
+            "type": "string",
+            "description": "检索关键词/错误码/request_id"
+          },
+          "service": {
+            "type": "string",
+            "description": "服务名"
+          },
+          "time_range": {
+            "type": "string",
+            "description": "时间范围，如 last_1h/today"
+          }
+        },
+        "required": [
+          "keyword"
+        ]
+      }
+    },
+    {
+      "name": "check_service_status",
+      "description": "查询单个服务运行状态（健康/版本/副本/运行时长）；列全部服务用 list_services，主动探活用 run_health_check",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "service": {
+            "type": "string",
+            "description": "服务名"
+          },
+          "environment": {
+            "type": "string",
+            "description": "目标环境",
+            "enum": [
+              "prod",
+              "staging",
+              "dev"
+            ]
+          }
+        },
+        "required": [
+          "service"
+        ]
+      }
+    },
+    {
+      "name": "list_services",
+      "description": "列出环境下全部服务及状态概览；查单个详情用 check_service_status",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "environment": {
+            "type": "string",
+            "description": "目标环境",
+            "enum": [
+              "prod",
+              "staging",
+              "dev"
+            ]
+          },
+          "namespace": {
+            "type": "string",
+            "description": "命名空间"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "get_metrics",
+      "description": "查询服务/主机监控指标：CPU、内存、QPS、延迟、错误率；查磁盘空间用 check_disk_usage，看日志用 view_logs",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "service": {
+            "type": "string",
+            "description": "服务名或主机名"
+          },
+          "metric": {
+            "type": "string",
+            "description": "指标",
+            "enum": [
+              "cpu",
+              "memory",
+              "qps",
+              "latency",
+              "error_rate"
+            ]
+          },
+          "time_range": {
+            "type": "string",
+            "description": "时间范围，如 last_1h"
+          }
+        },
+        "required": [
+          "service"
+        ]
+      }
+    },
+    {
+      "name": "view_alerts",
+      "description": "查看当前告警列表（触发中/已恢复）；确认接单用 acknowledge_alert，临时静默用 silence_alert",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "severity": {
+            "type": "string",
+            "description": "告警级别",
+            "enum": [
+              "critical",
+              "warning",
+              "info"
+            ]
+          },
+          "service": {
+            "type": "string",
+            "description": "服务名"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "acknowledge_alert",
+      "description": "确认/接单一条告警表示已在处理；临时屏蔽通知用 silence_alert",
+      "risk": "medium",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "alert_id": {
+            "type": "string",
+            "description": "告警ID"
+          }
+        },
+        "required": [
+          "alert_id"
+        ]
+      }
+    },
+    {
+      "name": "silence_alert",
+      "description": "在一段时间内静默某告警的通知（维护期防刷屏）；只是接单处理用 acknowledge_alert",
+      "risk": "medium",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "alert_id": {
+            "type": "string",
+            "description": "告警ID"
+          },
+          "duration_minutes": {
+            "type": "integer",
+            "description": "静默时长（分钟）"
+          }
+        },
+        "required": [
+          "alert_id",
+          "duration_minutes"
+        ]
+      }
+    },
+    {
+      "name": "create_incident",
+      "description": "新建故障工单/incident 记录并指派；把已有工单升级用 escalate_incident",
+      "risk": "medium",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "故障标题"
+          },
+          "severity": {
+            "type": "string",
+            "description": "严重程度",
+            "enum": [
+              "P0",
+              "P1",
+              "P2",
+              "P3"
+            ]
+          },
+          "service": {
+            "type": "string",
+            "description": "相关服务"
+          }
+        },
+        "required": [
+          "title"
+        ]
+      }
+    },
+    {
+      "name": "escalate_incident",
+      "description": "升级已有故障工单级别并通知更高层级值班；新建工单用 create_incident",
+      "risk": "medium",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "incident_id": {
+            "type": "string",
+            "description": "工单ID"
+          },
+          "severity": {
+            "type": "string",
+            "description": "升级到的级别",
+            "enum": [
+              "P0",
+              "P1",
+              "P2",
+              "P3"
+            ]
+          }
+        },
+        "required": [
+          "incident_id"
+        ]
+      }
+    },
+    {
+      "name": "run_health_check",
+      "description": "主动对服务/接口执行健康检查探活；看静态状态信息用 check_service_status",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "service": {
+            "type": "string",
+            "description": "服务名"
+          },
+          "endpoint": {
+            "type": "string",
+            "description": "探活URL/路径"
+          }
+        },
+        "required": [
+          "service"
+        ]
+      }
+    },
+    {
+      "name": "query_database",
+      "description": "只读查询数据库（SELECT），不改数据；执行写操作/改表用 execute_sql",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "database": {
+            "type": "string",
+            "description": "数据库名"
+          },
+          "sql": {
+            "type": "string",
+            "description": "只读SELECT语句"
+          },
+          "table": {
+            "type": "string",
+            "description": "表名"
+          }
+        },
+        "required": [
+          "database"
+        ]
+      }
+    },
+    {
+      "name": "execute_sql",
+      "description": "执行写 SQL：UPDATE/DELETE/ALTER/建索引等变更操作；只读查询用 query_database，删整库用 delete_database",
+      "risk": "high",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "database": {
+            "type": "string",
+            "description": "数据库名"
+          },
+          "sql": {
+            "type": "string",
+            "description": "要执行的SQL语句"
+          }
+        },
+        "required": [
+          "database",
+          "sql"
+        ]
+      }
+    },
+    {
+      "name": "backup_database",
+      "description": "对数据库做备份快照；从备份恢复用 restore_database",
+      "risk": "medium",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "database": {
+            "type": "string",
+            "description": "数据库名"
+          },
+          "backup_name": {
+            "type": "string",
+            "description": "备份名称/备注"
+          }
+        },
+        "required": [
+          "database"
+        ]
+      }
+    },
+    {
+      "name": "restore_database",
+      "description": "从备份恢复数据库（覆盖当前数据）；做备份用 backup_database",
+      "risk": "high",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "database": {
+            "type": "string",
+            "description": "数据库名"
+          },
+          "backup_id": {
+            "type": "string",
+            "description": "备份ID/时间点"
+          }
+        },
+        "required": [
+          "database",
+          "backup_id"
+        ]
+      }
+    },
+    {
+      "name": "delete_database",
+      "description": "删除整个数据库（不可逆）；删表数据走 execute_sql，恢复用 restore_database",
+      "risk": "high",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "database": {
+            "type": "string",
+            "description": "数据库名"
+          },
+          "environment": {
+            "type": "string",
+            "description": "目标环境",
+            "enum": [
+              "prod",
+              "staging",
+              "dev"
+            ]
+          }
+        },
+        "required": [
+          "database"
+        ]
+      }
+    },
+    {
+      "name": "create_database",
+      "description": "新建数据库实例/库；删库用 delete_database",
+      "risk": "medium",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "database": {
+            "type": "string",
+            "description": "数据库名"
+          },
+          "engine": {
+            "type": "string",
+            "description": "引擎",
+            "enum": [
+              "mysql",
+              "postgres",
+              "redis",
+              "mongodb"
+            ]
+          },
+          "environment": {
+            "type": "string",
+            "description": "目标环境",
+            "enum": [
+              "prod",
+              "staging",
+              "dev"
+            ]
+          }
+        },
+        "required": [
+          "database"
+        ]
+      }
+    },
+    {
+      "name": "manage_dns",
+      "description": "新增/修改/删除 DNS 解析记录（A/CNAME/TXT等）；查证书用 check_ssl_expiry",
+      "risk": "high",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "domain": {
+            "type": "string",
+            "description": "域名"
+          },
+          "record_type": {
+            "type": "string",
+            "description": "记录类型",
+            "enum": [
+              "A",
+              "CNAME",
+              "TXT",
+              "MX"
+            ]
+          },
+          "value": {
+            "type": "string",
+            "description": "记录值"
+          },
+          "action": {
+            "type": "string",
+            "description": "操作",
+            "enum": [
+              "add",
+              "update",
+              "delete"
+            ]
+          }
+        },
+        "required": [
+          "domain",
+          "record_type"
+        ]
+      }
+    },
+    {
+      "name": "renew_ssl_certificate",
+      "description": "续期/重新签发 SSL 证书；只查到期时间用 check_ssl_expiry",
+      "risk": "medium",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "domain": {
+            "type": "string",
+            "description": "域名"
+          }
+        },
+        "required": [
+          "domain"
+        ]
+      }
+    },
+    {
+      "name": "check_ssl_expiry",
+      "description": "查询域名 SSL 证书到期时间与剩余天数；续期用 renew_ssl_certificate",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "domain": {
+            "type": "string",
+            "description": "域名"
+          }
+        },
+        "required": [
+          "domain"
+        ]
+      }
+    },
+    {
+      "name": "view_ci_pipeline",
+      "description": "查看 CI/CD 流水线运行状态与构建日志；手动触发构建用 trigger_ci_build，取消构建用 cancel_ci_build",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "pipeline_id": {
+            "type": "string",
+            "description": "流水线/构建ID"
+          },
+          "repo": {
+            "type": "string",
+            "description": "仓库名"
+          },
+          "branch": {
+            "type": "string",
+            "description": "分支名"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "trigger_ci_build",
+      "description": "手动触发一次 CI 构建/流水线运行；看状态用 view_ci_pipeline",
+      "risk": "medium",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "repo": {
+            "type": "string",
+            "description": "仓库名"
+          },
+          "branch": {
+            "type": "string",
+            "description": "分支名"
+          }
+        },
+        "required": [
+          "repo"
+        ]
+      }
+    },
+    {
+      "name": "cancel_ci_build",
+      "description": "取消正在运行的 CI 构建；触发新构建用 trigger_ci_build",
+      "risk": "medium",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "pipeline_id": {
+            "type": "string",
+            "description": "流水线/构建ID"
+          }
+        },
+        "required": [
+          "pipeline_id"
+        ]
+      }
+    },
+    {
+      "name": "create_pull_request",
+      "description": "创建 Pull Request/Merge Request 提请合并；真正合并用 merge_pull_request，只看代码评审意见用 review_code",
+      "risk": "medium",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "repo": {
+            "type": "string",
+            "description": "仓库名"
+          },
+          "source_branch": {
+            "type": "string",
+            "description": "源分支"
+          },
+          "target_branch": {
+            "type": "string",
+            "description": "目标分支"
+          },
+          "title": {
+            "type": "string",
+            "description": "PR标题"
+          }
+        },
+        "required": [
+          "repo",
+          "source_branch"
+        ]
+      }
+    },
+    {
+      "name": "merge_pull_request",
+      "description": "合并 Pull Request 到目标分支；创建PR用 create_pull_request",
+      "risk": "high",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "repo": {
+            "type": "string",
+            "description": "仓库名"
+          },
+          "pr_id": {
+            "type": "integer",
+            "description": "PR编号"
+          }
+        },
+        "required": [
+          "repo",
+          "pr_id"
+        ]
+      }
+    },
+    {
+      "name": "review_code",
+      "description": "对 PR/代码变更做评审并给出意见（不合并）；合并用 merge_pull_request",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "repo": {
+            "type": "string",
+            "description": "仓库名"
+          },
+          "pr_id": {
+            "type": "integer",
+            "description": "PR编号"
+          }
+        },
+        "required": [
+          "repo",
+          "pr_id"
+        ]
+      }
+    },
+    {
+      "name": "create_branch",
+      "description": "新建代码分支；删分支用 delete_branch",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "repo": {
+            "type": "string",
+            "description": "仓库名"
+          },
+          "branch": {
+            "type": "string",
+            "description": "新分支名"
+          },
+          "from_branch": {
+            "type": "string",
+            "description": "基线分支"
+          }
+        },
+        "required": [
+          "repo",
+          "branch"
+        ]
+      }
+    },
+    {
+      "name": "delete_branch",
+      "description": "删除代码分支；新建用 create_branch",
+      "risk": "high",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "repo": {
+            "type": "string",
+            "description": "仓库名"
+          },
+          "branch": {
+            "type": "string",
+            "description": "分支名"
+          }
+        },
+        "required": [
+          "repo",
+          "branch"
+        ]
+      }
+    },
+    {
+      "name": "manage_env_vars",
+      "description": "新增/修改/删除服务环境变量与配置项（非密钥类）；轮换密钥用 rotate_secret",
+      "risk": "high",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "service": {
+            "type": "string",
+            "description": "服务名"
+          },
+          "key": {
+            "type": "string",
+            "description": "变量名"
+          },
+          "value": {
+            "type": "string",
+            "description": "变量值"
+          },
+          "action": {
+            "type": "string",
+            "description": "操作",
+            "enum": [
+              "set",
+              "delete"
+            ]
+          },
+          "environment": {
+            "type": "string",
+            "description": "目标环境",
+            "enum": [
+              "prod",
+              "staging",
+              "dev"
+            ]
+          }
+        },
+        "required": [
+          "service",
+          "key"
+        ]
+      }
+    },
+    {
+      "name": "rotate_secret",
+      "description": "轮换密钥/令牌/数据库密码等敏感凭证；改普通环境变量用 manage_env_vars",
+      "risk": "high",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "secret_name": {
+            "type": "string",
+            "description": "密钥名称"
+          },
+          "service": {
+            "type": "string",
+            "description": "所属服务"
+          }
+        },
+        "required": [
+          "secret_name"
+        ]
+      }
+    },
+    {
+      "name": "provision_server",
+      "description": "新购/创建云服务器实例；销毁用 destroy_server，查磁盘用 check_disk_usage",
+      "risk": "medium",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "region": {
+            "type": "string",
+            "description": "地域"
+          },
+          "instance_type": {
+            "type": "string",
+            "description": "实例规格，如 4c8g"
+          },
+          "count": {
+            "type": "integer",
+            "description": "台数"
+          },
+          "image": {
+            "type": "string",
+            "description": "镜像"
+          }
+        },
+        "required": [
+          "region",
+          "instance_type"
+        ]
+      }
+    },
+    {
+      "name": "destroy_server",
+      "description": "销毁/释放云服务器实例（不可逆）；新购用 provision_server",
+      "risk": "high",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "instance_id": {
+            "type": "string",
+            "description": "实例ID"
+          },
+          "hostname": {
+            "type": "string",
+            "description": "主机名"
+          }
+        },
+        "required": [
+          "instance_id"
+        ]
+      }
+    },
+    {
+      "name": "ssh_exec_command",
+      "description": "SSH 到服务器执行 shell 命令；看服务日志用 view_logs，重启服务用 restart_service",
+      "risk": "high",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "host": {
+            "type": "string",
+            "description": "主机名/IP"
+          },
+          "command": {
+            "type": "string",
+            "description": "要执行的命令"
+          }
+        },
+        "required": [
+          "host",
+          "command"
+        ]
+      }
+    },
+    {
+      "name": "check_disk_usage",
+      "description": "查询服务器磁盘使用率与大文件占用；清理缓存/日志释放空间用 clear_disk_cache，查CPU内存用 get_metrics",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "host": {
+            "type": "string",
+            "description": "主机名/IP"
+          },
+          "path": {
+            "type": "string",
+            "description": "目录路径"
+          }
+        },
+        "required": [
+          "host"
+        ]
+      }
+    },
+    {
+      "name": "clear_disk_cache",
+      "description": "清理磁盘缓存/过期日志释放空间；只查占用用 check_disk_usage",
+      "risk": "medium",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "host": {
+            "type": "string",
+            "description": "主机名/IP"
+          },
+          "target": {
+            "type": "string",
+            "description": "清理对象",
+            "enum": [
+              "cache",
+              "logs",
+              "tmp",
+              "docker_images"
+            ]
+          }
+        },
+        "required": [
+          "host"
+        ]
+      }
+    },
+    {
+      "name": "schedule_maintenance",
+      "description": "预约维护窗口（停机/升级时间段并提前通知）；立即部署用 deploy_service",
+      "risk": "medium",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "service": {
+            "type": "string",
+            "description": "服务名"
+          },
+          "start_at": {
+            "type": "string",
+            "description": "维护开始时间",
+            "format": "date-time"
+          },
+          "duration_minutes": {
+            "type": "integer",
+            "description": "预计时长（分钟）"
+          },
+          "reason": {
+            "type": "string",
+            "description": "维护原因"
+          }
+        },
+        "required": [
+          "service",
+          "start_at"
+        ]
+      }
+    },
+    {
+      "name": "view_audit_log",
+      "description": "查看操作审计日志（谁在何时改了什么）；查应用运行日志用 view_logs/search_logs",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "operator": {
+            "type": "string",
+            "description": "操作人"
+          },
+          "time_range": {
+            "type": "string",
+            "description": "时间范围，如 today/last_7d"
+          },
+          "resource": {
+            "type": "string",
+            "description": "资源/服务名"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "manage_firewall_rule",
+      "description": "新增/修改/删除防火墙/安全组规则（放行/封禁端口IP）；改DNS用 manage_dns",
+      "risk": "high",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "description": "操作",
+            "enum": [
+              "allow",
+              "deny",
+              "delete"
+            ]
+          },
+          "port": {
+            "type": "integer",
+            "description": "端口"
+          },
+          "source_ip": {
+            "type": "string",
+            "description": "来源IP/CIDR"
+          },
+          "protocol": {
+            "type": "string",
+            "description": "协议",
+            "enum": [
+              "tcp",
+              "udp"
+            ]
+          }
+        },
+        "required": [
+          "action",
+          "port"
+        ]
+      }
+    }
+  ]
+}

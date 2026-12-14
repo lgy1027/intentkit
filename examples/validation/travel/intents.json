@@ -1,0 +1,3449 @@
+{
+  "name": "travel",
+  "version": "validation",
+  "intents": [
+    {
+      "name": "search_flights",
+      "description": "查询航班列表与票价供比价选择，只查不订；真正下单订票用 book_flight，查已订航班动态用 check_flight_status【边界】与check_flight_status的区别:查票价列表比价用本意图,查某航班延误登机口等动态用对方;与book_flight的区别:只查不订用本意图,下单付款出票用对方;与search_trains的区别:查飞机航班用本意图,查火车车次用对方;与search_restaurants的区别:找餐厅用对方",
+      "display_name": null,
+      "examples": [
+        "查航班",
+        "查机票",
+        "比票价",
+        "机票价格帮我瞅一眼呗",
+        "帮我看看明天去上海的机票多少钱",
+        "北京飞广州的航班有哪些啊",
+        "快点帮我查下明天飞深圳的机票价格",
+        "9月10号从杭州到西安的航班查一下",
+        "两个人下个月5号北京到三亚的机票看看",
+        "查一下飞成都的航斑"
+      ],
+      "keywords": [
+        "查航班",
+        "查机票",
+        "搜航班",
+        "机票价格",
+        "航班",
+        "机票"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "from_city",
+          "description": "出发城市",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供出发城市"
+        },
+        {
+          "name": "to_city",
+          "description": "到达城市",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供到达城市"
+        },
+        {
+          "name": "date",
+          "description": "出发日期",
+          "display_name": null,
+          "required": false,
+          "type": "date",
+          "pattern": "(\\d{4}[-/年]\\d{1,2}[-/月]\\d{1,2}[日号]?|\\d{1,2}月\\d{1,2}[日号]|\\d{1,2}[日号])",
+          "choices": null,
+          "free_text": false,
+          "prompt": null
+        },
+        {
+          "name": "cabin_class",
+          "description": "舱位",
+          "display_name": null,
+          "required": false,
+          "type": "enum",
+          "pattern": null,
+          "choices": [
+            "economy",
+            "business",
+            "first"
+          ],
+          "free_text": false,
+          "prompt": null
+        },
+        {
+          "name": "passengers",
+          "description": "乘机人数",
+          "display_name": null,
+          "required": false,
+          "type": "integer",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "search_flights",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "search_flights",
+        "enrich_boundary": {
+          "neighbors": [
+            "check_flight_status",
+            "book_flight",
+            "search_restaurants",
+            "search_trains"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 8,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 0.8,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "book_flight",
+      "description": "下单预订机票并付款出票；只比价查询用 search_flights，退票用 cancel_flight，改期用 change_flight【边界】与book_train的区别:订机票用本意图,火车高铁票用book_train;与change_flight的区别:新订一张用本意图,已订票改期用change_flight;与book_hotel的区别:订机票不是订房;与cancel_flight的区别:付款出票用本意图,退已订机票用cancel_flight",
+      "display_name": null,
+      "examples": [
+        "订机票",
+        "买张机票",
+        "帮我订一张明天飞上海的机票吧",
+        "那个，机票帮我下单出票一下",
+        "两个人的机票给我订上，去三亚的",
+        "麻烦订3月8号北京到广州的机票",
+        "CA1831这个航班帮我订两张经济舱",
+        "帮我定一张后天去成都的机票",
+        "机票订好了吗，赶紧帮我出票啊",
+        "直接下单吧，头等舱也行"
+      ],
+      "keywords": [
+        "订机票",
+        "买机票",
+        "预订机票",
+        "机票下单",
+        "机票",
+        "出票"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "from_city",
+          "description": "出发城市",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供出发城市"
+        },
+        {
+          "name": "to_city",
+          "description": "到达城市",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供到达城市"
+        },
+        {
+          "name": "date",
+          "description": "出发日期",
+          "display_name": null,
+          "required": true,
+          "type": "date",
+          "pattern": "(\\d{4}-\\d{1,2}-\\d{1,2}|\\d{1,2}月\\d{1,2}[日号])",
+          "choices": null,
+          "free_text": false,
+          "prompt": "请提供出发日期"
+        },
+        {
+          "name": "flight_no",
+          "description": "航班号，如 CA1831",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        },
+        {
+          "name": "cabin_class",
+          "description": "舱位",
+          "display_name": null,
+          "required": false,
+          "type": "enum",
+          "pattern": null,
+          "choices": [
+            "economy",
+            "business",
+            "first"
+          ],
+          "free_text": false,
+          "prompt": null
+        },
+        {
+          "name": "passengers",
+          "description": "乘机人数",
+          "display_name": null,
+          "required": false,
+          "type": "integer",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": null
+        }
+      ],
+      "risk": "high",
+      "tool": "book_flight",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "book_flight",
+        "enrich_boundary": {
+          "neighbors": [
+            "book_train",
+            "change_flight",
+            "book_hotel",
+            "cancel_flight"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 3,
+          "total": 10,
+          "crossfire": 6,
+          "rate": 0.3,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "cancel_flight",
+      "description": "退掉已订机票（退票）；改日期/航班用 change_flight，只查退款进度用 request_refund 的查询而非本工具【边界】与change_flight的区别:整单不要了退票用本意图，换日期或航班改签用对方；与cancel_train的区别:退机票用本意图，退火车票用对方；与book_flight的区别:要退票用本意图，新订票用对方；与request_refund的区别:取消订单本身用本意图，只查退款到账进度用对方",
+      "display_name": null,
+      "examples": [
+        "退票",
+        "机票退了",
+        "把机票退了吧",
+        "那个机票我不走了帮我退一下",
+        "航班不飞了票退掉吧",
+        "订单号 E7823491 的机票帮我退掉",
+        "MU5137 这趟机票退了吧",
+        "退机票退机票",
+        "机票给我退一下吧快点",
+        "退款进度还没出来吗机票退了没"
+      ],
+      "keywords": [
+        "退机票",
+        "机票退票",
+        "退票",
+        "取消机票",
+        "机票",
+        "退订机票",
+        "票退"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "order_id",
+          "description": "机票订单号",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": "[A-Za-z0-9]{6,12}",
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供机票订单号"
+        },
+        {
+          "name": "flight_no",
+          "description": "航班号",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "high",
+      "tool": "cancel_flight",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "cancel_flight",
+        "enrich_boundary": {
+          "neighbors": [
+            "change_flight",
+            "cancel_train",
+            "book_flight",
+            "request_refund"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 5,
+          "total": 10,
+          "crossfire": 5,
+          "rate": 0.5,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "change_flight",
+      "description": "已订机票改签到其他日期或航班；整单不要了退票用 cancel_flight，新订一张用 book_flight【边界】与book_flight的区别:已有机票要换日期/航班用本意图,新买一张用对方;与cancel_flight的区别:要改期改航班用本意图,整单不要退票退款用对方;与cancel_train/cancel_hotel的区别:本意图只针对机票,退火车票、退酒店用各自cancel",
+      "display_name": null,
+      "examples": [
+        "改签",
+        "机票改到明天",
+        "改个日期",
+        "帮我把机票改签一下吧",
+        "那个机票改期到后天 可以吗",
+        "改签的话想换早班航班呢",
+        "订单 8801 改到 3 月 15 号",
+        "机票订单 TW2034 改签到 4 月 2 日",
+        "机票改牵到周五",
+        "还没改好吗 快点帮我改签一下"
+      ],
+      "keywords": [
+        "改签",
+        "机票改签",
+        "改期",
+        "改航班",
+        "改签到",
+        "航班",
+        "机票"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "order_id",
+          "description": "机票订单号",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": "([A-Za-z0-9]{4,20})",
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供机票订单号"
+        },
+        {
+          "name": "new_date",
+          "description": "改签到的新日期",
+          "display_name": null,
+          "required": true,
+          "type": "date",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": "请提供改签到的新日期"
+        },
+        {
+          "name": "new_flight_no",
+          "description": "改签到的新航班号",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "high",
+      "tool": "change_flight",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "change_flight",
+        "enrich_boundary": {
+          "neighbors": [
+            "book_flight",
+            "cancel_flight",
+            "cancel_train",
+            "cancel_hotel"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 6,
+          "total": 10,
+          "crossfire": 3,
+          "rate": 0.6,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "check_flight_status",
+      "description": "查询某航班实时动态：延误、登机口、起降时间；查票价列表用 search_flights【边界】与search_flights的区别:查已知航班号的延误和登机口动态用本意图，查某航线有哪些航班票价用对方;与book_flight的区别:只查动态不下单付款;景点、签证类查询走各自意图",
+      "display_name": null,
+      "examples": [
+        "查航班动态",
+        "看航班状态",
+        "航班到哪了",
+        "麻烦帮我查下这个航班现在什么情况，延误了没有啊",
+        "我那个航班登机口在哪儿呢，帮我看看",
+        "哎帮我瞅瞅航班动态呗，快起飞了没",
+        "MU5101今天几点落地",
+        "查一下CA1832明天的动态，登机口变了没",
+        "查一下航斑动态",
+        "还没起飞吗，这航班到底延误多久啊"
+      ],
+      "keywords": [
+        "查航班动态",
+        "看航班状态",
+        "查航班延误",
+        "查登机口",
+        "航班",
+        "登机口"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "flight_no",
+          "description": "航班号，如 MU5101",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供航班号，如 MU5101"
+        },
+        {
+          "name": "date",
+          "description": "航班日期，默认今天",
+          "display_name": null,
+          "required": false,
+          "type": "date",
+          "pattern": "(\\d{4}-\\d{1,2}-\\d{1,2}|\\d{1,2}月\\d{1,2}[日号]|今天|明天|后天)",
+          "choices": null,
+          "free_text": false,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "check_flight_status",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "check_flight_status",
+        "enrich_boundary": {
+          "neighbors": [
+            "search_flights",
+            "book_flight"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 3,
+          "total": 10,
+          "crossfire": 5,
+          "rate": 0.3,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "search_trains",
+      "description": "查询火车/高铁车次与余票，只查不订；下单用 book_train【边界】与book_train的区别:只查车次余票比价用本意图，要下单付款用book_train；与search_flights的区别:查火车高铁用本意图，查航班用search_flights；与search_hotels、search_restaurants的区别:查的是车次而非住宿餐饮",
+      "display_name": null,
+      "examples": [
+        "查火车票",
+        "查高铁余票",
+        "看下动车票",
+        "帮我看看明天北京到上海的高铁还有没有票",
+        "麻烦查一下后天去杭州的动车，几点发车啊",
+        "那个，从广州到长沙的车次帮我瞅瞅呗",
+        "明天北京南到上海虹桥的高铁二等座还有票吗",
+        "查一下14号成都到西安的车次余票",
+        "查寻一下明天去南京的火车票",
+        "明早去天津的高铁票还有吗，快点帮我看看"
+      ],
+      "keywords": [
+        "查火车票",
+        "查高铁票",
+        "查车次",
+        "查余票",
+        "火车票",
+        "高铁票"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "from_city",
+          "description": "出发城市/车站",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供出发城市/车站"
+        },
+        {
+          "name": "to_city",
+          "description": "到达城市/车站",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供到达城市/车站"
+        },
+        {
+          "name": "date",
+          "description": "出发日期",
+          "display_name": null,
+          "required": false,
+          "type": "date",
+          "pattern": "(今天|明天|后天|大后天|这周[一二三四五六日天]|下周[一二三四五六日天]|\\d{1,2}月\\d{1,2}[日号]|\\d{1,2}号|\\d{4}-\\d{1,2}-\\d{1,2})",
+          "choices": null,
+          "free_text": false,
+          "prompt": null
+        },
+        {
+          "name": "seat_class",
+          "description": "座席",
+          "display_name": null,
+          "required": false,
+          "type": "enum",
+          "pattern": null,
+          "choices": [
+            "second_class",
+            "first_class",
+            "business",
+            "hard_sleeper",
+            "soft_sleeper"
+          ],
+          "free_text": false,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "search_trains",
+      "rule_fast_path": "exact",
+      "metadata": {
+        "imported_from_tool": "search_trains",
+        "enrich_boundary": {
+          "neighbors": [
+            "book_train",
+            "search_hotels",
+            "search_restaurants",
+            "search_flights"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 0,
+          "total": 10,
+          "crossfire": 7,
+          "rate": 0.0,
+          "gate_threshold": 0.8,
+          "level": "exact"
+        }
+      }
+    },
+    {
+      "name": "book_train",
+      "description": "下单预订火车/高铁票并付款；只查车次用 search_trains，退票用 cancel_train【边界】与search_trains的区别:要下单付款订票用本意图,只查车次余票用对方;与book_flight的区别:订火车高铁票用本意图,订机票用对方;与cancel_train的区别:订票用本意图,退已订火车票用对方;与book_hotel的区别:订车票用本意图,订酒店用对方",
+      "display_name": null,
+      "examples": [
+        "订张高铁票",
+        "买火车票",
+        "订高铁票",
+        "帮我订两张明天去上海的高铁票吧",
+        "那个从北京到杭州的动车帮我下个单呗",
+        "我想订后天去成都的车票，要卧铺的",
+        "麻烦把我选中的这个车次订了吧，二等座就行",
+        "G2 次明天北京到上海，帮我订一张",
+        "2 月 14 号从广州到长沙的高铁订两张二等座",
+        "快点帮我把明早的高铁票订了啊"
+      ],
+      "keywords": [
+        "订火车票",
+        "订高铁票",
+        "预订车票",
+        "买动车票",
+        "火车票",
+        "高铁票",
+        "高铁"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "from_city",
+          "description": "出发城市/车站",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供出发城市/车站"
+        },
+        {
+          "name": "to_city",
+          "description": "到达城市/车站",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供到达城市/车站"
+        },
+        {
+          "name": "date",
+          "description": "出发日期",
+          "display_name": null,
+          "required": true,
+          "type": "date",
+          "pattern": "(\\d{4}-\\d{1,2}-\\d{1,2}|\\d{1,2}月\\d{1,2}[日号]|明天|后天|大后天|今天)",
+          "choices": null,
+          "free_text": false,
+          "prompt": "请提供出发日期"
+        },
+        {
+          "name": "train_no",
+          "description": "车次号，如 G2",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        },
+        {
+          "name": "seat_class",
+          "description": "座席",
+          "display_name": null,
+          "required": false,
+          "type": "enum",
+          "pattern": null,
+          "choices": [
+            "second_class",
+            "first_class",
+            "business",
+            "hard_sleeper",
+            "soft_sleeper"
+          ],
+          "free_text": false,
+          "prompt": null
+        },
+        {
+          "name": "passengers",
+          "description": "乘车人数",
+          "display_name": null,
+          "required": false,
+          "type": "integer",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": null
+        }
+      ],
+      "risk": "high",
+      "tool": "book_train",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "book_train",
+        "enrich_boundary": {
+          "neighbors": [
+            "search_trains",
+            "book_flight",
+            "cancel_train",
+            "book_hotel"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 5,
+          "total": 10,
+          "crossfire": 2,
+          "rate": 0.5,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "cancel_train",
+      "description": "退掉已订火车/高铁票；机票退票用 cancel_flight【边界】与book_train的区别：已订票要退用本意图，新下单用book_train；与cancel_hotel的区别：退酒店订单用cancel_hotel；与cancel_flight的区别：退机票用cancel_flight，本意图只管火车/高铁票；与change_flight的区别：改签用change_flight",
+      "display_name": null,
+      "examples": [
+        "退火车票",
+        "高铁票退了",
+        "火车票退掉",
+        "帮我退下那个火车票吧",
+        "我订的高铁票不走了，麻烦给退一下",
+        "那个火车票订单帮我取消了吧，行程变了",
+        "麻烦把明天的动车票退了呢",
+        "订单号 E8829371 那张火车票退了吧",
+        "G1234 那趟高铁票帮我退了",
+        "退火车票，定单在APP里"
+      ],
+      "keywords": [
+        "退火车票",
+        "退高铁票",
+        "火车票退票",
+        "取消火车票订单",
+        "火车票",
+        "高铁票",
+        "车票",
+        "火车"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "order_id",
+          "description": "火车票订单号",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": "([A-Za-z]{0,2}\\d{6,14})",
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供火车票订单号"
+        },
+        {
+          "name": "train_no",
+          "description": "车次号",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "high",
+      "tool": "cancel_train",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "cancel_train",
+        "enrich_boundary": {
+          "neighbors": [
+            "book_train",
+            "cancel_hotel",
+            "cancel_flight",
+            "change_flight"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 6,
+          "total": 10,
+          "crossfire": 4,
+          "rate": 0.6,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "search_hotels",
+      "description": "按城市/区域/预算查询酒店列表比价，只查不订；下单用 book_hotel",
+      "display_name": null,
+      "examples": [
+        "查酒店",
+        "找酒店",
+        "帮我看看这附近有什么酒店",
+        "那边酒店价格怎么样啊",
+        "想找个性价比高点的酒店，预算不太多",
+        "酒店帮我瞅瞅，别太贵的",
+        "帮我查下上海5月1号到3号的酒店，四星的",
+        "北京王府井附近500以内的酒店有哪些",
+        "查一下洒店",
+        "这城市有啥酒店啊，快帮我看看"
+      ],
+      "keywords": [
+        "查酒店",
+        "找酒店",
+        "搜酒店",
+        "酒店比价",
+        "酒店",
+        "住宿"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "city",
+          "description": "入住城市",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供入住城市"
+        },
+        {
+          "name": "check_in",
+          "description": "入住日期",
+          "display_name": null,
+          "required": false,
+          "type": "date",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": null
+        },
+        {
+          "name": "check_out",
+          "description": "离店日期",
+          "display_name": null,
+          "required": false,
+          "type": "date",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": null
+        },
+        {
+          "name": "max_price",
+          "description": "每晚预算上限（元）",
+          "display_name": null,
+          "required": false,
+          "type": "number",
+          "pattern": "(\\d{2,5})\\s*(?:元|块|以内|以下)",
+          "choices": null,
+          "free_text": false,
+          "prompt": null
+        },
+        {
+          "name": "star_level",
+          "description": "星级 1-5",
+          "display_name": null,
+          "required": false,
+          "type": "integer",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": null
+        },
+        {
+          "name": "area",
+          "description": "区域/商圈/地标附近",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "search_hotels",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "search_hotels",
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 9,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 0.9,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "book_hotel",
+      "description": "下单预订酒店房间并付款；只查列表用 search_hotels，取消已订用 cancel_hotel",
+      "display_name": null,
+      "examples": [
+        "订酒店",
+        "订间大床房",
+        "帮我订个酒店吧，明天入住，住两晚",
+        "那个，我想在杭州订一晚酒店，双床房",
+        "酒店帮我订一下，就市中心那种",
+        "麻烦订两间房，周五住到周日",
+        "我要订如家酒店，10月1号入住",
+        "订北京饭店，3号入住5号离店，两个人",
+        "帮我定个酒店，后天入住",
+        "酒店还没订好吗？快点帮我订一下"
+      ],
+      "keywords": [
+        "订酒店",
+        "预订酒店",
+        "订房间",
+        "订房",
+        "酒店",
+        "房型"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "hotel_name",
+          "description": "酒店名称",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供酒店名称"
+        },
+        {
+          "name": "check_in",
+          "description": "入住日期",
+          "display_name": null,
+          "required": true,
+          "type": "date",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": "请提供入住日期"
+        },
+        {
+          "name": "city",
+          "description": "入住城市",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        },
+        {
+          "name": "check_out",
+          "description": "离店日期",
+          "display_name": null,
+          "required": false,
+          "type": "date",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": null
+        },
+        {
+          "name": "room_type",
+          "description": "房型，如大床房/双床房",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        },
+        {
+          "name": "rooms",
+          "description": "房间数",
+          "display_name": null,
+          "required": false,
+          "type": "integer",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": null
+        },
+        {
+          "name": "guests",
+          "description": "入住人数",
+          "display_name": null,
+          "required": false,
+          "type": "integer",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": null
+        }
+      ],
+      "risk": "high",
+      "tool": "book_hotel",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "book_hotel",
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 1,
+          "total": 10,
+          "crossfire": 6,
+          "rate": 0.1,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "cancel_hotel",
+      "description": "取消已预订的酒店订单；退机票/火车票分别用 cancel_flight/cancel_train【边界】与cancel_train的区别:退酒店住宿用本意图,退火车高铁票用对方;与book_hotel的区别:取消已订酒店用本意图,新下单订房用对方;与cancel_restaurant的区别:取消住宿订单用本意图,取消餐厅座位用对方;与book_train的区别:本意图是退酒店,订火车票用对方",
+      "display_name": null,
+      "examples": [
+        "退酒店",
+        "取消酒店",
+        "酒店订单帮我取消一下吧",
+        "那个酒店不想住了，麻烦帮我退了呗",
+        "昨天订的酒店帮我瞅瞅还能退不",
+        "订单号 HT20240612 的酒店帮我取消掉",
+        "把三亚湾那个海景酒店的房退了吧",
+        "酒店定单帮我取消了",
+        "酒店订单还能退吗，快点帮我弄一下",
+        "我订的房还没入住，能取消吗"
+      ],
+      "keywords": [
+        "取消酒店",
+        "退酒店",
+        "取消酒店订单",
+        "退酒店订单",
+        "酒店订单",
+        "酒店预订",
+        "酒店"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "order_id",
+          "description": "酒店订单号",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供酒店订单号"
+        },
+        {
+          "name": "hotel_name",
+          "description": "酒店名称",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "high",
+      "tool": "cancel_hotel",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "cancel_hotel",
+        "enrich_boundary": {
+          "neighbors": [
+            "cancel_train",
+            "book_hotel",
+            "cancel_restaurant",
+            "book_train"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 4,
+          "total": 10,
+          "crossfire": 6,
+          "rate": 0.4,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "search_attractions",
+      "description": "查询某地景点列表与推荐排行；查单个景点开放时间/票价详情用 get_attraction_detail，买票用 buy_attraction_ticket",
+      "display_name": null,
+      "examples": [
+        "上海有啥好玩的景点",
+        "查景点",
+        "成都景点推荐",
+        "帮我看看杭州这两天有什么景点可逛吧",
+        "那个西安的名胜帮我列一下呗",
+        "北京适合带娃的景点有哪些啊",
+        "杭州 2024-10-01 有什么夜景景点",
+        "苏州 3 月 15 日古镇景点推荐一下",
+        "重庆景典排名top10",
+        "景点排行还没出来吗，快点帮我查一下"
+      ],
+      "keywords": [
+        "查景点",
+        "景点推荐",
+        "景点排行",
+        "搜景点",
+        "景点",
+        "名胜"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "city",
+          "description": "目的地城市",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供目的地城市"
+        },
+        {
+          "name": "keyword",
+          "description": "偏好关键词，如亲子/古镇/夜景",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        },
+        {
+          "name": "date",
+          "description": "游玩日期",
+          "display_name": null,
+          "required": false,
+          "type": "date",
+          "pattern": "(\\d{4}-\\d{1,2}-\\d{1,2}|\\d{1,2}月\\d{1,2}日)",
+          "choices": null,
+          "free_text": false,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "search_attractions",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "search_attractions",
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 9,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 0.9,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "get_attraction_detail",
+      "description": "查询单个景点的开放时间、门票价格、地址、预约要求等详情；找景点列表用 search_attractions【边界】与search_attractions:单个景点详情用本意图,景点列表排行用对方;与buy_attraction_ticket:只查票价用本意图,下单出票用对方;与find_nearby:查指定景点用本意图,找附近设施用对方",
+      "display_name": null,
+      "examples": [
+        "查景点详情",
+        "故宫开放时间",
+        "门票价格查一下",
+        "帮我看看西湖几点开门啊",
+        "那个兵马俑要不要提前预约呢帮我查下",
+        "上海迪士尼门票多少钱一张啊",
+        "故宫博物院在北京的开放时间是几点",
+        "这个景点地址在哪儿啊麻烦看下",
+        "查一下秦始黄陵的开放时间",
+        "西湖到底要不要预约啊，急"
+      ],
+      "keywords": [
+        "查景点详情",
+        "查开放时间",
+        "查门票价格",
+        "景点地址",
+        "门票",
+        "开放时间"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "attraction_name",
+          "description": "景点名称",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供景点名称"
+        },
+        {
+          "name": "city",
+          "description": "所在城市",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "get_attraction_detail",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "get_attraction_detail",
+        "enrich_boundary": {
+          "neighbors": [
+            "search_attractions",
+            "buy_attraction_ticket",
+            "find_nearby"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 5,
+          "total": 10,
+          "crossfire": 2,
+          "rate": 0.5,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "plan_itinerary",
+      "description": "按天数/预算/偏好生成多日行程安排（景点顺序与时间分配）；只看现成攻略文章用 search_travel_guides，单点导航用 navigate_route【边界】与search_travel_guides的区别:要按天数定制专属行程用本意图,只看现成攻略文章用对方;与hail_ride、check_traffic的区别:本意图排多日游玩,打车、查路况用对方",
+      "display_name": null,
+      "examples": [
+        "排行程",
+        "规划行程",
+        "帮我排个三天的行程吧，别太赶",
+        "想去成都玩，每天去哪儿你帮我安排一下呗",
+        "预算不多，就两天，怎么玩帮我捋一捋",
+        "我们带着孩子，行程别排太满啊",
+        "下个月8号去西安，五天，预算五千，帮我排个行程",
+        "大阪四日游，偏好美食，行程帮我排一下",
+        "帮我做个行成，去厦门三天",
+        "三天玩北京怎么安排啊，明天就走，快点"
+      ],
+      "keywords": [
+        "排行程",
+        "规划行程",
+        "做行程",
+        "定制行程",
+        "行程安排",
+        "行程"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "destination",
+          "description": "目的地",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供目的地"
+        },
+        {
+          "name": "days",
+          "description": "游玩天数",
+          "display_name": null,
+          "required": true,
+          "type": "integer",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": "请提供游玩天数"
+        },
+        {
+          "name": "budget",
+          "description": "总预算（元）",
+          "display_name": null,
+          "required": false,
+          "type": "number",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": null
+        },
+        {
+          "name": "preferences",
+          "description": "偏好，如亲子/美食/慢节奏",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        },
+        {
+          "name": "start_date",
+          "description": "出发日期",
+          "display_name": null,
+          "required": false,
+          "type": "date",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "plan_itinerary",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "plan_itinerary",
+        "enrich_boundary": {
+          "neighbors": [
+            "search_travel_guides",
+            "hail_ride",
+            "check_traffic"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 6,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 0.6,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "get_weather",
+      "description": "查询某地某日天气预报与穿衣建议；查路况拥堵用 check_traffic【边界】与check_traffic的区别:问某地某天天气、气温、穿衣用本意图，问路段拥堵限行用check_traffic;与search_attractions的区别:问天气冷暖用本意图，问景点列表推荐用search_attractions",
+      "display_name": null,
+      "examples": [
+        "查天气",
+        "看气温",
+        "帮我看看杭州明天冷不冷啊",
+        "今天出门要不要带伞呢",
+        "上海这几天天气咋样啊",
+        "明天去北京穿啥合适",
+        "查下杭州6月1号的天气预报",
+        "成都今天多少度啊，帮我瞅瞅",
+        "深圳明天的天气预抱查一下",
+        "明天到底下不下雨，快点帮我查查"
+      ],
+      "keywords": [
+        "查天气",
+        "天气预报",
+        "查气温",
+        "穿衣建议",
+        "会不会下雨",
+        "天气"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "city",
+          "description": "城市",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供城市"
+        },
+        {
+          "name": "date",
+          "description": "日期，默认今天",
+          "display_name": null,
+          "required": false,
+          "type": "date",
+          "pattern": "(\\d{4}-\\d{1,2}-\\d{1,2}|\\d{1,2}月\\d{1,2}[日号])",
+          "choices": null,
+          "free_text": false,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "get_weather",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "get_weather",
+        "enrich_boundary": {
+          "neighbors": [
+            "check_traffic",
+            "search_attractions"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 4,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 0.4,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "search_restaurants",
+      "description": "查询目的地餐厅/美食推荐列表，只查不订座；订座用 book_restaurant【边界】与book_restaurant的区别：只找餐厅看推荐用本意图，订座订包间用对方；与search_hotels的区别：找餐厅用本意图，找酒店比价用对方；与search_trains/search_flights的区别：找餐厅美食用本意图，查车次或航班用对方",
+      "display_name": null,
+      "examples": [
+        "找餐厅",
+        "搜美食",
+        "帮我看看附近有啥好吃的馆子",
+        "成都有什么餐厅值得去啊",
+        "想吃火锅，哪儿比较地道",
+        "麻烦推荐几家日料店呗",
+        "上海静安区人均150以内的餐厅有哪些",
+        "北京朝阳区有啥好吃的餐厅推荐，人均100左右",
+        "查寻一下广州的茶餐厅",
+        "还没给我推荐餐厅呢，快点帮我找几家"
+      ],
+      "keywords": [
+        "找餐厅",
+        "搜餐厅",
+        "美食推荐",
+        "餐厅推荐",
+        "餐厅",
+        "美食"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "city",
+          "description": "城市",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供城市"
+        },
+        {
+          "name": "cuisine",
+          "description": "菜系，如火锅/日料",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        },
+        {
+          "name": "area",
+          "description": "区域/商圈",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        },
+        {
+          "name": "max_price_per_person",
+          "description": "人均预算上限（元）",
+          "display_name": null,
+          "required": false,
+          "type": "number",
+          "pattern": "人均\\s*(\\d+)\\s*元?(?:以内|以下|左右)?",
+          "choices": null,
+          "free_text": false,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "search_restaurants",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "search_restaurants",
+        "enrich_boundary": {
+          "neighbors": [
+            "book_restaurant",
+            "search_trains",
+            "search_flights",
+            "search_hotels"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 7,
+          "total": 10,
+          "crossfire": 1,
+          "rate": 0.7,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "book_restaurant",
+      "description": "预订餐厅座位/包间；只找餐厅用 search_restaurants，取消订座用 cancel_restaurant【边界】与search_restaurants的区别：只看餐厅列表/推荐用对方，确定要订座留位才用本意图；与cancel_restaurant的区别：取消已订座位用对方；与book_hotel/book_train的区别：订房间、订车票分别用对方",
+      "display_name": null,
+      "examples": [
+        "订餐厅",
+        "订个包间",
+        "帮我订个餐厅吧，明天晚上",
+        "那个，周六想订个位子，四个人",
+        "餐厅帮我订一下，要包间啊",
+        "麻烦预订个座位，六点半到",
+        "海底捞周五晚上7点订4个人的位子",
+        "帮我订全聚德，10月1号中午12:00，6位",
+        "帮我定个餐厅",
+        "餐厅订好了吗？快点帮我订一下"
+      ],
+      "keywords": [
+        "订餐厅",
+        "餐厅订座",
+        "预订包间",
+        "订位子",
+        "餐厅",
+        "包间"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "restaurant_name",
+          "description": "餐厅名称",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供餐厅名称"
+        },
+        {
+          "name": "date",
+          "description": "用餐日期",
+          "display_name": null,
+          "required": true,
+          "type": "date",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": "请提供用餐日期"
+        },
+        {
+          "name": "time",
+          "description": "用餐时间，如 18:30",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": "([01]?\\d|2[0-3])[:：][0-5]\\d",
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        },
+        {
+          "name": "guests",
+          "description": "用餐人数",
+          "display_name": null,
+          "required": false,
+          "type": "integer",
+          "pattern": "(\\d{1,2})(?:人|位)",
+          "choices": null,
+          "free_text": false,
+          "prompt": null
+        },
+        {
+          "name": "city",
+          "description": "城市",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "medium",
+      "tool": "book_restaurant",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "book_restaurant",
+        "enrich_boundary": {
+          "neighbors": [
+            "search_restaurants",
+            "cancel_restaurant",
+            "book_hotel",
+            "book_train"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 3,
+          "total": 10,
+          "crossfire": 3,
+          "rate": 0.3,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "cancel_restaurant",
+      "description": "取消已预订的餐厅座位；取消酒店/机票用各自的 cancel 工具【边界】与book_restaurant的区别：新订座用它，退已订的座用本意图；与cancel_attraction_ticket、cancel_hotel的区别：退门票、酒店订单用对方，餐厅订座才用本意图；与request_refund的区别：取消订座本身用本意图，取消后查退款到账用对方",
+      "display_name": null,
+      "examples": [
+        "取消订座",
+        "退了订座",
+        "帮我把我昨天订的那个餐厅座位取消一下吧",
+        "那个餐厅的位子我不去了，帮我取消掉",
+        "麻烦把今晚的餐厅订座给退了啊",
+        "餐厅订座帮我瞅瞅还能不能退掉",
+        "订座号 R20240512088 帮我取消一下",
+        "把海底捞万象城店的那个订座取消了吧",
+        "取消订坐",
+        "餐厅订座退了没啊，快点帮我弄一下"
+      ],
+      "keywords": [
+        "取消订座",
+        "取消餐厅预订",
+        "退订座",
+        "取消座位",
+        "餐厅订座",
+        "订座",
+        "取消",
+        "餐厅"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "order_id",
+          "description": "订座订单号",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": "([A-Za-z]{0,3}\\d{6,20})",
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供订座订单号"
+        },
+        {
+          "name": "restaurant_name",
+          "description": "餐厅名称",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "medium",
+      "tool": "cancel_restaurant",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "cancel_restaurant",
+        "enrich_boundary": {
+          "neighbors": [
+            "book_restaurant",
+            "cancel_attraction_ticket",
+            "cancel_hotel",
+            "request_refund"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 10,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 1.0,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "hail_ride",
+      "description": "市内即时打车下单（网约车）；机场/车站接送机专车用 book_airport_transfer，只查路线走法用 navigate_route",
+      "display_name": null,
+      "examples": [
+        "打车",
+        "叫车",
+        "帮我叫个车",
+        "现在能打车吗叫一辆吧",
+        "从这儿到三里屯打辆车",
+        "快车从国贸到望京",
+        "帮我叫辆车，从朝阳公园南门到首都机场T3",
+        "现在叫个车去人民广场，要快车",
+        "打车到中关村，从这里出发",
+        "师傅快点帮我叫辆车过来吧"
+      ],
+      "keywords": [
+        "打车",
+        "叫车",
+        "叫出租车",
+        "网约车",
+        "快车",
+        "专车"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "pickup",
+          "description": "上车地点",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供上车地点"
+        },
+        {
+          "name": "dropoff",
+          "description": "下车地点",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供下车地点"
+        },
+        {
+          "name": "car_type",
+          "description": "车型",
+          "display_name": null,
+          "required": false,
+          "type": "enum",
+          "pattern": null,
+          "choices": [
+            "economy",
+            "comfort",
+            "business",
+            "six_seat"
+          ],
+          "free_text": false,
+          "prompt": null
+        }
+      ],
+      "risk": "medium",
+      "tool": "hail_ride",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "hail_ride",
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 6,
+          "total": 10,
+          "crossfire": 1,
+          "rate": 0.6,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "cancel_ride",
+      "description": "取消已叫的网约车订单；取消接送机用 cancel_airport_transfer（如有）或联系客服【边界】与rent_car的区别：本意图只取消市内网约车，租车订单找租车；与book_airport_transfer的区别：接送机专车订单取消用对方；与hail_ride的区别：已下单要取消用本意图，新叫车用对方；与cancel_hotel的区别：酒店订单取消用对方",
+      "display_name": null,
+      "examples": [
+        "取消打车",
+        "退网约车",
+        "取消叫车",
+        "帮我取消一下刚叫的车吧",
+        "那个网约车订单我不坐了，麻烦取消掉",
+        "我打的车不用了，给我取消了啊",
+        "司机还没到，帮我把叫车取消了呢",
+        "打车订单 DD20240612001 帮我取消一下",
+        "订单号 88912345 那个车我不等了，取消掉",
+        "取消网约车定单，打错了别见怪"
+      ],
+      "keywords": [
+        "取消打车",
+        "取消网约车",
+        "取消叫车",
+        "退网约车订单",
+        "打车订单",
+        "网约车",
+        "取消"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "order_id",
+          "description": "打车订单号",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": "[A-Za-z]{0,4}\\d{8,16}",
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供打车订单号"
+        }
+      ],
+      "risk": "medium",
+      "tool": "cancel_ride",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "cancel_ride",
+        "enrich_boundary": {
+          "neighbors": [
+            "rent_car",
+            "book_airport_transfer",
+            "hail_ride",
+            "cancel_hotel"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 4,
+          "total": 10,
+          "crossfire": 6,
+          "rate": 0.4,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "rent_car",
+      "description": "预订自驾租车（取还车门店与车型）；打车用 hail_ride，包车接送机用 book_airport_transfer【边界】与book_airport_transfer的区别:自己开的多日租车用本意图,带司机的接送机用对方;与hail_ride的区别:即时打车用对方,租车自驾用本意图;与cancel_ride的区别:本意图下单租车,取消已叫网约车用对方;与book_train的区别:订火车票用对方",
+      "display_name": null,
+      "examples": [
+        "租车",
+        "订辆车",
+        "租台SUV",
+        "帮我看看三亚那边有没有车能租",
+        "我想在大理租个车开几天",
+        "麻烦订个自驾的车，门店取还",
+        "杭州 3 月 5 号取车，租三天",
+        "成都取车 2 月 18 号还，要一辆新能源",
+        "帮我下个租车定单吧",
+        "租车预订好了吗，我明天就要用车"
+      ],
+      "keywords": [
+        "租车",
+        "订车",
+        "自驾租车",
+        "租辆车",
+        "取车",
+        "还车"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "city",
+          "description": "取车城市",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供取车城市"
+        },
+        {
+          "name": "pickup_date",
+          "description": "取车日期",
+          "display_name": null,
+          "required": true,
+          "type": "date",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": "请提供取车日期"
+        },
+        {
+          "name": "return_date",
+          "description": "还车日期",
+          "display_name": null,
+          "required": false,
+          "type": "date",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": null
+        },
+        {
+          "name": "car_type",
+          "description": "车型，如 SUV/轿车/新能源",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "medium",
+      "tool": "rent_car",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "rent_car",
+        "enrich_boundary": {
+          "neighbors": [
+            "book_airport_transfer",
+            "hail_ride",
+            "cancel_ride",
+            "book_train"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 5,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 0.5,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "buy_attraction_ticket",
+      "description": "购买景点门票并出票；只查票价/开放时间用 get_attraction_detail，退票用 cancel_attraction_ticket",
+      "display_name": null,
+      "examples": [
+        "订门票",
+        "买两张门票",
+        "帮我订张故宫明天的门票吧",
+        "那个欢乐谷的门票给我来三张",
+        "景点门票帮我下了单吧，两个人",
+        "西湖景区5月20号两张成人票，下单",
+        "黄山门票买3张，10月2号的",
+        "帮我定两张海洋馆的门票",
+        "门票还没出票吗，快点帮我弄一下",
+        "迪士尼乐园后天的票订一下"
+      ],
+      "keywords": [
+        "订门票",
+        "买门票",
+        "门票下单",
+        "景点门票预订",
+        "门票",
+        "景区门票"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "attraction_name",
+          "description": "景点名称",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供景点名称"
+        },
+        {
+          "name": "date",
+          "description": "游玩日期",
+          "display_name": null,
+          "required": true,
+          "type": "date",
+          "pattern": "(\\d{4}-\\d{1,2}-\\d{1,2}|\\d{1,2}月\\d{1,2}[日号]?)",
+          "choices": null,
+          "free_text": false,
+          "prompt": "请提供游玩日期"
+        },
+        {
+          "name": "quantity",
+          "description": "票数",
+          "display_name": null,
+          "required": false,
+          "type": "integer",
+          "pattern": "(\\d+)\\s*张",
+          "choices": null,
+          "free_text": false,
+          "prompt": null
+        },
+        {
+          "name": "ticket_type",
+          "description": "票种",
+          "display_name": null,
+          "required": false,
+          "type": "enum",
+          "pattern": null,
+          "choices": [
+            "adult",
+            "child",
+            "senior",
+            "student"
+          ],
+          "free_text": false,
+          "prompt": null
+        }
+      ],
+      "risk": "high",
+      "tool": "buy_attraction_ticket",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "buy_attraction_ticket",
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 1,
+          "total": 10,
+          "crossfire": 7,
+          "rate": 0.1,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "cancel_attraction_ticket",
+      "description": "退掉已买的景点门票；退机票/酒店用各自 cancel 工具【边界】与buy_attraction_ticket:退已买门票用本意图，买票用对方；与cancel_restaurant:退门票用本，取消餐厅座位用对方；与cancel_train:退景点票用本，退火车票用对方；与search_attractions:退票用本，找景点用对方",
+      "display_name": null,
+      "examples": [
+        "退门票",
+        "门票退一下",
+        "退景点票",
+        "帮我那个景点门票退了吧",
+        "门票麻烦给我退一下啊",
+        "我买的那个景点票去不了了，退了吧",
+        "订单号 T20240512001 的景点门票退一下",
+        "故宫的门票帮我退了",
+        "把门飘给我退了吧",
+        "门票现在就退，快点帮我弄一下"
+      ],
+      "keywords": [
+        "退门票",
+        "退景点票",
+        "取消门票",
+        "门票退订",
+        "门票",
+        "景点门票"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "order_id",
+          "description": "门票订单号",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": "([A-Za-z0-9\\-]{8,20})",
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供门票订单号"
+        },
+        {
+          "name": "attraction_name",
+          "description": "景点名称",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "high",
+      "tool": "cancel_attraction_ticket",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "cancel_attraction_ticket",
+        "enrich_boundary": {
+          "neighbors": [
+            "buy_attraction_ticket",
+            "cancel_restaurant",
+            "cancel_train",
+            "search_attractions"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 3,
+          "total": 10,
+          "crossfire": 6,
+          "rate": 0.3,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "apply_visa",
+      "description": "提交/预约签证办理申请（填表、约面签）；查已递交申请进度用 check_visa_status【边界】与check_visa_status的区别:新办或约面签用本意图,查已递交申请的审理进度用对方;与search_flights的区别:办签证用本意图,查航班票价用对方",
+      "display_name": null,
+      "examples": [
+        "办签证",
+        "申请签证",
+        "约面签",
+        "帮我提交一下签证申请吧，材料都准备好了",
+        "想去日本玩，签证咋弄啊",
+        "那个申根签证麻烦帮我递一下呗",
+        "签证表填完了，帮我约个面签时间",
+        "帮我办个美国旅游签证，两个人一起",
+        "申请日本三年多次往返签证",
+        "办泰国签证的签正需要啥，快帮我交了吧"
+      ],
+      "keywords": [
+        "办签证",
+        "申请签证",
+        "约面签",
+        "递交签证申请",
+        "签证",
+        "面签"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "country",
+          "description": "目的国家",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供目的国家"
+        },
+        {
+          "name": "visa_type",
+          "description": "签证类型，如旅游/商务",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        },
+        {
+          "name": "applicants",
+          "description": "申请人数量",
+          "display_name": null,
+          "required": false,
+          "type": "integer",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": null
+        }
+      ],
+      "risk": "medium",
+      "tool": "apply_visa",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "apply_visa",
+        "enrich_boundary": {
+          "neighbors": [
+            "check_visa_status",
+            "search_flights"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 10,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 1.0,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "check_visa_status",
+      "description": "查询已递交签证申请的审理进度；新办签证用 apply_visa【边界】与apply_visa的区别：已递交查审理进度用本意图，新填表/约面签用对方；与check_flight_status的区别：查签证进度用本，查航班延误登机口用对方；与search_flights的区别：本意图不查航班票价",
+      "display_name": null,
+      "examples": [
+        "查签证进度",
+        "看下签证状态",
+        "签证审理到哪一步了",
+        "帮我查查我那个日本签证现在审到哪了",
+        "签证交上去挺久了，麻烦看下进度呗",
+        "我上个月递的签证，现在出签了没啊",
+        "申请编号 JP20240412 的签证帮我查下进度",
+        "日本签证的审理进度查一下",
+        "查下鉴证进度",
+        "签证都交两周了，怎么还没出签啊？"
+      ],
+      "keywords": [
+        "查签证进度",
+        "签证进度",
+        "查签证状态",
+        "签证审理进度",
+        "签证",
+        "出签",
+        "进度"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "country",
+          "description": "目的国家",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供目的国家"
+        },
+        {
+          "name": "application_id",
+          "description": "申请编号",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": "([A-Za-z]{1,6}[-_]?\\d{6,12})",
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "check_visa_status",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "check_visa_status",
+        "enrich_boundary": {
+          "neighbors": [
+            "apply_visa",
+            "check_flight_status",
+            "search_flights"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 7,
+          "total": 10,
+          "crossfire": 3,
+          "rate": 0.7,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "buy_travel_insurance",
+      "description": "购买旅行保险（医疗/延误/行李保障）并付款出单；查行李额规定用 check_baggage_policy【边界】与check_baggage_policy的区别：查行李额与托运规定用对方，买医疗/延误/行李保障的保险用本意图；与book_train的区别：订火车票付款用对方；与buy_attraction_ticket的区别：买门票出票用对方，都不涉及保险",
+      "display_name": null,
+      "examples": [
+        "买旅行险",
+        "投保旅游险",
+        "帮我买份旅行保险吧",
+        "出行前想买个旅游保险，这个怎么弄啊",
+        "我这趟行程的保险麻烦帮我投一下",
+        "旅行险给我来一份，要含医疗和行李延误的",
+        "下个月5号去日本，帮我买份旅行保险，两个人",
+        "3月10日到3月18日去泰国，投保一份全面型的旅游险",
+        "帮我买份旅行保显，保医疗和延误那种",
+        "我那个旅行保险怎么还没出单啊，快点帮我买好"
+      ],
+      "keywords": [
+        "买旅行保险",
+        "买旅游保险",
+        "投保旅行险",
+        "买境外医疗险",
+        "旅行险",
+        "旅游保险",
+        "旅行",
+        "保险"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "destination",
+          "description": "目的地",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供目的地"
+        },
+        {
+          "name": "start_date",
+          "description": "保障开始日期",
+          "display_name": null,
+          "required": true,
+          "type": "date",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": "请提供保障开始日期"
+        },
+        {
+          "name": "end_date",
+          "description": "保障结束日期",
+          "display_name": null,
+          "required": false,
+          "type": "date",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": null
+        },
+        {
+          "name": "travelers",
+          "description": "被保险人数",
+          "display_name": null,
+          "required": false,
+          "type": "integer",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": null
+        },
+        {
+          "name": "plan",
+          "description": "保障计划，如基础/全面",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "high",
+      "tool": "buy_travel_insurance",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "buy_travel_insurance",
+        "enrich_boundary": {
+          "neighbors": [
+            "check_baggage_policy",
+            "book_train",
+            "buy_attraction_ticket"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 7,
+          "total": 10,
+          "crossfire": 1,
+          "rate": 0.7,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "currency_convert",
+      "description": "汇率换算金额（查汇率或换算）；实际购汇/付款不在本工具范围",
+      "display_name": null,
+      "examples": [
+        "查汇率",
+        "换算汇率",
+        "美元换人民币多少",
+        "帮我看看美元兑人民币现在什么价啊",
+        "那个日元换人民币能换多少，帮我算一下",
+        "欧元汇价给我瞅一眼呗",
+        "1000美元能换多少人民币",
+        "5000日元换算成人民币是多少",
+        "帮我查下汇绿",
+        "美元兑人民币到底多少啊，急用"
+      ],
+      "keywords": [
+        "查汇率",
+        "换算汇率",
+        "汇率换算",
+        "货币换算",
+        "汇率",
+        "汇价",
+        "人民币"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "from_currency",
+          "description": "源货币代码，如 USD/CNY/JPY",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供源货币代码，如 USD/CNY/JPY"
+        },
+        {
+          "name": "to_currency",
+          "description": "目标货币代码",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供目标货币代码"
+        },
+        {
+          "name": "amount",
+          "description": "金额",
+          "display_name": null,
+          "required": false,
+          "type": "number",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "currency_convert",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "currency_convert",
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 9,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 0.9,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "translate_phrase",
+      "description": "旅行场景短句翻译（问路/点菜/入住等常用语）；整篇文档翻译不在本工具范围",
+      "display_name": null,
+      "examples": [
+        "翻译短句",
+        "翻译这句",
+        "帮我翻一下这句日语怎么说",
+        "这句话麻烦翻译成英语吧",
+        "问路的话用日语咋讲啊，帮我翻翻",
+        "点菜那句英文怎么说，翻一下呗",
+        "把“请问洗手间在哪”翻译成英语",
+        "“这个多少钱”这句翻成日语怎么说",
+        "这句帮我翻议成英文",
+        "还没翻好吗，我等着用呢"
+      ],
+      "keywords": [
+        "翻译短句",
+        "翻译这句话",
+        "翻成英语",
+        "翻成日语",
+        "翻译",
+        "短句"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "text",
+          "description": "要翻译的短句",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供要翻译的短句"
+        },
+        {
+          "name": "target_language",
+          "description": "目标语言，如日语/英语",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供目标语言，如日语/英语"
+        }
+      ],
+      "risk": "low",
+      "tool": "translate_phrase",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "translate_phrase",
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 5,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 0.5,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "navigate_route",
+      "description": "规划从 A 到 B 的路线与交通方式（公交/地铁/步行/自驾时长）；真正叫车下单用 hail_ride【边界】与hail_ride的区别：只问怎么走、要多久用本意图，叫车下单用hail_ride；与check_traffic的区别：查某路段实时拥堵用check_traffic，规划A到B完整路线用本意图",
+      "display_name": null,
+      "examples": [
+        "查路线",
+        "坐地铁怎么走",
+        "自驾要多久",
+        "帮我看看从这儿到西湖怎么走啊",
+        "那个，去机场坐地铁得多久呢",
+        "麻烦规划下从酒店到火车站的路吧",
+        "我人在人民广场，走到外滩要多久呢",
+        "从北京西站到首都机场T3怎么坐车",
+        "从徐家汇到虹桥火车站开车要多久",
+        "帮我查下到火车站的录线"
+      ],
+      "keywords": [
+        "查路线",
+        "规划路线",
+        "怎么走",
+        "坐地铁怎么去",
+        "换乘方案",
+        "路线"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "origin",
+          "description": "出发地",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供出发地"
+        },
+        {
+          "name": "destination",
+          "description": "目的地",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供目的地"
+        },
+        {
+          "name": "mode",
+          "description": "出行方式",
+          "display_name": null,
+          "required": false,
+          "type": "enum",
+          "pattern": null,
+          "choices": [
+            "transit",
+            "driving",
+            "walking",
+            "cycling"
+          ],
+          "free_text": false,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "navigate_route",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "navigate_route",
+        "enrich_boundary": {
+          "neighbors": [
+            "hail_ride",
+            "check_traffic"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 3,
+          "total": 10,
+          "crossfire": 5,
+          "rate": 0.3,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "check_traffic",
+      "description": "查询某路段/区域实时拥堵与限行情况；查天气用 get_weather，规划完整路线用 navigate_route【边界】与get_weather:查拥堵限行用本意图,查天气用对方;与hail_ride:只问路况用本意图,叫车用对方;与plan_itinerary:看路况用本意图,做行程用对方;与navigate_route:问堵不堵用本意图,规划路线时长用对方",
+      "display_name": null,
+      "examples": [
+        "查路况",
+        "看堵车",
+        "查限行",
+        "帮我看看京藏高速这会儿堵不堵",
+        "现在三环上堵得厉害吗",
+        "麻烦查一下市区哪条路在堵啊",
+        "成都天府大道这会儿路况怎么样",
+        "查一下北京今天尾号限行不",
+        "查一下深圳限形规定",
+        "二环堵成啥样了快点帮我看看"
+      ],
+      "keywords": [
+        "查路况",
+        "看堵车",
+        "查限行",
+        "实时拥堵",
+        "路况",
+        "限行"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "city",
+          "description": "城市",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供城市"
+        },
+        {
+          "name": "road",
+          "description": "路段/道路名",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "check_traffic",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "check_traffic",
+        "enrich_boundary": {
+          "neighbors": [
+            "get_weather",
+            "hail_ride",
+            "plan_itinerary",
+            "navigate_route"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 5,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 0.5,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "find_nearby",
+      "description": "查找当前位置或某地点附近的设施：厕所、药店、ATM、加油站、充电桩等；找餐厅用 search_restaurants、找景点用 search_attractions【边界】与search_restaurants/book_restaurant的区别:找餐厅列表或订座用对方,找厕所药店ATM用本意图;与search_attractions/get_attraction_detail的区别:景点列表与详情用对方",
+      "display_name": null,
+      "examples": [
+        "找厕所",
+        "查附近ATM",
+        "找充电桩",
+        "帮我看看这附近有没有药店",
+        "附近哪儿有加油站啊",
+        "麻烦找一下最近的公厕",
+        "在王府井附近找个药店，500米以内",
+        "西湖边上有没有充电桩",
+        "帮我查下附近的公侧",
+        "最近的加油站在哪儿啊，急用"
+      ],
+      "keywords": [
+        "找厕所",
+        "找药店",
+        "查附近ATM",
+        "找充电桩",
+        "加油站",
+        "厕所",
+        "附近"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "facility_type",
+          "description": "设施类型，如药店/厕所/ATM",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供设施类型，如药店/厕所/ATM"
+        },
+        {
+          "name": "location",
+          "description": "参照地点，默认当前位置",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        },
+        {
+          "name": "radius_m",
+          "description": "搜索半径（米）",
+          "display_name": null,
+          "required": false,
+          "type": "integer",
+          "pattern": "(\\d+)\\s*米",
+          "choices": null,
+          "free_text": false,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "find_nearby",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "find_nearby",
+        "enrich_boundary": {
+          "neighbors": [
+            "book_restaurant",
+            "get_attraction_detail",
+            "search_attractions",
+            "search_restaurants"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 8,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 0.8,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "set_travel_reminder",
+      "description": "设置出行相关提醒（出发、值机、退房等到点通知）；查订单本身用 list_my_trips/get_order_detail【边界】与get_order_detail的区别:要定时通知用本意图，查订单金额状态用对方；与list_my_trips的区别:要列全部行程用对方，本意图只设到点提醒；与contact_customer_service的区别:投诉纠纷转人工，设提醒走本意图",
+      "display_name": null,
+      "examples": [
+        "提醒值机",
+        "设个退房提醒",
+        "定个出发闹钟",
+        "帮我设个明天早上六点半的提醒吧，要赶飞机",
+        "麻烦到时候提醒我一下去机场啊，别睡过头了",
+        "那个，退房前一小时给我提个醒呗",
+        "提醒我3月18号早上7点去值机",
+        "明天下午两点提醒我退房",
+        "帮我设个值机的题醒",
+        "闹钟设上了吗？我五点就得起了"
+      ],
+      "keywords": [
+        "设提醒",
+        "定闹钟",
+        "提醒值机",
+        "提醒退房",
+        "设出行提醒",
+        "提醒"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "title",
+          "description": "提醒内容",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供提醒内容"
+        },
+        {
+          "name": "remind_at",
+          "description": "提醒时间",
+          "display_name": null,
+          "required": true,
+          "type": "datetime",
+          "pattern": "(\\d{4}[-/年]\\d{1,2}[-/月]\\d{1,2}日?\\s*\\d{1,2}[:点时]\\d{0,2}|\\d{1,2}月\\d{1,2}[日号]?\\s*(?:早上|上午|中午|下午|晚上)?\\s*\\d{1,2}[点:：]\\d{0,2})",
+          "choices": null,
+          "free_text": false,
+          "prompt": "请提供提醒时间"
+        }
+      ],
+      "risk": "low",
+      "tool": "set_travel_reminder",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "set_travel_reminder",
+        "enrich_boundary": {
+          "neighbors": [
+            "get_order_detail",
+            "list_my_trips",
+            "contact_customer_service"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 6,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 0.6,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "list_my_trips",
+      "description": "列出我的全部出行订单/行程（机票酒店门票等）；查单个订单详情用 get_order_detail【边界】与get_order_detail:全列本/单查对,与set_travel_reminder:看单本/设提醒对,与contact_customer_service:自助本/投诉对,与search_attractions:查行程本/找景点对",
+      "display_name": null,
+      "examples": [
+        "查行程",
+        "列出行订单",
+        "帮我看看我都有哪些行程吧",
+        "我订的机票酒店那些，麻烦帮我列一下",
+        "那个，我全部的出行订单在哪儿看啊",
+        "麻烦把我最近的行程都调出来瞅瞅",
+        "帮我列一下待出行的行程",
+        "6月1号以后的行程都给我看看",
+        "帮我列下我的行成",
+        "我最近都订了啥行程，能帮我列出来吗？"
+      ],
+      "keywords": [
+        "查我的行程",
+        "列出行订单",
+        "看全部行程",
+        "调出行程",
+        "行程",
+        "出行订单"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "status",
+          "description": "订单状态过滤",
+          "display_name": null,
+          "required": false,
+          "type": "enum",
+          "pattern": null,
+          "choices": [
+            "upcoming",
+            "completed",
+            "cancelled",
+            "all"
+          ],
+          "free_text": false,
+          "prompt": null
+        },
+        {
+          "name": "date_from",
+          "description": "起始日期",
+          "display_name": null,
+          "required": false,
+          "type": "date",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "list_my_trips",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "list_my_trips",
+        "enrich_boundary": {
+          "neighbors": [
+            "get_order_detail",
+            "set_travel_reminder",
+            "contact_customer_service",
+            "search_attractions"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 2,
+          "total": 10,
+          "crossfire": 7,
+          "rate": 0.2,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "get_order_detail",
+      "description": "查询单个订单详情（金额、状态、凭证）；列订单用 list_my_trips，申请退款用 request_refund【边界】与list_my_trips的区别:查单个订单详情用本意图,列全部订单用对方;与set_travel_reminder的区别:查订单本身用本意图,设到点提醒用对方;与request_refund的区别:看订单详情用本意图,申请退款或查退款进度用对方;与cancel_flight的区别:只查详情用本意图,退票用对方",
+      "display_name": null,
+      "examples": [
+        "查订单",
+        "看订单详情",
+        "帮我瞅一眼这个订单的详情吧",
+        "那个订单现在啥状态啊，金额对不对",
+        "订单详情给我看一下",
+        "订单号 20240518001 帮我查下详情",
+        "查一下订单 88776655 的状态和金额",
+        "查下定单详情",
+        "我那个订单还没出票吗，详情帮我看看",
+        "麻烦查下我这张订单的金额和状态"
+      ],
+      "keywords": [
+        "查订单",
+        "看订单详情",
+        "订单详情",
+        "订单状态",
+        "订单号",
+        "订单",
+        "详情"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "order_id",
+          "description": "订单号",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供订单号"
+        }
+      ],
+      "risk": "low",
+      "tool": "get_order_detail",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "get_order_detail",
+        "enrich_boundary": {
+          "neighbors": [
+            "list_my_trips",
+            "set_travel_reminder",
+            "request_refund",
+            "cancel_flight"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 10,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 1.0,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "request_refund",
+      "description": "对已取消/异常订单申请退款或查询退款到账进度；取消订单本身用各 cancel 工具【边界】与cancel_flight的区别:发起退票用它，已取消/异常订单要回款或查退款进度用本意图；与get_order_detail的区别:只看订单详情用它，要退款用本意图；cancel_restaurant与book_restaurant只管订座与取消订座，不涉及退款到账",
+      "display_name": null,
+      "examples": [
+        "申请退款",
+        "查退款进度",
+        "退款到账没",
+        "帮我把这个订单的钱退一下吧",
+        "那个订单不想要了，麻烦退款处理一下",
+        "我那个异常订单的退款到哪一步了啊",
+        "订单 2024081533 申请退款",
+        "订单号 T88231 的退款什么时候能到账",
+        "退款到帐了没，帮我瞅瞅",
+        "退款怎么还没到账啊，快点帮我弄一下"
+      ],
+      "keywords": [
+        "申请退款",
+        "查退款进度",
+        "退款到账",
+        "提交退款申请"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "order_id",
+          "description": "订单号",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供订单号"
+        },
+        {
+          "name": "reason",
+          "description": "退款原因",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "high",
+      "tool": "request_refund",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "request_refund",
+        "enrich_boundary": {
+          "neighbors": [
+            "cancel_flight",
+            "get_order_detail",
+            "cancel_restaurant",
+            "book_restaurant"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 3,
+          "total": 10,
+          "crossfire": 5,
+          "rate": 0.3,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "contact_customer_service",
+      "description": "转接人工客服处理投诉/异常（航班取消改签纠纷等）；自助查订单用 get_order_detail【边界】与list_my_trips的区别:查行程用对方,投诉纠纷用本意图;与set_travel_reminder的区别:设提醒用对方;与buy_attraction_ticket的区别:买门票用对方,票务纠纷转人工;与get_order_detail的区别:自助查单用对方,需人工介入用本意图",
+      "display_name": null,
+      "examples": [
+        "转人工",
+        "找客服",
+        "我要投诉",
+        "帮我转一下人工客服吧",
+        "机器人答不明白，帮我叫个真人客服呢",
+        "你们客服电话多少啊，我想找人问问",
+        "订单 8899001122 扣了两次钱，我要投诉转人工",
+        "帮我转人公客服，我要投述",
+        "怎么一直没人理我，能不能快点转人工啊"
+      ],
+      "keywords": [
+        "转人工",
+        "人工客服",
+        "找客服",
+        "联系客服",
+        "投诉",
+        "客服电话",
+        "客服"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "topic",
+          "description": "问题主题",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供问题主题"
+        },
+        {
+          "name": "order_id",
+          "description": "相关订单号",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "medium",
+      "tool": "contact_customer_service",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "contact_customer_service",
+        "enrich_boundary": {
+          "neighbors": [
+            "list_my_trips",
+            "set_travel_reminder",
+            "buy_attraction_ticket",
+            "get_order_detail"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 9,
+          "total": 9,
+          "crossfire": 0,
+          "rate": 1.0,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "search_travel_guides",
+      "description": "搜索现成旅行攻略/游记文章供参考；要生成专属多日行程用 plan_itinerary【边界】与plan_itinerary的区别：只看现成攻略/游记文章用本意图，要按天数排景点顺序生成行程用plan_itinerary；与book_train的区别：找攻略用本意图，订火车票用book_train",
+      "display_name": null,
+      "examples": [
+        "搜攻略",
+        "看游记",
+        "找攻略",
+        "帮我找份去云南的攻略看看",
+        "那个成都的游记帮我翻两篇出来呗",
+        "想看看别人去日本玩写的攻略啊",
+        "大理有啥游记可以参考一下吗",
+        "搜一下西安的避坑攻略",
+        "找找京都美食方面的游纪看看",
+        "有没有去新疆的攻略啊，快点帮我找找"
+      ],
+      "keywords": [
+        "搜攻略",
+        "看游记",
+        "找攻略文章",
+        "旅行攻略",
+        "游记",
+        "攻略"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "destination",
+          "description": "目的地",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供目的地"
+        },
+        {
+          "name": "keyword",
+          "description": "关键词，如避坑/小众/美食",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "search_travel_guides",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "search_travel_guides",
+        "enrich_boundary": {
+          "neighbors": [
+            "plan_itinerary",
+            "book_train"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 9,
+          "total": 10,
+          "crossfire": 1,
+          "rate": 0.9,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "book_airport_transfer",
+      "description": "预订机场/高铁站接送机专车（按航班号接机）；市内普通打车用 hail_ride【边界】与hail_ride的区别:机场/车站接送机专车用本意图,市内即时打车用hail_ride;与rent_car的区别:要司机接送用本意图,自己开租车用rent_car;与cancel_ride的区别:新下单用本意图,退已叫网约车用cancel_ride",
+      "display_name": null,
+      "examples": [
+        "订接机",
+        "约送机",
+        "叫个接送机",
+        "明天早上帮我在机场订个接机的车吧",
+        "麻烦订一个后天从酒店到浦东机场的送机",
+        "到了机场有人接吗，帮我订个接机专车啊",
+        "那个后天早班机，帮我约辆送机的车呗",
+        "下周三早上7点从家里到首都机场送机，订个车",
+        "订接机，航班号CA1234到白云机场，两个人",
+        "帮我定个接机专车"
+      ],
+      "keywords": [
+        "订接机",
+        "订送机",
+        "约接送机",
+        "预约接机",
+        "接送机",
+        "接机专车",
+        "送机",
+        "机场",
+        "接机"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "airport",
+          "description": "机场/车站名称",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供机场/车站名称"
+        },
+        {
+          "name": "direction",
+          "description": "接机还是送机",
+          "display_name": null,
+          "required": true,
+          "type": "enum",
+          "pattern": null,
+          "choices": [
+            "pickup",
+            "dropoff"
+          ],
+          "free_text": false,
+          "prompt": "请提供接机还是送机"
+        },
+        {
+          "name": "date",
+          "description": "用车日期",
+          "display_name": null,
+          "required": false,
+          "type": "date",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": null
+        },
+        {
+          "name": "time",
+          "description": "用车时间",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        },
+        {
+          "name": "flight_no",
+          "description": "航班号",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        },
+        {
+          "name": "address",
+          "description": "接送地址",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        },
+        {
+          "name": "passengers",
+          "description": "乘车人数",
+          "display_name": null,
+          "required": false,
+          "type": "integer",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": null
+        }
+      ],
+      "risk": "medium",
+      "tool": "book_airport_transfer",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "book_airport_transfer",
+        "enrich_boundary": {
+          "neighbors": [
+            "hail_ride",
+            "rent_car",
+            "cancel_ride"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 10,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 1.0,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "check_baggage_policy",
+      "description": "查询航空公司行李额/托运与随身行李规定；买保险用 buy_travel_insurance【边界】与buy_travel_insurance的区别:只想了解航空公司行李额、托运与随身行李规定用本意图；要购买含行李保障的旅行保险并付款出单用buy_travel_insurance",
+      "display_name": null,
+      "examples": [
+        "查行李额",
+        "问托运规定",
+        "能托运几件",
+        "帮我查一下国航经济舱能免费托运几件行李啊",
+        "那个南航随身带上飞机的包有没有限重呢",
+        "麻烦看看东航国际航班的行李额是多少呗",
+        "海航经济舱免费托运行李多少公斤",
+        "我订的是国航商务舱，行李能托运几件",
+        "查一下川航的行理额规定",
+        "行李额度到底多少啊，快帮我查查"
+      ],
+      "keywords": [
+        "查行李额",
+        "托运行李规定",
+        "随身行李限重",
+        "免费行李额度",
+        "行李额",
+        "行李规定",
+        "行李",
+        "托运"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "airline",
+          "description": "航空公司",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供航空公司"
+        },
+        {
+          "name": "cabin_class",
+          "description": "舱位",
+          "display_name": null,
+          "required": false,
+          "type": "enum",
+          "pattern": null,
+          "choices": [
+            "economy",
+            "business",
+            "first"
+          ],
+          "free_text": false,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "check_baggage_policy",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "check_baggage_policy",
+        "enrich_boundary": {
+          "neighbors": [
+            "buy_travel_insurance"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 8,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 0.8,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "add_travel_companion",
+      "description": "添加/维护同行出行人信息（姓名证件，供订票选人）；实际订票用 book_flight/book_train【边界】与cancel_train/change_flight/cancel_hotel/book_train的区别：本意图只添加或维护同行人姓名证件手机，不订票不退改；退票、改签、取消酒店、下单订火车票请走对应意图",
+      "display_name": null,
+      "examples": [
+        "加个同行人",
+        "加乘机人",
+        "加常用旅客",
+        "帮我添个同行的人呗，一起走要用",
+        "那个，把乘客资料录进去一下吧",
+        "同行人信息麻烦帮我维护一下啊",
+        "新增出行人李娜，证件用身份证",
+        "把王强的手机号13800138000加到同行人里",
+        "帮我加个承客信息",
+        "同行人怎么还没加上啊，快点帮我弄一下"
+      ],
+      "keywords": [
+        "添加同行人",
+        "加出行人",
+        "新增乘机人",
+        "维护常用旅客",
+        "录入乘客信息",
+        "同行人",
+        "行人",
+        "同行"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "name",
+          "description": "出行人姓名",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供出行人姓名"
+        },
+        {
+          "name": "id_type",
+          "description": "证件类型",
+          "display_name": null,
+          "required": false,
+          "type": "enum",
+          "pattern": null,
+          "choices": [
+            "id_card",
+            "passport"
+          ],
+          "free_text": false,
+          "prompt": null
+        },
+        {
+          "name": "phone",
+          "description": "手机号",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": "(1[3-9]\\d{9})",
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "medium",
+      "tool": "add_travel_companion",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "add_travel_companion",
+        "enrich_boundary": {
+          "neighbors": [
+            "cancel_train",
+            "change_flight",
+            "cancel_hotel",
+            "book_train"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 6,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 0.6,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,2796 @@
+{
+  "name": "medical",
+  "version": "validation",
+  "intents": [
+    {
+      "name": "search_doctors",
+      "description": "按科室/医院/姓名查找医生及其擅长方向、排班,只查不挂号。区别于 book_appointment(实际预约挂号)和 search_hospitals(查医院本身)。【边界】与search_hospitals的区别:查医生本人及擅长排班用本意图,查医院地址等级科室设置用对方;与book_appointment的区别:只看不挂用本意图,锁号付费挂号用对方;与reschedule_appointment、query_appointments的区别:不涉及已有预约记录",
+      "display_name": null,
+      "examples": [
+        "查医生",
+        "找大夫",
+        "看医生排班",
+        "帮我瞅瞅有没有看高血压的大夫",
+        "儿科那边都有哪些医生啊",
+        "我想查下这位医生擅长看什么",
+        "协和医院心内科有哪些医生",
+        "帮我查一下张建民医生下周的排班",
+        "帮我查下心内课有哪些大夫",
+        "张医生这周还出诊吗，快帮我看看"
+      ],
+      "keywords": [
+        "查医生",
+        "找大夫",
+        "看医生排班",
+        "查科室医生",
+        "医生",
+        "大夫"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "department",
+          "description": "科室,如'心内科''儿科'",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        },
+        {
+          "name": "hospital",
+          "description": "医院名称",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        },
+        {
+          "name": "doctor_name",
+          "description": "医生姓名",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "search_doctors",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "search_doctors",
+        "enrich_boundary": {
+          "neighbors": [
+            "search_hospitals",
+            "book_appointment",
+            "reschedule_appointment",
+            "query_appointments"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 10,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 1.0,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "search_hospitals",
+      "description": "查找医院的地址、等级、科室设置等信息,只查不挂号。区别于 search_doctors(查具体医生)和 find_nearby_pharmacy(查药店)。【边界】与search_doctors的区别:问医院本身(地址/等级/科室设置)用本意图,问具体医生或医生擅长方向用search_doctors;与find_nearby_pharmacy的区别:找医院用本意图,找药店位置营业时间用find_nearby_pharmacy",
+      "display_name": null,
+      "examples": [
+        "查医院",
+        "找三甲医院",
+        "查医院等级",
+        "帮我看看这附近都有啥医院",
+        "麻烦查一下有儿科的医院",
+        "那个市人民医院在哪儿啊",
+        "我想找个能做胃镜的医院",
+        "查一下北京协和医院",
+        "杭州有哪些三甲医院",
+        "这附近哪家医院有儿科啊"
+      ],
+      "keywords": [
+        "查医院",
+        "找医院",
+        "医院地址",
+        "医院等级",
+        "三甲医院",
+        "医院"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "keyword",
+          "description": "医院名或关键词",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        },
+        {
+          "name": "department",
+          "description": "需要的科室",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        },
+        {
+          "name": "city",
+          "description": "所在城市",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "search_hospitals",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "search_hospitals",
+        "enrich_boundary": {
+          "neighbors": [
+            "search_doctors",
+            "find_nearby_pharmacy"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 10,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 1.0,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "book_appointment",
+      "description": "预约挂号:选定医生/科室和就诊时间并锁定号源,可能涉及挂号费支付。区别于 search_doctors(只查医生);涉及支付与号源占用,执行前需确认。【边界】与search_doctors的区别:本意图实际挂号锁号,对方只查医生;与book_health_checkup的区别:本意图门诊挂号,对方约体检套餐;与reschedule_appointment的区别:本意图新挂号,对方改已有预约;与search_hospitals的区别:本意图挂号,对方只查医院信息",
+      "display_name": null,
+      "examples": [
+        "挂个号",
+        "预约挂号",
+        "约个号",
+        "帮我挂下周三上午的号吧，内科",
+        "麻烦帮我约一下张伟医生的号，周三的",
+        "我想挂个门诊号，明天上午，市一医院",
+        "帮我挂2025-06-18上午内分泌科的号",
+        "给李小雨挂个号，明天下午，皮肤科",
+        "帮我预月挂号，骨科，下周一",
+        "明天上午的号还有吗，快帮我挂上"
+      ],
+      "keywords": [
+        "预约挂号",
+        "挂个号",
+        "约号",
+        "锁定号源",
+        "挂号",
+        "号源"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "department",
+          "description": "就诊科室",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供就诊科室"
+        },
+        {
+          "name": "date",
+          "description": "就诊日期,ISO 8601",
+          "display_name": null,
+          "required": true,
+          "type": "date",
+          "pattern": "(\\d{4}-\\d{2}-\\d{2})",
+          "choices": null,
+          "free_text": false,
+          "prompt": "请提供就诊日期,ISO 8601"
+        },
+        {
+          "name": "doctor_name",
+          "description": "医生姓名",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        },
+        {
+          "name": "hospital",
+          "description": "医院名称",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        },
+        {
+          "name": "patient_name",
+          "description": "就诊人姓名",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "high",
+      "tool": "book_appointment",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "book_appointment",
+        "enrich_boundary": {
+          "neighbors": [
+            "search_doctors",
+            "book_health_checkup",
+            "reschedule_appointment",
+            "search_hospitals"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 4,
+          "total": 10,
+          "crossfire": 2,
+          "rate": 0.4,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "cancel_appointment",
+      "description": "取消已预约的挂号,释放号源,已付挂号费按规则退回。区别于 reschedule_appointment(改时间保留预约)。【边界】与reschedule_appointment的区别:想退掉号、不再就诊用本意图,只想换时间保留预约用对方;与book_appointment的区别:本意图撤销已有号源,新占号源用对方;与query_appointments的区别:本意图实际取消,仅看记录用对方",
+      "display_name": null,
+      "examples": [
+        "取消挂号",
+        "退号",
+        "把号退了",
+        "那个挂号帮我取消一下吧",
+        "麻烦把明天的号取消掉呢",
+        "预约单帮我取消了啊",
+        "取消内科3月5号的预约",
+        "预约单号A20240612那个帮我取消",
+        "取消预约怎么弄啊",
+        "明天的号还没退吗快点帮我处理"
+      ],
+      "keywords": [
+        "取消挂号",
+        "退号",
+        "取消预约",
+        "退挂号",
+        "挂号",
+        "预约单号",
+        "取消"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "department",
+          "description": "预约科室",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供预约科室"
+        },
+        {
+          "name": "appointment_id",
+          "description": "预约单号",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": "[A-Za-z]{0,2}\\d{6,}",
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        },
+        {
+          "name": "date",
+          "description": "预约就诊日期,ISO 8601",
+          "display_name": null,
+          "required": false,
+          "type": "date",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": null
+        }
+      ],
+      "risk": "high",
+      "tool": "cancel_appointment",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "cancel_appointment",
+        "enrich_boundary": {
+          "neighbors": [
+            "reschedule_appointment",
+            "book_appointment"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 8,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 0.8,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "query_appointments",
+      "description": "查询用户已有的挂号预约记录及状态。只查预约,不新挂号(book_appointment),也不查问诊记录(query_consultation_history)。",
+      "display_name": null,
+      "examples": [
+        "查预约记录",
+        "查挂号预约",
+        "帮我瞅瞅之前约的号还在不在",
+        "我那个预约记录麻烦看一下吧",
+        "看看我预约的挂号都啥状态啊",
+        "帮我查一下预约成了没有",
+        "帮我看看下周那个挂号是不是待就诊状态",
+        "查下已经取消的预约还有哪些",
+        "查一下我的预约记绿",
+        "我明天那个号约上了吗，快帮我看看"
+      ],
+      "keywords": [
+        "查预约",
+        "查预约记录",
+        "查挂号记录",
+        "看预约状态",
+        "预约",
+        "预约记录"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "status",
+          "description": "预约状态筛选",
+          "display_name": null,
+          "required": false,
+          "type": "enum",
+          "pattern": null,
+          "choices": [
+            "upcoming",
+            "completed",
+            "cancelled",
+            "all"
+          ],
+          "free_text": false,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "query_appointments",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "query_appointments",
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 4,
+          "total": 10,
+          "crossfire": 4,
+          "rate": 0.4,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "reschedule_appointment",
+      "description": "把已有挂号改到其他日期/时段,预约保留。区别于 cancel_appointment(取消)和 book_appointment(新挂号)。【边界】与cancel_appointment的区别:想换个时间、原预约继续保留用本意图,不想去了要退费用取消;与book_health_checkup、book_vaccination的区别:改的是已有门诊挂号,体检和疫苗要新约走对方;与query_appointments的区别:只问记录用对方,要动时间用本意图",
+      "display_name": null,
+      "examples": [
+        "改号",
+        "挂号改期",
+        "换就诊时间",
+        "帮我改一下那个挂号的时间吧,那天去不了",
+        "之前约的号能挪到下周一吗",
+        "麻烦把内科的预约往后调两天,别给我取消啊",
+        "帮我把周五骨科那个号改到2024-06-12",
+        "眼科那个预约改到6月20号吧",
+        "改一下预月时间,换到下周吧",
+        "能改签到下周吗,有点急"
+      ],
+      "keywords": [
+        "改号",
+        "改约",
+        "改预约时间",
+        "换就诊时间",
+        "挂号改期",
+        "预约时间"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "department",
+          "description": "预约科室",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供预约科室"
+        },
+        {
+          "name": "new_date",
+          "description": "新的就诊日期,ISO 8601",
+          "display_name": null,
+          "required": true,
+          "type": "date",
+          "pattern": "(\\d{4}-\\d{1,2}-\\d{1,2}|\\d{1,2}月\\d{1,2}[日号])",
+          "choices": null,
+          "free_text": false,
+          "prompt": "请提供新的就诊日期,ISO 8601"
+        }
+      ],
+      "risk": "medium",
+      "tool": "reschedule_appointment",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "reschedule_appointment",
+        "enrich_boundary": {
+          "neighbors": [
+            "cancel_appointment",
+            "book_health_checkup",
+            "book_vaccination",
+            "query_appointments"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 2,
+          "total": 10,
+          "crossfire": 4,
+          "rate": 0.2,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "start_online_consultation",
+      "description": "发起在线图文/视频问诊,由执业医生接诊。适用于非急症咨询;出现急症症状应走 emergency_guidance,要求确诊/开方结论须由接诊医生判断,本工具只负责发起问诊。",
+      "display_name": null,
+      "examples": [
+        "在线问诊",
+        "发起问诊",
+        "视频问诊",
+        "帮我安排个在线问诊吧，这两天嗓子疼得厉害",
+        "我想在线上咨询医生，身上起了红疹",
+        "麻烦给我发起个图文问诊，皮肤科就行",
+        "那个，我最近老头晕，想问问医生",
+        "我想问诊，主要症状是咳嗽三天了，选呼吸内科",
+        "在线问珍，我胃疼想咨询医生",
+        "能现在给我安排医生问诊吗，等半天了"
+      ],
+      "keywords": [
+        "在线问诊",
+        "发起问诊",
+        "视频问诊",
+        "图文问诊",
+        "咨询医生",
+        "问诊"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "symptom",
+          "description": "主要症状描述",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供主要症状描述"
+        },
+        {
+          "name": "department",
+          "description": "咨询科室",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        },
+        {
+          "name": "mode",
+          "description": "问诊方式",
+          "display_name": null,
+          "required": false,
+          "type": "enum",
+          "pattern": null,
+          "choices": [
+            "text",
+            "video"
+          ],
+          "free_text": false,
+          "prompt": null
+        }
+      ],
+      "risk": "medium",
+      "tool": "start_online_consultation",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "start_online_consultation",
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 6,
+          "total": 10,
+          "crossfire": 4,
+          "rate": 0.6,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "symptom_self_check",
+      "description": "根据用户描述的症状给出可能相关的情况与就医建议,仅供参考、不是诊断结论。用户要求确切诊断时不得用本工具下结论,应建议就医或转人工医生;急症症状走 emergency_guidance。",
+      "display_name": null,
+      "examples": [
+        "症状自查",
+        "查症状",
+        "帮我看看这症状是咋回事",
+        "这两天老头晕，可能是啥毛病啊",
+        "嗓子疼还发烧，先帮我分析下症状吧",
+        "身上起红疹子痒得不行，自己查一下是什么情况",
+        "咳嗽快两周了，自查一下是什么问题",
+        "头晕乏力3天了，想先自我评估下症状严重不",
+        "查一下症壮是什么病",
+        "这症状到底严不严重啊，快点帮我看看"
+      ],
+      "keywords": [
+        "症状自查",
+        "查症状",
+        "分析症状",
+        "症状是什么病",
+        "症状",
+        "症状表现"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "symptom",
+          "description": "症状描述",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供症状描述"
+        },
+        {
+          "name": "duration_days",
+          "description": "症状持续天数",
+          "display_name": null,
+          "required": false,
+          "type": "number",
+          "pattern": "(\\d+)\\s*(?:天|日|周|星期|个月|月)?",
+          "choices": null,
+          "free_text": false,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "symptom_self_check",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "symptom_self_check",
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 6,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 0.6,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "explain_medical_term",
+      "description": "解释医学名词/检查指标名称的含义,做健康科普。不解读用户本人的报告数值(用 explain_lab_report),也不做诊断。【边界】与explain_lab_report的区别:问名词本身是什么含义用本意图,问自己报告里某指标偏高偏低怎么解读用对方;与query_lab_reports的区别:本意图解释名词含义,对方只查报告列表;与query_medical_records的区别:本意图做名词科普,对方查历史就诊记录",
+      "display_name": null,
+      "examples": [
+        "糖化血红蛋白是啥",
+        "解释下尿酸",
+        "啥叫窦性心律啊",
+        "帮我讲讲甲状腺结节是啥意思",
+        "这个转氨酶名词是啥意思呢",
+        "空腹血糖指的是什么",
+        "肌酐这个指标是查什么的",
+        "C反应蛋白高是啥意思,这名词解释一下",
+        "甘油三酯是什么东西啊",
+        "血沉这个检查名词解释下呗"
+      ],
+      "keywords": [
+        "解释医学名词",
+        "窦性心律",
+        "甲状腺结节",
+        "转氨酶",
+        "空腹血糖"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "term",
+          "description": "要解释的医学名词",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供要解释的医学名词"
+        }
+      ],
+      "risk": "low",
+      "tool": "explain_medical_term",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "explain_medical_term",
+        "enrich_boundary": {
+          "neighbors": [
+            "explain_lab_report",
+            "query_lab_reports",
+            "query_medical_records"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 4,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 0.4,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "transfer_to_human",
+      "description": "把会话转接给人工医生/客服处理,如投诉、复杂病情、用户明确要求真人。区别于 emergency_guidance(急症先给急救指引并引导拨打120)。【边界】与emergency_guidance的区别:急症先急救指引并拨120,不走本意图;与symptom_self_check的区别:要确诊或复杂病情转真人,不做自助分析;与start_online_consultation的区别:投诉纠纷要真人客服走本意图,发起图文视频问诊走对方",
+      "display_name": null,
+      "examples": [
+        "转人工",
+        "要真人",
+        "给我接个真人医生吧",
+        "帮我转个人工客服呗，这事儿说不清",
+        "别机器人了，麻烦叫个医生来跟我说",
+        "我不想跟机器聊，帮我转人工处理一下吧",
+        "我要投诉上次那个医生，转人工",
+        "病情比较复杂，帮我转人工医生处理",
+        "怎么一直是机器人啊，快点给我转人工",
+        "帮我转人公客服，我这个问题机器人答不了"
+      ],
+      "keywords": [
+        "转人工",
+        "转人工客服",
+        "转接人工",
+        "找人工医生",
+        "人工客服",
+        "真人",
+        "转人",
+        "人工"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "reason",
+          "description": "转人工原因",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "medium",
+      "tool": "transfer_to_human",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "transfer_to_human",
+        "enrich_boundary": {
+          "neighbors": [
+            "emergency_guidance",
+            "symptom_self_check",
+            "start_online_consultation"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 8,
+          "total": 10,
+          "crossfire": 2,
+          "rate": 0.8,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "emergency_guidance",
+      "description": "识别到胸痛、呼吸困难、意识丧失、大出血、疑似中风等急症信号时,立即给出急救指引并引导拨打120/转人工,不做常规问诊和挂号流程。【边界】与transfer_to_human的区别:急症先给急救指引并引导拨打120,投诉或明确要真人才转人工;与symptom_self_check的区别:急症走本意图,非急症症状分析用对方",
+      "display_name": null,
+      "examples": [
+        "快打120",
+        "胸口剧痛",
+        "人晕过去了",
+        "我爸突然胸口疼得厉害,还冒冷汗,这咋整啊",
+        "我家老头刚说胸口闷得慌,现在话都说不清了",
+        "他喘不上气,嘴唇都发紫了,是不是很严重啊",
+        "老人胸痛超过20分钟了一直不缓解",
+        "病人昏迷大概5分钟了还没醒过来",
+        "我妈刚晕到了,叫都叫不醒",
+        "这情况要不要马上打120啊"
+      ],
+      "keywords": [
+        "打120",
+        "叫救护车",
+        "胸痛",
+        "呼吸困难",
+        "大出血",
+        "晕倒"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "symptom",
+          "description": "急症症状描述",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供急症症状描述"
+        }
+      ],
+      "risk": "high",
+      "tool": "emergency_guidance",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "emergency_guidance",
+        "enrich_boundary": {
+          "neighbors": [
+            "transfer_to_human",
+            "symptom_self_check"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 3,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 0.3,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "query_lab_reports",
+      "description": "查询用户已出的检验/检查报告列表(血常规、CT等)。只查报告是否存在与列表,不解读内容(explain_lab_report)。",
+      "display_name": null,
+      "examples": [
+        "查报告",
+        "看下报告单",
+        "调一下我的检查报告",
+        "帮我瞅瞅上次做的检查报告出来没",
+        "我名下都有哪些检验报告啊",
+        "麻烦看下我的报告单出来没有",
+        "血常规的报告能查到吗",
+        "查一下3月12号的CT报告",
+        "查寻一下我的化验单",
+        "报告还没出吗帮我看看"
+      ],
+      "keywords": [
+        "查报告",
+        "看报告单",
+        "查检验报告",
+        "调检查报告",
+        "报告单",
+        "化验单",
+        "报告"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "report_type",
+          "description": "报告类型,如'血常规''CT'",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        },
+        {
+          "name": "date",
+          "description": "检查日期,ISO 8601",
+          "display_name": null,
+          "required": false,
+          "type": "date",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "query_lab_reports",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "query_lab_reports",
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 9,
+          "total": 10,
+          "crossfire": 1,
+          "rate": 0.9,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "explain_lab_report",
+      "description": "对用户已有的检验报告指标做通俗解读,指出哪些指标偏离参考范围,仅供参考、不替代医生诊断。区别于 explain_medical_term(解释名词本身)和 query_lab_reports(查报告列表)。",
+      "display_name": null,
+      "examples": [
+        "解读报告",
+        "看化验单",
+        "讲讲指标",
+        "帮我看看这个血常规报告呗,好几个箭头",
+        "我那个化验单上偏高偏低是啥意思啊",
+        "报告里超标的项要不要紧啊,给说说",
+        "麻烦给我讲讲这份检查报告,看不明白",
+        "血常规报告帮我解读一下",
+        "这份生化报告的指标怎么看啊",
+        "解度一下我那张化验单吧,血常归的"
+      ],
+      "keywords": [
+        "解读报告",
+        "看化验单",
+        "指标偏高",
+        "参考范围",
+        "化验单",
+        "血常规",
+        "报告"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "report_type",
+          "description": "报告类型,如'血常规'",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供报告类型,如'血常规'"
+        }
+      ],
+      "risk": "low",
+      "tool": "explain_lab_report",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "explain_lab_report",
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 4,
+          "total": 10,
+          "crossfire": 5,
+          "rate": 0.4,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "book_health_checkup",
+      "description": "预约健康体检,选定套餐与日期,涉及支付。区别于 query_checkup_packages(只看套餐内容价格)和 book_appointment(门诊挂号)。",
+      "display_name": null,
+      "examples": [
+        "约体检",
+        "订体检套餐",
+        "体检预约",
+        "帮我约个体检套餐吧",
+        "我想订那个入职体检套餐，下周三去",
+        "体检套餐麻烦帮我订一下，谢啦",
+        "全身检查的套餐帮我安排一个呗",
+        "帮我约中老年体检套餐，3月5号那天",
+        "体捡套餐帮我约一下",
+        "体检套餐现在约还来得及吗，快点帮我弄一下"
+      ],
+      "keywords": [
+        "约体检",
+        "订体检套餐",
+        "体检预约",
+        "预约体检",
+        "体检套餐",
+        "体检",
+        "套餐",
+        "体检套"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "package_name",
+          "description": "体检套餐名称",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供体检套餐名称"
+        },
+        {
+          "name": "date",
+          "description": "体检日期,ISO 8601",
+          "display_name": null,
+          "required": true,
+          "type": "date",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": "请提供体检日期,ISO 8601"
+        }
+      ],
+      "risk": "high",
+      "tool": "book_health_checkup",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "book_health_checkup",
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 10,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 1.0,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "query_checkup_packages",
+      "description": "查询体检套餐的内容、价格与适用人群,只查不预约。区别于 book_health_checkup(下单预约)。【边界】与book_health_checkup的区别:只查套餐内容和价格,选定日期并付款预约才用对方;与book_vaccination的区别:本意图不涉及疫苗预约;与query_vaccination_records、query_appointments的区别:对方查接种或挂号记录,本意图查体检套餐",
+      "display_name": null,
+      "examples": [
+        "查体检套餐",
+        "体检套餐价格",
+        "看下体检套餐",
+        "帮我看看都有啥体检套餐",
+        "那个体检套餐里头都含哪些项目啊",
+        "体检套餐一般多少钱呢",
+        "预算一千块以内能选哪些体检套餐",
+        "给爸妈做的体检套餐有啥合适的",
+        "体俭套餐都有哪几种啊",
+        "体检套餐都有哪些啊,我还没定呢"
+      ],
+      "keywords": [
+        "查体检套餐",
+        "体检套餐价格",
+        "体检套餐内容",
+        "看体检套餐",
+        "体检套餐",
+        "体检项目",
+        "套餐",
+        "体检套"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "audience",
+          "description": "适用人群",
+          "display_name": null,
+          "required": false,
+          "type": "enum",
+          "pattern": null,
+          "choices": [
+            "adult",
+            "elderly",
+            "women",
+            "men",
+            "children"
+          ],
+          "free_text": false,
+          "prompt": null
+        },
+        {
+          "name": "budget",
+          "description": "预算上限(元)",
+          "display_name": null,
+          "required": false,
+          "type": "number",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "query_checkup_packages",
+      "rule_fast_path": "exact",
+      "metadata": {
+        "imported_from_tool": "query_checkup_packages",
+        "enrich_boundary": {
+          "neighbors": [
+            "book_health_checkup",
+            "query_vaccination_records",
+            "query_appointments",
+            "book_vaccination"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 0,
+          "total": 10,
+          "crossfire": 10,
+          "rate": 0.0,
+          "gate_threshold": 0.8,
+          "level": "exact"
+        }
+      }
+    },
+    {
+      "name": "query_medical_records",
+      "description": "查询用户历史就诊记录/病历摘要。只查已有记录,不上传新资料(upload_medical_record),也不查报告列表(query_lab_reports)。",
+      "display_name": null,
+      "examples": [
+        "查病历",
+        "调就诊记录",
+        "看以前病史",
+        "帮我瞅瞅之前的病历摘要",
+        "我以前看病的记录能调出来吗",
+        "麻烦查一下我在你们这儿的就诊记录呗",
+        "查一下我在市第一医院的病历",
+        "2024年3月5号那次看病的记录帮我调出来",
+        "我的病例记录在哪儿看啊",
+        "上次的就诊记录怎么还没出来,快点帮我查查"
+      ],
+      "keywords": [
+        "查病历",
+        "调就诊记录",
+        "看病历摘要",
+        "查就诊记录",
+        "病历",
+        "就诊记录",
+        "记录"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "hospital",
+          "description": "就诊医院筛选",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        },
+        {
+          "name": "date",
+          "description": "就诊日期,ISO 8601",
+          "display_name": null,
+          "required": false,
+          "type": "date",
+          "pattern": "(\\d{4}[-/年]\\d{1,2}[-/月]\\d{1,2}日?)",
+          "choices": null,
+          "free_text": false,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "query_medical_records",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "query_medical_records",
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 8,
+          "total": 10,
+          "crossfire": 1,
+          "rate": 0.8,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "upload_medical_record",
+      "description": "上传病历、报告照片等资料到健康档案,供医生问诊时查看。区别于 query_medical_records(查看已有记录)。【边界】与query_medical_records的区别:本意图新上传病历/报告照片,对方只查看已有记录;与record_allergy的区别:本意图传资料文件,对方记过敏信息;与record_health_metric的区别:本意图传报告,对方记测量值;与query_allergies的区别:本意图新增资料,对方只查看",
+      "display_name": null,
+      "examples": [
+        "传病历",
+        "传报告",
+        "上传化验单",
+        "帮我把我上次的病历照片传上去吧",
+        "麻烦把出院小结扫一下传上去",
+        "我拍了CT片子，帮我存到档案里",
+        "把2023年5月的住院病历上传一下",
+        "帮我把病厉照片传上去",
+        "快点帮我把报告照片传上去，医生等着看呢"
+      ],
+      "keywords": [
+        "上传病历",
+        "传检查报告",
+        "上传化验单",
+        "上传出院小结",
+        "病历",
+        "检查报告"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "record_type",
+          "description": "资料类型",
+          "display_name": null,
+          "required": true,
+          "type": "enum",
+          "pattern": null,
+          "choices": [
+            "medical_record",
+            "lab_report",
+            "imaging",
+            "prescription",
+            "other"
+          ],
+          "free_text": false,
+          "prompt": "请提供资料类型"
+        }
+      ],
+      "risk": "medium",
+      "tool": "upload_medical_record",
+      "rule_fast_path": "exact",
+      "metadata": {
+        "imported_from_tool": "upload_medical_record",
+        "enrich_boundary": {
+          "neighbors": [
+            "query_medical_records",
+            "record_allergy",
+            "record_health_metric",
+            "query_allergies"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 0,
+          "total": 10,
+          "crossfire": 7,
+          "rate": 0.0,
+          "gate_threshold": 0.8,
+          "level": "exact"
+        }
+      }
+    },
+    {
+      "name": "search_medicine",
+      "description": "按药名/症状关键词查找药品信息与在售情况,只查不下单。区别于 order_medicine(购药支付)和 query_drug_instructions(查说明书用法)。",
+      "display_name": null,
+      "examples": [
+        "查药品",
+        "搜药",
+        "有没有布洛芬啊",
+        "帮我看看这个药还有没有货呢",
+        "那个阿莫西林在售吗帮我瞅瞅",
+        "感冒药有什么能买的",
+        "查一下布洛芬缓释胶囊",
+        "搜搜连花清瘟有没有",
+        "咳嗖药有哪些",
+        "阿奇霉素还有货吗急死了"
+      ],
+      "keywords": [
+        "查药品",
+        "搜药",
+        "找药",
+        "药品",
+        "布洛芬",
+        "连花清瘟"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "keyword",
+          "description": "药品名或关键词",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供药品名或关键词"
+        }
+      ],
+      "risk": "low",
+      "tool": "search_medicine",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "search_medicine",
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 5,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 0.5,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "query_drug_instructions",
+      "description": "查询药品说明书:适应症、用法用量、禁忌与注意事项,以说明书为准。区别于 check_drug_interactions(查两药同服冲突);不提供超说明书的剂量调整建议。【边界】与check_drug_interactions的区别:查单药说明书用本意图,问两药同服是否冲突用对方;与search_medicine的区别:看说明书用法用本意图,按药名症状找药看在售用对方",
+      "display_name": null,
+      "examples": [
+        "查说明书",
+        "看说明书",
+        "帮我查一下这个药的说明书呗",
+        "布洛芬的说明书上都写了啥啊",
+        "麻烦看下阿莫西林的用法用量",
+        "这药有啥禁忌啊,说明书里说没",
+        "阿司匹林肠溶片的说明书帮我调出来",
+        "二甲双胍缓释片一天吃几次,说明书上咋写的",
+        "查一下头包克洛的说明书",
+        "说明书上写的适应症是啥,快帮我看看"
+      ],
+      "keywords": [
+        "查说明书",
+        "看说明书",
+        "看用法用量",
+        "药品说明书",
+        "用法用量",
+        "禁忌",
+        "说明书"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "medicine_name",
+          "description": "药品名称",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供药品名称"
+        }
+      ],
+      "risk": "low",
+      "tool": "query_drug_instructions",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "query_drug_instructions",
+        "enrich_boundary": {
+          "neighbors": [
+            "check_drug_interactions",
+            "search_medicine"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 9,
+          "total": 10,
+          "crossfire": 1,
+          "rate": 0.9,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "check_drug_interactions",
+      "description": "检查两种及以上药物同时服用是否存在相互作用/冲突。区别于 query_drug_instructions(单药说明书);涉及停药换药结论须咨询医生。【边界】与query_drug_instructions的区别：查两药及以上同服是否冲突用本意图，查单个药的适应症用法用量用对方；与search_medicine的区别：本意图比对多药相互作用，对方只按药名症状找药",
+      "display_name": null,
+      "examples": [
+        "查药物冲突",
+        "查相互作用",
+        "帮我看看这两种药能不能一起吃啊",
+        "这俩药一块儿吃会不会打架，麻烦帮我瞅瞅",
+        "我同时在吃好几种药，你帮我查一下有没有相互作用呗",
+        "医生给开的药跟我自己买的能一块吃吗，有没有配伍禁忌",
+        "阿莫西林和布洛芬一起吃有冲突吗",
+        "华法林跟阿司匹林同服会不会出血啊，帮我查下",
+        "帮我查下这两个药的相户作用",
+        "这两药同服到底有没有冲突啊，快帮我查一下"
+      ],
+      "keywords": [
+        "查药物相互作用",
+        "查配伍禁忌",
+        "药物冲突",
+        "同服冲突",
+        "相互作用",
+        "配伍禁忌"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "medicines",
+          "description": "要检查的药品名称列表",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供要检查的药品名称列表"
+        }
+      ],
+      "risk": "low",
+      "tool": "check_drug_interactions",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "check_drug_interactions",
+        "enrich_boundary": {
+          "neighbors": [
+            "query_drug_instructions",
+            "search_medicine"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 3,
+          "total": 10,
+          "crossfire": 2,
+          "rate": 0.3,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "request_prescription_refill",
+      "description": "为慢病长期用药申请续方,须经医生审核后开具处方,本工具只提交申请、不直接开方。区别于 order_medicine(凭已有处方购药)。【边界】与order_medicine的区别:提交续方申请待开方,不购药;与search_medicine的区别:只查药;与set_medication_reminder的区别:设提醒;与find_nearby_pharmacy的区别:找药店",
+      "display_name": null,
+      "examples": [
+        "续个方",
+        "申请续处方",
+        "帮我续一下降压药吧",
+        "那个降糖药快吃完了,麻烦给续个方",
+        "慢病的药没了,帮我提交个续方申请呗",
+        "一直吃的药快断顿了,能不能找医生申请续方啊",
+        "二甲双胍缓释片帮我续个方",
+        "阿托伐他汀钙片要续方,还是原来那个牌子",
+        "二甲双呱帮我续个方",
+        "续方申请交上去了吗,医生啥时候能审完啊"
+      ],
+      "keywords": [
+        "申请续方",
+        "提交续方申请",
+        "续开处方",
+        "慢病续方",
+        "续方",
+        "处方"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "medicine_name",
+          "description": "要续方的药品名称",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供要续方的药品名称"
+        }
+      ],
+      "risk": "high",
+      "tool": "request_prescription_refill",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "request_prescription_refill",
+        "enrich_boundary": {
+          "neighbors": [
+            "order_medicine",
+            "search_medicine",
+            "set_medication_reminder",
+            "find_nearby_pharmacy"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 6,
+          "total": 10,
+          "crossfire": 1,
+          "rate": 0.6,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "order_medicine",
+      "description": "在线购药下单并支付,处方药须凭有效处方。区别于 search_medicine(只查药品)和 request_prescription_refill(申请续方)。",
+      "display_name": null,
+      "examples": [
+        "下单买药",
+        "买盒布洛芬",
+        "拍下这个药",
+        "帮我把这个药下单吧,要两盒",
+        "那个感冒灵我买一盒,直接付款",
+        "药我选好了,麻烦帮我付一下款呗",
+        "阿莫西林胶囊买3盒,现在就下单",
+        "布洛芬缓释胶囊要两盒,一起结算",
+        "帮我下丹买一盒蒙脱石散",
+        "这个药能直接下单吗,多久能到"
+      ],
+      "keywords": [
+        "下单买药",
+        "购药下单",
+        "付款买药",
+        "买药结算",
+        "处方药",
+        "药品"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "medicine_name",
+          "description": "药品名称",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供药品名称"
+        },
+        {
+          "name": "quantity",
+          "description": "购买数量(盒)",
+          "display_name": null,
+          "required": false,
+          "type": "integer",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": null
+        }
+      ],
+      "risk": "high",
+      "tool": "order_medicine",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "order_medicine",
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 1,
+          "total": 10,
+          "crossfire": 2,
+          "rate": 0.1,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "find_nearby_pharmacy",
+      "description": "查找附近药店的位置、营业时间与药品库存。区别于 search_medicine(查药品信息)和 order_medicine(线上购药)。【边界】与search_hospitals的区别:找药店位置用本意图,查医院等级科室用对方;与order_medicine的区别:只找店不线上下单支付;与search_medicine的区别:查药店位置与库存用本意图,查药品信息用在售情况用对方",
+      "display_name": null,
+      "examples": [
+        "找药店",
+        "查附近药店",
+        "搜药房",
+        "帮我看看这附近有没有药店啊",
+        "我这边最近的药房在哪呢",
+        "附近药店都几点关门啊",
+        "望京附近有卖布洛芬的药店吗",
+        "朝阳区哪里有24小时药店",
+        "附近有没有药点啊",
+        "最近的药店还开着吗，急用"
+      ],
+      "keywords": [
+        "找药店",
+        "查附近药店",
+        "搜附近药房",
+        "附近药店营业时间",
+        "药店",
+        "药房",
+        "附近"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "medicine_name",
+          "description": "要找的药品名称",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        },
+        {
+          "name": "location",
+          "description": "位置范围",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "find_nearby_pharmacy",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "find_nearby_pharmacy",
+        "enrich_boundary": {
+          "neighbors": [
+            "search_hospitals",
+            "order_medicine",
+            "search_medicine"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 9,
+          "total": 10,
+          "crossfire": 1,
+          "rate": 0.9,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "record_health_metric",
+      "description": "记录一次健康指标测量值,如血压、血糖、体重、心率。区别于 query_health_metrics(查历史趋势)。【边界】与query_health_metrics的区别:新测的数值要记用本意图,查历史趋势用对方;与upload_medical_record:报数值用本意图,传照片资料用对方;与record_allergy:记指标数值用本意图,记过敏原用对方;与delete_health_record:新增用本意图,删记录用对方",
+      "display_name": null,
+      "examples": [
+        "记血压",
+        "录血糖",
+        "存个体重",
+        "帮我记一下今天早上的血压吧",
+        "刚才量了心率,麻烦帮我记上",
+        "血糖测出来了,帮我存到档案里吧",
+        "血压 135/88 记一下",
+        "体重 68.5 公斤,帮我记上",
+        "血糖 5.6 帮我纪一下",
+        "我血压 150/95,这个要记下来吗"
+      ],
+      "keywords": [
+        "记体重",
+        "存一下心率",
+        "血压",
+        "体重"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "metric",
+          "description": "指标类型",
+          "display_name": null,
+          "required": true,
+          "type": "enum",
+          "pattern": null,
+          "choices": [
+            "blood_pressure",
+            "blood_sugar",
+            "weight",
+            "heart_rate",
+            "temperature",
+            "blood_oxygen"
+          ],
+          "free_text": false,
+          "prompt": "请提供指标类型"
+        },
+        {
+          "name": "value",
+          "description": "测量值,如'120/80''5.6'",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供测量值,如'120/80''5.6'"
+        }
+      ],
+      "risk": "low",
+      "tool": "record_health_metric",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "record_health_metric",
+        "enrich_boundary": {
+          "neighbors": [
+            "query_health_metrics",
+            "upload_medical_record",
+            "record_allergy",
+            "delete_health_record"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 6,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 0.6,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "query_health_metrics",
+      "description": "查询历史健康指标记录与趋势,如近一周血压。只查数据,不做诊断判断;记录新测量用 record_health_metric。【边界】与record_health_metric的区别:看历史多次数值和趋势用本意图,上报单次测量值用对方;与delete_health_record的区别:只查看不删记录;与query_medical_records的区别:查指标数据不查就诊病历",
+      "display_name": null,
+      "examples": [
+        "查血压",
+        "看血糖记录",
+        "查体重趋势",
+        "帮我看看最近的血糖记录呗",
+        "那个血压我这几天的数据能调出来吗",
+        "心率数据麻烦给我瞅一眼",
+        "查一下近一周的血压",
+        "最近三个月的血糖记录帮我调出来",
+        "查下我的血唐记录",
+        "上周的血压数据怎么还没出来,快帮我看看"
+      ],
+      "keywords": [
+        "查血压",
+        "看血糖记录",
+        "查体重趋势",
+        "查历史指标",
+        "健康指标"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "metric",
+          "description": "指标类型",
+          "display_name": null,
+          "required": true,
+          "type": "enum",
+          "pattern": null,
+          "choices": [
+            "blood_pressure",
+            "blood_sugar",
+            "weight",
+            "heart_rate",
+            "temperature",
+            "blood_oxygen"
+          ],
+          "free_text": false,
+          "prompt": "请提供指标类型"
+        },
+        {
+          "name": "period",
+          "description": "查询时段",
+          "display_name": null,
+          "required": false,
+          "type": "enum",
+          "pattern": null,
+          "choices": [
+            "today",
+            "this_week",
+            "this_month",
+            "last_month"
+          ],
+          "free_text": false,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "query_health_metrics",
+      "rule_fast_path": "exact",
+      "metadata": {
+        "imported_from_tool": "query_health_metrics",
+        "enrich_boundary": {
+          "neighbors": [
+            "record_health_metric",
+            "delete_health_record",
+            "query_medical_records"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 0,
+          "total": 10,
+          "crossfire": 9,
+          "rate": 0.0,
+          "gate_threshold": 0.8,
+          "level": "exact"
+        }
+      }
+    },
+    {
+      "name": "set_medication_reminder",
+      "description": "设置按时服药提醒,可指定药品、时间和频次。区别于 list_medication_reminders(查看已有提醒)。【边界】与list_medication_reminders的区别:本意图新建提醒,对方只查看;与delete_medication_reminder的区别:本意图新增而非删除;与delete_health_record的区别:本意图设服药提醒,对方删档案记录;与order_medicine的区别:本意图只设提醒不购药",
+      "display_name": null,
+      "examples": [
+        "设吃药提醒",
+        "定服药提醒",
+        "设用药提醒",
+        "帮我设一个每天早上七点吃降压药的提醒吧",
+        "麻烦给我定个晚上九点吃二甲双胍的闹钟",
+        "那个，我早上八点要吃阿司匹林，帮我弄个提醒",
+        "每天早上7:30提醒我吃缬沙坦",
+        "晚上21:00吃阿托伐他汀，帮我设个每日提醒",
+        "设个吃要提醒，早上八点",
+        "服药提醒还没设好吗，快点帮我加上晚上八点吃降糖药"
+      ],
+      "keywords": [
+        "设置服药提醒",
+        "设吃药提醒",
+        "定用药闹钟",
+        "设服药闹钟",
+        "吃药提醒",
+        "服药提醒",
+        "提醒"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "medicine_name",
+          "description": "药品名称",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供药品名称"
+        },
+        {
+          "name": "time",
+          "description": "服药时间,HH:MM 24小时制",
+          "display_name": null,
+          "required": true,
+          "type": "time",
+          "pattern": "((?:[01]?\\d|2[0-3]):[0-5]\\d)",
+          "choices": null,
+          "free_text": false,
+          "prompt": "请提供服药时间,HH:MM 24小时制"
+        },
+        {
+          "name": "frequency",
+          "description": "服药频次",
+          "display_name": null,
+          "required": false,
+          "type": "enum",
+          "pattern": null,
+          "choices": [
+            "once_daily",
+            "twice_daily",
+            "three_times_daily",
+            "weekly"
+          ],
+          "free_text": false,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "set_medication_reminder",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "set_medication_reminder",
+        "enrich_boundary": {
+          "neighbors": [
+            "list_medication_reminders",
+            "delete_medication_reminder",
+            "delete_health_record",
+            "order_medicine"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 6,
+          "total": 10,
+          "crossfire": 3,
+          "rate": 0.6,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "list_medication_reminders",
+      "description": "查看已设置的服药提醒列表。只查提醒,不新建(set_medication_reminder),也不删除(delete_medication_reminder)。【边界】与set_medication_reminder的区别:只看已有提醒,新建或改时间用对方;与delete_medication_reminder的区别:要删某条提醒用对方,只查看用本意图;与delete_health_record的区别:删档案记录用对方",
+      "display_name": null,
+      "examples": [
+        "查服药提醒",
+        "看用药提醒",
+        "帮我看看都设了哪些吃药提醒吧",
+        "我那服药提醒在哪儿看呢",
+        "麻烦把定时吃药的提醒列一下",
+        "药提醒都有哪些啊,给我瞅瞅",
+        "查一下二甲双胍的服药提醒",
+        "早上八点那个吃药提醒还设着吗",
+        "帮我查下服药题醒",
+        "快点帮我看看设了几个服药提醒"
+      ],
+      "keywords": [
+        "查服药提醒",
+        "查看服药提醒",
+        "看用药提醒",
+        "查吃药提醒",
+        "列出服药提醒",
+        "服药提醒",
+        "提醒",
+        "药提",
+        "服药"
+      ],
+      "patterns": [],
+      "slots": [],
+      "risk": "low",
+      "tool": "list_medication_reminders",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "list_medication_reminders",
+        "enrich_boundary": {
+          "neighbors": [
+            "set_medication_reminder",
+            "delete_medication_reminder",
+            "delete_health_record"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 7,
+          "total": 10,
+          "crossfire": 3,
+          "rate": 0.7,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "delete_medication_reminder",
+      "description": "删除一条服药提醒,删除后不再推送,可能影响用药依从性。只删提醒,不停药、不改处方。【边界】与list_medication_reminders的区别:本意图是删掉已有提醒,对方只查看不删;与delete_health_record的区别:删的是服药提醒,不是档案记录或指标资料;与set_medication_reminder的区别:本意图删除,对方新建提醒",
+      "display_name": null,
+      "examples": [
+        "删服药提醒",
+        "把提醒删了",
+        "删掉那个用药提醒",
+        "帮我把阿司匹林的服药提醒删了吧",
+        "那个吃降压药的提醒不用了，帮我取消一下",
+        "二甲双胍那条闹钟提醒给我删了，别推送了",
+        "阿司匹林那个服药提醒帮我删掉吧",
+        "把缬沙坦的提醒删了，我换药了",
+        "删掉降唐药的提醒",
+        "这提醒咋还一直在推啊，赶紧帮我删了"
+      ],
+      "keywords": [
+        "删除服药提醒",
+        "删服药提醒",
+        "移除服药提醒",
+        "服药提醒",
+        "用药提醒",
+        "提醒"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "medicine_name",
+          "description": "提醒对应的药品名称",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供提醒对应的药品名称"
+        }
+      ],
+      "risk": "high",
+      "tool": "delete_medication_reminder",
+      "rule_fast_path": "exact",
+      "metadata": {
+        "imported_from_tool": "delete_medication_reminder",
+        "enrich_boundary": {
+          "neighbors": [
+            "list_medication_reminders",
+            "delete_health_record",
+            "set_medication_reminder"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 0,
+          "total": 10,
+          "crossfire": 10,
+          "rate": 0.0,
+          "gate_threshold": 0.8,
+          "level": "exact"
+        }
+      }
+    },
+    {
+      "name": "query_vaccination_records",
+      "description": "查询用户或家人的疫苗接种记录。只查记录,不预约接种(book_vaccination)。【边界】与book_vaccination的区别:查已打疫苗记录用本，约接种用对方;与query_appointments的区别:查疫苗记录用本，查挂号预约用对方;与record_allergy的区别:查记录用本，登记过敏用对方;与query_medical_records的区别:查疫苗用本，查病历用对方",
+      "display_name": null,
+      "examples": [
+        "查疫苗记录",
+        "看接种记录",
+        "查打针记录",
+        "帮我看下我家孩子的疫苗接种记录都打全了没",
+        "我之前打过的那些疫苗现在还能查着不",
+        "麻烦瞅瞅接种记录，看看流感疫苗打过没有",
+        "帮我查一下张小雨的疫苗接种记录",
+        "李梓涵的接种记录调出来看看",
+        "查一下我的接种记陆",
+        "到底打过几针疫苗啊，能不能快点帮我查一下"
+      ],
+      "keywords": [
+        "查疫苗记录",
+        "查接种记录",
+        "看接种记录",
+        "疫苗接种记录",
+        "接种记录",
+        "打针记录",
+        "接种记",
+        "疫苗",
+        "种记录"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "person_name",
+          "description": "接种人姓名",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "query_vaccination_records",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "query_vaccination_records",
+        "enrich_boundary": {
+          "neighbors": [
+            "book_vaccination",
+            "query_appointments",
+            "record_allergy",
+            "query_medical_records"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 9,
+          "total": 10,
+          "crossfire": 1,
+          "rate": 0.9,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "book_vaccination",
+      "description": "预约疫苗接种(流感、HPV等),选定疫苗与日期。区别于 query_vaccination_records(查接种记录)和 book_appointment(门诊挂号)。",
+      "display_name": null,
+      "examples": [
+        "约HPV疫苗",
+        "打流感疫苗",
+        "约个疫苗",
+        "帮我约一下流感疫苗吧",
+        "疫苗那个我想约周末的",
+        "HPV疫苗还能约吗帮我看看",
+        "约下周三的流感疫苗",
+        "HPV九价疫苗约5月20号那天",
+        "流感役苗帮我约个号",
+        "流感疫苗现在约还来得及吗,快点帮我弄一下"
+      ],
+      "keywords": [
+        "约疫苗",
+        "预约疫苗",
+        "打疫苗",
+        "接种疫苗",
+        "流感疫苗",
+        "HPV疫苗",
+        "疫苗",
+        "流感"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "vaccine_name",
+          "description": "疫苗名称,如'流感疫苗''HPV疫苗'",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供疫苗名称,如'流感疫苗''HPV疫苗'"
+        },
+        {
+          "name": "date",
+          "description": "接种日期,ISO 8601",
+          "display_name": null,
+          "required": false,
+          "type": "date",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": null
+        }
+      ],
+      "risk": "medium",
+      "tool": "book_vaccination",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "book_vaccination",
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 6,
+          "total": 10,
+          "crossfire": 4,
+          "rate": 0.6,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "query_insurance_balance",
+      "description": "查询医保个人账户余额。只查余额,不查账单明细(query_medical_bills),也不缴费(pay_medical_bill)。【边界】与query_medical_bills的区别:问医保账户还剩多少钱用本意图,问某笔就诊费用多少、缴没缴用对方;与pay_medical_bill的区别:只查不扣款,实际付款用对方;与query_claim_status的区别:查账户余额不查理赔进度",
+      "display_name": null,
+      "examples": [
+        "查医保余额",
+        "医保余额查询",
+        "医保卡里还有多少钱",
+        "帮我瞅一眼医保账户还剩多少啊",
+        "那个,我医保个人账户里还有多少钱呢,麻烦查下",
+        "医保卡余额帮我看一下吧谢谢",
+        "北京医保账户余额帮我查一下",
+        "2024年医保卡里还剩多少钱查查",
+        "查一下我的医保于额",
+        "医保卡里还有钱吗,快点帮我看看"
+      ],
+      "keywords": [
+        "查医保余额",
+        "医保余额查询",
+        "查个人账户余额",
+        "医保卡余额",
+        "医保账户",
+        "医保余额",
+        "医保"
+      ],
+      "patterns": [],
+      "slots": [],
+      "risk": "low",
+      "tool": "query_insurance_balance",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "query_insurance_balance",
+        "enrich_boundary": {
+          "neighbors": [
+            "query_medical_bills",
+            "pay_medical_bill",
+            "query_claim_status"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 10,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 1.0,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "query_medical_bills",
+      "description": "查询就诊费用账单与缴费状态。只查账单,不实际缴费(pay_medical_bill),也不查医保余额(query_insurance_balance)。【边界】与query_insurance_balance的区别:查具体费用账单与缴费状态用本意图,只问账户余额用对方;与pay_medical_bill的区别:只看不付款,要实际扣款缴费用对方;与query_claim_status的区别:查医院费用单,查理赔审核进度用对方",
+      "display_name": null,
+      "examples": [
+        "查账单",
+        "看医疗账单",
+        "门诊费用单",
+        "帮我看下这次看病的费用吧",
+        "那个住院的费用单子帮我查一下",
+        "我这单子缴费了没啊，帮我瞅瞅",
+        "还没缴费的账单帮我查查",
+        "看看我有没有没交的医药费",
+        "查帐单",
+        "我那次看病的钱到底交没交啊？"
+      ],
+      "keywords": [
+        "查账单",
+        "医疗账单",
+        "费用明细",
+        "缴费状态",
+        "账单",
+        "医药费"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "status",
+          "description": "缴费状态筛选",
+          "display_name": null,
+          "required": false,
+          "type": "enum",
+          "pattern": null,
+          "choices": [
+            "unpaid",
+            "paid",
+            "all"
+          ],
+          "free_text": false,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "query_medical_bills",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "query_medical_bills",
+        "enrich_boundary": {
+          "neighbors": [
+            "query_insurance_balance",
+            "pay_medical_bill",
+            "query_claim_status"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 4,
+          "total": 10,
+          "crossfire": 1,
+          "rate": 0.4,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "pay_medical_bill",
+      "description": "缴纳门诊/住院费用账单,实际扣款。区别于 query_medical_bills(只查账单);涉及付款,执行前需确认。【边界】与query_medical_bills的区别:本意图实际付款扣款,只查账单明细或状态用对方;与query_insurance_balance的区别:查医保账户余额用对方,本意图只做账单缴款;与book_health_checkup的区别:体检套餐支付走对方",
+      "display_name": null,
+      "examples": [
+        "交账单",
+        "付医药费",
+        "缴住院费",
+        "门诊那笔费用帮我交一下吧",
+        "住院费该交了,麻烦帮我缴一下",
+        "账单我确认过了,直接从我卡里扣吧,帮我结了",
+        "上次那个挂号费还没付,你帮我付一下呗",
+        "账单号B20240513001这个帮我缴了",
+        "住院那笔帮我交500块",
+        "这笔医药废还没交呢,赶紧帮我付一下"
+      ],
+      "keywords": [
+        "缴费",
+        "交医药费",
+        "付住院费",
+        "结账单",
+        "医药费",
+        "住院费"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "bill_id",
+          "description": "账单号",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": "([A-Za-z]{1,3}\\d{6,20})",
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        },
+        {
+          "name": "amount",
+          "description": "缴纳金额(元)",
+          "display_name": null,
+          "required": false,
+          "type": "number",
+          "pattern": "(\\d+(?:\\.\\d{1,2})?)\\s*(?:元|块)",
+          "choices": null,
+          "free_text": false,
+          "prompt": null
+        }
+      ],
+      "risk": "high",
+      "tool": "pay_medical_bill",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "pay_medical_bill",
+        "enrich_boundary": {
+          "neighbors": [
+            "query_medical_bills",
+            "query_insurance_balance",
+            "book_health_checkup"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 2,
+          "total": 10,
+          "crossfire": 5,
+          "rate": 0.2,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "submit_insurance_claim",
+      "description": "提交医保/商保理赔申请并上传材料,进入审核流程。区别于 query_claim_status(查已提交理赔的进度)。【边界】与query_claim_status:提交新理赔走本意图,查已有理赔进度用对方;与query_medical_bills:申请赔付走本意图,只查账单缴费状态用对方;与query_insurance_balance:本意图提交理赔,查余额用对方",
+      "display_name": null,
+      "examples": [
+        "要理赔",
+        "提交理赔",
+        "申请报销",
+        "帮我提交个理赔申请吧,材料我都准备好了",
+        "住院那笔费用想报一下,麻烦帮我走个理赔啊",
+        "发票和出院小结都传上去了,帮我走下理赔呗",
+        "商保理赔提交一下呢,我这是门诊的",
+        "这次住院花了一万二,帮我提交个住院理赔",
+        "门诊报销走一下,金额是三百八十块五",
+        "帮我提交个理培申请,急用钱"
+      ],
+      "keywords": [
+        "提交理赔",
+        "理赔申请",
+        "申请报销",
+        "走理赔",
+        "上传理赔材料",
+        "理赔",
+        "提交"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "claim_type",
+          "description": "理赔类型",
+          "display_name": null,
+          "required": true,
+          "type": "enum",
+          "pattern": null,
+          "choices": [
+            "outpatient",
+            "inpatient",
+            "pharmacy"
+          ],
+          "free_text": false,
+          "prompt": "请提供理赔类型"
+        },
+        {
+          "name": "amount",
+          "description": "申请理赔金额(元)",
+          "display_name": null,
+          "required": false,
+          "type": "number",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": null
+        }
+      ],
+      "risk": "high",
+      "tool": "submit_insurance_claim",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "submit_insurance_claim",
+        "enrich_boundary": {
+          "neighbors": [
+            "query_claim_status",
+            "query_medical_bills",
+            "query_insurance_balance"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 9,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 0.9,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "query_claim_status",
+      "description": "查询已提交理赔申请的审核进度与结果。只查进度,不新提交(submit_insurance_claim)。",
+      "display_name": null,
+      "examples": [
+        "查理赔进度",
+        "理赔审核到哪了",
+        "理赔结果出来没",
+        "帮我看看那个理赔审核到哪一步了",
+        "我上周交的理赔材料，现在有结果了吗",
+        "麻烦查一下我的理赔单审完了没啊",
+        "理赔那个申请到底批了没有呢",
+        "理赔单号 CL20240512001 帮我查下审核进度",
+        "我那个理赔单 HC8890023 现在什么状态",
+        "理赔怎么还没审核完啊，快帮我查查"
+      ],
+      "keywords": [
+        "查理赔进度",
+        "查理赔状态",
+        "查理赔结果",
+        "理赔审核进度",
+        "理赔单",
+        "理赔单号",
+        "理赔"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "claim_id",
+          "description": "理赔单号",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": "([A-Za-z]{0,4}\\d{6,20})",
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "query_claim_status",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "query_claim_status",
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 4,
+          "total": 10,
+          "crossfire": 6,
+          "rate": 0.4,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "add_family_member",
+      "description": "把家人添加到健康档案,便于代挂号/查记录。涉及他人健康信息,需确认授权;区别于 record_allergy(记录过敏信息)。【边界】与record_allergy的区别：本意图只登记家人身份来建档，记录过敏信息用对方；与query_allergies的区别：本意图是新增成员，对方只查看；与upload_medical_record的区别：本意图不上传资料；与delete_health_record的区别：本意图是新增成员而非删除记录",
+      "display_name": null,
+      "examples": [
+        "加个家人",
+        "添加家人",
+        "绑定家属",
+        "帮我把妈加到健康档案里吧",
+        "我想给家里人建个成员档案啊",
+        "那个，把我儿子添到我档案里，麻烦一下",
+        "添加家人张秀兰，关系填母亲",
+        "把女儿李小雨加进来，是我闺女",
+        "帮我把家人加到健康挡案里",
+        "家人咋加进档案啊，快点帮我弄一下"
+      ],
+      "keywords": [
+        "添加家人",
+        "加家人",
+        "绑定家属",
+        "添加家属",
+        "家人",
+        "家属"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "name",
+          "description": "家人姓名",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供家人姓名"
+        },
+        {
+          "name": "relation",
+          "description": "与用户关系,如'母亲''儿子'",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供与用户关系,如'母亲''儿子'"
+        }
+      ],
+      "risk": "medium",
+      "tool": "add_family_member",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "add_family_member",
+        "enrich_boundary": {
+          "neighbors": [
+            "record_allergy",
+            "query_allergies",
+            "upload_medical_record",
+            "delete_health_record"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 6,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 0.6,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "record_allergy",
+      "description": "记录用户或家人的药物/食物过敏信息到健康档案,供开方购药时校验。区别于 query_allergies(查看已记录过敏)。【边界】与query_allergies的区别:新增过敏信息用本意图,查已记录的过敏用对方;与add_family_member的区别:只记过敏原用本意图,添加家人建档用对方;与upload_medical_record的区别:口述过敏原用本意图,上传病历照片用对方",
+      "display_name": null,
+      "examples": [
+        "记个过敏",
+        "登记过敏原",
+        "记下过敏",
+        "帮我把青霉素过敏记一下",
+        "我对花粉过敏，麻烦给记到档案里",
+        "那个，我吃海鲜过敏，帮我记上吧",
+        "把老妈的过敏药也记一下吧",
+        "给我记一下花生过敏，姓名张三",
+        "我妈李秀英对磺胺过敏，帮我记进档案",
+        "帮我记绿一下头孢过敏，别开错了药"
+      ],
+      "keywords": [
+        "记过敏",
+        "记录过敏",
+        "登记过敏原",
+        "记录过敏史",
+        "过敏原",
+        "过敏史",
+        "过敏"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "allergen",
+          "description": "过敏原,如'青霉素''花生'",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供过敏原,如'青霉素''花生'"
+        },
+        {
+          "name": "person_name",
+          "description": "过敏人姓名",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "medium",
+      "tool": "record_allergy",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "record_allergy",
+        "enrich_boundary": {
+          "neighbors": [
+            "query_allergies",
+            "add_family_member",
+            "upload_medical_record"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 10,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 1.0,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "query_allergies",
+      "description": "查看已记录的过敏信息。只查档案,不新增(record_allergy)。【边界】与record_allergy的区别:只查看已存过敏记录用本意图,新增登记过敏用对方;与add_family_member的区别:查过敏用本意图,把家人加进档案用对方;与upload_medical_record的区别:上传过敏资料用对方;与query_vaccination_records的区别:查接种记录用对方",
+      "display_name": null,
+      "examples": [
+        "查过敏史",
+        "看过敏记录",
+        "翻下过敏记录",
+        "帮我看看我对啥过敏",
+        "之前记的过敏信息在哪儿看啊",
+        "我档案里有没有写过敏的东西",
+        "你帮我瞅瞅过敏那块记了啥",
+        "帮我查下张小雨的过敏记录",
+        "我妈李桂芬的过敏史能看到吗",
+        "帮我查寻下过敏史，我忘了对啥过敏"
+      ],
+      "keywords": [
+        "查过敏史",
+        "查过敏记录",
+        "看过敏信息",
+        "查过敏档案",
+        "过敏史",
+        "过敏记录",
+        "过敏"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "person_name",
+          "description": "查询人姓名",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "query_allergies",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "query_allergies",
+        "enrich_boundary": {
+          "neighbors": [
+            "record_allergy",
+            "add_family_member",
+            "upload_medical_record",
+            "query_vaccination_records"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 4,
+          "total": 10,
+          "crossfire": 5,
+          "rate": 0.4,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "create_health_plan",
+      "description": "根据目标生成饮食/运动等健康管理计划建议,非医疗处方。区别于 symptom_self_check(症状分析);涉及疾病治疗方案须咨询医生。【边界】与symptom_self_check的区别：本意图按健康目标排饮食运动等日常管理计划，不做症状分析或就医判断；用户描述身体不适、想知道可能是什么问题时用symptom_self_check",
+      "display_name": null,
+      "examples": [
+        "做个减重计划",
+        "定制健康方案",
+        "排个饮食计划",
+        "帮我弄个控制血糖的饮食运动计划吧",
+        "我想减脂啊，能不能给我安排个每周的运动安排呢",
+        "那个，我想整体调理一下，麻烦出个健康管理方案",
+        "计划帮我排一个吧，主要想控制体重",
+        "帮我做个减重10斤的健康计划",
+        "目标是控制血糖，给我排个一周的饮食和运动安排",
+        "帮我定个建康管理计划吧，下周就要体检了，能快点吗"
+      ],
+      "keywords": [
+        "制定健康计划",
+        "做个减重计划",
+        "饮食运动计划",
+        "健康管理方案",
+        "健康计划",
+        "饮食计划",
+        "计划"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "goal",
+          "description": "健康目标,如'减重''控制血糖'",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供健康目标,如'减重''控制血糖'"
+        }
+      ],
+      "risk": "low",
+      "tool": "create_health_plan",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "create_health_plan",
+        "enrich_boundary": {
+          "neighbors": [
+            "symptom_self_check"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 5,
+          "total": 10,
+          "crossfire": 2,
+          "rate": 0.5,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "query_consultation_history",
+      "description": "查询历史在线问诊记录与医生回复。只查问诊记录,不发起新问诊(start_online_consultation),也不查挂号(query_appointments)。【边界】与query_appointments的区别:查在线问诊及回复用本意图,查挂号预约记录用对方;与start_online_consultation的区别:只查历史记录用本意图,发起新问诊用对方;与query_medical_records的区别:查在线问诊问答用本意图,查病历摘要用对方",
+      "display_name": null,
+      "examples": [
+        "查问诊记录",
+        "看问诊回复",
+        "查线上问诊",
+        "帮我看看之前那次在线问诊医生是怎么回复的",
+        "我前阵子线上问过医生，能帮我把当时的问诊记录调出来吗",
+        "那个图文问诊的记录还在不，帮我查查医生回的内容",
+        "查一下3月5号那次在线问诊的记录",
+        "把2024-06-18图文问诊的医生回复找出来",
+        "帮我查下在线问珍的记录",
+        "之前问诊医生的回复怎么查啊，快帮我看看"
+      ],
+      "keywords": [
+        "查在线问诊",
+        "看问诊回复",
+        "医生回复",
+        "问诊",
+        "医生"
+      ],
+      "patterns": [],
+      "slots": [],
+      "risk": "low",
+      "tool": "query_consultation_history",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "query_consultation_history",
+        "enrich_boundary": {
+          "neighbors": [
+            "query_appointments",
+            "start_online_consultation",
+            "query_medical_records"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 4,
+          "total": 10,
+          "crossfire": 6,
+          "rate": 0.4,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "delete_health_record",
+      "description": "删除一条健康档案记录(如误记的指标/上传资料),不可恢复。只删记录,不删服药提醒(delete_medication_reminder)。【边界】与delete_medication_reminder:删健康记录而非服药提醒;与list/set_medication_reminder:不查/设提醒;与upload_medical_record:删已有记录而非上传",
+      "display_name": null,
+      "examples": [
+        "删血压记录",
+        "删体重记录",
+        "删掉血糖记录",
+        "帮我把昨天那条血压记录删了吧",
+        "那个体重记录我记错了 帮我删掉",
+        "档案里那份体检报告帮我删一下啊",
+        "把上周三的血糖记录删掉",
+        "删掉我那条心率记录",
+        "帮我把那条血糖记路删了",
+        "那条体重记录怎么还没删掉 快帮我删了"
+      ],
+      "keywords": [
+        "删健康记录",
+        "删血压记录",
+        "删体重记录",
+        "删血糖记录",
+        "删除体检报告",
+        "健康记录",
+        "删掉"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "record_type",
+          "description": "要删除的记录类型",
+          "display_name": null,
+          "required": true,
+          "type": "enum",
+          "pattern": null,
+          "choices": [
+            "metric",
+            "medical_record",
+            "lab_report",
+            "other"
+          ],
+          "free_text": false,
+          "prompt": "请提供要删除的记录类型"
+        }
+      ],
+      "risk": "high",
+      "tool": "delete_health_record",
+      "rule_fast_path": "exact",
+      "metadata": {
+        "imported_from_tool": "delete_health_record",
+        "enrich_boundary": {
+          "neighbors": [
+            "delete_medication_reminder",
+            "set_medication_reminder",
+            "upload_medical_record"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 0,
+          "total": 10,
+          "crossfire": 9,
+          "rate": 0.0,
+          "gate_threshold": 0.8,
+          "level": "exact"
+        }
+      }
+    }
+  ]
+}

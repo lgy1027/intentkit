@@ -1,0 +1,1069 @@
+{
+  "tools": [
+    {
+      "name": "create_reminder",
+      "description": "在指定时间点提醒用户做某件事,到点推送通知。只是一次性/周期性提醒,不占日历时段;与 set_alarm 的区别是提醒内容任意、时间可为任意日期时刻,闹钟只管叫醒;与 create_calendar_event 的区别是不创建日程条目、不邀请他人。",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "提醒内容,如'交房租'"
+          },
+          "remind_at": {
+            "type": "string",
+            "description": "提醒时间,ISO 8601 日期时间",
+            "format": "date-time"
+          },
+          "repeat": {
+            "type": "string",
+            "description": "重复周期",
+            "enum": [
+              "none",
+              "daily",
+              "weekly",
+              "monthly"
+            ]
+          }
+        },
+        "required": [
+          "title",
+          "remind_at"
+        ]
+      }
+    },
+    {
+      "name": "list_reminders",
+      "description": "查看已设置的提醒列表,可按日期筛选。只查提醒,不查日历日程(query_calendar),也不查待办事项(list_todos)。",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string",
+            "description": "要查看的日期,ISO 8601",
+            "format": "date"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "delete_reminder",
+      "description": "删除一条已设置的提醒,删除后不再推送。只删提醒,不删日历日程(delete_calendar_event),也不删待办(delete_todo)。",
+      "risk": "high",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "要删除的提醒内容关键词"
+          },
+          "date": {
+            "type": "string",
+            "description": "提醒所在日期,ISO 8601",
+            "format": "date"
+          }
+        },
+        "required": [
+          "title"
+        ]
+      }
+    },
+    {
+      "name": "create_calendar_event",
+      "description": "在日历上创建一个占时段的日程,可带地点和参会人。区别于 create_reminder:日程会出现在日历视图并可邀请他人;单纯到点提醒用 create_reminder。",
+      "risk": "medium",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "日程标题"
+          },
+          "start_at": {
+            "type": "string",
+            "description": "开始时间,ISO 8601 日期时间",
+            "format": "date-time"
+          },
+          "end_at": {
+            "type": "string",
+            "description": "结束时间,ISO 8601 日期时间",
+            "format": "date-time"
+          },
+          "location": {
+            "type": "string",
+            "description": "地点"
+          },
+          "attendees": {
+            "type": "array",
+            "description": "参会人姓名列表",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "title",
+          "start_at"
+        ]
+      }
+    },
+    {
+      "name": "query_calendar",
+      "description": "查询某日或某段时间的日历日程安排。只查日程,不查提醒(list_reminders),也不查待办(list_todos)。",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": "string",
+            "description": "要查询的日期,ISO 8601",
+            "format": "date"
+          },
+          "keyword": {
+            "type": "string",
+            "description": "按标题关键词筛选"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "reschedule_calendar_event",
+      "description": "把已有日程改到新的开始时间,日程本身保留。区别于 delete_calendar_event(整条取消)和 create_calendar_event(新建一条)。",
+      "risk": "medium",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "要改期的日程标题关键词"
+          },
+          "new_start_at": {
+            "type": "string",
+            "description": "新的开始时间,ISO 8601 日期时间",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "title",
+          "new_start_at"
+        ]
+      }
+    },
+    {
+      "name": "delete_calendar_event",
+      "description": "删除/取消一条日历日程。只删日程,不删提醒(delete_reminder),也不删待办(delete_todo)。",
+      "risk": "high",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "要删除的日程标题关键词"
+          },
+          "date": {
+            "type": "string",
+            "description": "日程所在日期,ISO 8601",
+            "format": "date"
+          }
+        },
+        "required": [
+          "title"
+        ]
+      }
+    },
+    {
+      "name": "send_email",
+      "description": "立即把邮件发送给收件人,发出后不可撤回。区别于 draft_email(只存草稿不发送)和 send_message(发即时消息/短信,不是邮件)。",
+      "risk": "medium",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "to": {
+            "type": "string",
+            "description": "收件人邮箱或联系人姓名"
+          },
+          "subject": {
+            "type": "string",
+            "description": "邮件主题"
+          },
+          "body": {
+            "type": "string",
+            "description": "邮件正文"
+          }
+        },
+        "required": [
+          "to"
+        ]
+      }
+    },
+    {
+      "name": "draft_email",
+      "description": "起草一封邮件并保存为草稿,不发送。用户明确说先写好、存草稿、别发时用本工具;要直接发出用 send_email。",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "to": {
+            "type": "string",
+            "description": "收件人邮箱或联系人姓名"
+          },
+          "subject": {
+            "type": "string",
+            "description": "邮件主题"
+          },
+          "body": {
+            "type": "string",
+            "description": "邮件正文或要写的内容要点"
+          }
+        },
+        "required": [
+          "body"
+        ]
+      }
+    },
+    {
+      "name": "search_email",
+      "description": "在用户邮箱里按关键词/发件人搜索已收到的邮件。只搜邮箱,不搜笔记(search_notes),也不联网搜索(web_search)。",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "搜索关键词"
+          },
+          "sender": {
+            "type": "string",
+            "description": "发件人筛选"
+          }
+        },
+        "required": [
+          "query"
+        ]
+      }
+    },
+    {
+      "name": "send_message",
+      "description": "通过即时通讯/短信给联系人发一条消息。区别于 send_email(邮件渠道);收件人是联系人姓名而非邮箱地址时优先本工具。",
+      "risk": "medium",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "recipient": {
+            "type": "string",
+            "description": "收件联系人姓名"
+          },
+          "content": {
+            "type": "string",
+            "description": "消息内容"
+          }
+        },
+        "required": [
+          "recipient",
+          "content"
+        ]
+      }
+    },
+    {
+      "name": "search_contacts",
+      "description": "按姓名查找联系人的电话/邮箱等信息。只查已有联系人,不新增(add_contact),也不发消息(send_message)。",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "联系人姓名"
+          }
+        },
+        "required": [
+          "name"
+        ]
+      }
+    },
+    {
+      "name": "add_contact",
+      "description": "把新联系人存入通讯录。区别于 search_contacts(查已有联系人);只是记在笔记里用 create_note。",
+      "risk": "medium",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "联系人姓名"
+          },
+          "phone": {
+            "type": "string",
+            "description": "电话号码"
+          },
+          "email": {
+            "type": "string",
+            "description": "邮箱地址",
+            "format": "email"
+          }
+        },
+        "required": [
+          "name"
+        ]
+      }
+    },
+    {
+      "name": "create_todo",
+      "description": "新增一条待办事项,可带截止日期和优先级。待办是任务清单条目,不推送提醒;到点提醒用 create_reminder,占日历时段用 create_calendar_event。",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "待办事项内容"
+          },
+          "due_date": {
+            "type": "string",
+            "description": "截止日期,ISO 8601",
+            "format": "date"
+          },
+          "priority": {
+            "type": "string",
+            "description": "优先级",
+            "enum": [
+              "low",
+              "normal",
+              "high"
+            ]
+          }
+        },
+        "required": [
+          "title"
+        ]
+      }
+    },
+    {
+      "name": "list_todos",
+      "description": "查看待办事项清单,可按状态/截止日期筛选。只查待办,不查提醒(list_reminders),也不查日程(query_calendar)。",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "description": "完成状态筛选",
+            "enum": [
+              "pending",
+              "completed",
+              "all"
+            ]
+          },
+          "due_date": {
+            "type": "string",
+            "description": "截止日期筛选,ISO 8601",
+            "format": "date"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "complete_todo",
+      "description": "把一条待办标记为已完成,条目保留在清单中。区别于 delete_todo(彻底删除条目)。",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "要标记完成的待办内容关键词"
+          }
+        },
+        "required": [
+          "title"
+        ]
+      }
+    },
+    {
+      "name": "delete_todo",
+      "description": "彻底删除一条待办事项,不可恢复。区别于 complete_todo(只是标记完成);只删待办,不删提醒/日程/笔记。",
+      "risk": "high",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "要删除的待办内容关键词"
+          }
+        },
+        "required": [
+          "title"
+        ]
+      }
+    },
+    {
+      "name": "create_note",
+      "description": "新建一条笔记记录内容。区别于 create_todo(任务清单)和 draft_email(邮件草稿);只是随手记下来用本工具。",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "content": {
+            "type": "string",
+            "description": "笔记正文"
+          },
+          "title": {
+            "type": "string",
+            "description": "笔记标题"
+          }
+        },
+        "required": [
+          "content"
+        ]
+      }
+    },
+    {
+      "name": "search_notes",
+      "description": "在用户笔记里按关键词搜索。只搜笔记,不搜邮箱(search_email),也不联网搜索(web_search)。",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "搜索关键词"
+          }
+        },
+        "required": [
+          "query"
+        ]
+      }
+    },
+    {
+      "name": "delete_note",
+      "description": "删除一条笔记,不可恢复。只删笔记,不删待办(delete_todo)/提醒/日程。",
+      "risk": "high",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "要删除的笔记标题或关键词"
+          }
+        },
+        "required": [
+          "title"
+        ]
+      }
+    },
+    {
+      "name": "web_search",
+      "description": "联网搜索公开信息并返回摘要,如政策、百科、实时资讯。区别于 search_email/search_notes(搜用户自己的数据);查天气用 get_weather,看新闻头条用 get_news。",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "搜索关键词或问题"
+          }
+        },
+        "required": [
+          "query"
+        ]
+      }
+    },
+    {
+      "name": "get_weather",
+      "description": "查询指定城市某日的天气预报。只查天气;其他实时信息用 web_search。",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "city": {
+            "type": "string",
+            "description": "城市名"
+          },
+          "date": {
+            "type": "string",
+            "description": "查询日期,ISO 8601",
+            "format": "date"
+          }
+        },
+        "required": [
+          "city"
+        ]
+      }
+    },
+    {
+      "name": "get_news",
+      "description": "获取新闻头条或某主题的最新新闻列表。区别于 web_search(针对具体问题查资料);用户要看新闻/头条时用本工具。",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "topic": {
+            "type": "string",
+            "description": "新闻主题,如'科技''财经'"
+          },
+          "category": {
+            "type": "string",
+            "description": "新闻分类",
+            "enum": [
+              "top",
+              "tech",
+              "finance",
+              "sports",
+              "entertainment"
+            ]
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "translate_text",
+      "description": "把给定文本翻译成目标语言。只做翻译,不总结(summarize_text),也不改写创作(write_text)。",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "待翻译文本"
+          },
+          "target_language": {
+            "type": "string",
+            "description": "目标语言代码",
+            "enum": [
+              "en",
+              "zh",
+              "ja",
+              "ko",
+              "fr",
+              "de",
+              "es"
+            ]
+          }
+        },
+        "required": [
+          "text",
+          "target_language"
+        ]
+      }
+    },
+    {
+      "name": "summarize_text",
+      "description": "把长文本/文章/链接总结成要点。只做摘要,不翻译(translate_text),也不扩写成新文章(write_text)。",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "待总结的文本或链接"
+          }
+        },
+        "required": [
+          "text"
+        ]
+      }
+    },
+    {
+      "name": "write_text",
+      "description": "按主题撰写文章、文案、报告等草稿。区别于 draft_email(邮件草稿)和 summarize_text(压缩已有文本);闲聊式诗歌/故事创作不在本工具范围。",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "topic": {
+            "type": "string",
+            "description": "写作主题或要求"
+          },
+          "style": {
+            "type": "string",
+            "description": "文风,如'正式''口语化'"
+          },
+          "length": {
+            "type": "string",
+            "description": "篇幅",
+            "enum": [
+              "short",
+              "medium",
+              "long"
+            ]
+          }
+        },
+        "required": [
+          "topic"
+        ]
+      }
+    },
+    {
+      "name": "search_flights",
+      "description": "查询航班班次和票价,只查不订。区别于 book_flight(下单购票并支付);用户只问价格/班次时用本工具。",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "from_city": {
+            "type": "string",
+            "description": "出发城市"
+          },
+          "to_city": {
+            "type": "string",
+            "description": "到达城市"
+          },
+          "date": {
+            "type": "string",
+            "description": "出发日期,ISO 8601",
+            "format": "date"
+          }
+        },
+        "required": [
+          "from_city",
+          "to_city"
+        ]
+      }
+    },
+    {
+      "name": "book_flight",
+      "description": "预订机票并支付出票。区别于 search_flights(只查班次价格);涉及付款,执行前需确认。",
+      "risk": "high",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "from_city": {
+            "type": "string",
+            "description": "出发城市"
+          },
+          "to_city": {
+            "type": "string",
+            "description": "到达城市"
+          },
+          "date": {
+            "type": "string",
+            "description": "出发日期,ISO 8601",
+            "format": "date"
+          },
+          "passengers": {
+            "type": "integer",
+            "description": "乘机人数",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "to_city",
+          "date"
+        ]
+      }
+    },
+    {
+      "name": "search_hotels",
+      "description": "查询某城市酒店及房价,只查不订。区别于 book_hotel(下单预订并支付)。",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "city": {
+            "type": "string",
+            "description": "入住城市"
+          },
+          "check_in_date": {
+            "type": "string",
+            "description": "入住日期,ISO 8601",
+            "format": "date"
+          },
+          "guests": {
+            "type": "integer",
+            "description": "入住人数",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "city"
+        ]
+      }
+    },
+    {
+      "name": "book_hotel",
+      "description": "预订指定酒店房间并支付。区别于 search_hotels(只查酒店房价);涉及付款,执行前需确认。",
+      "risk": "high",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "hotel_name": {
+            "type": "string",
+            "description": "酒店名称"
+          },
+          "check_in_date": {
+            "type": "string",
+            "description": "入住日期,ISO 8601",
+            "format": "date"
+          },
+          "nights": {
+            "type": "integer",
+            "description": "入住晚数",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "hotel_name",
+          "check_in_date"
+        ]
+      }
+    },
+    {
+      "name": "query_train",
+      "description": "查询火车/高铁车次和余票,只查不订票。区别于 search_flights(查航班);本工具不提供购票。",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "from_city": {
+            "type": "string",
+            "description": "出发城市"
+          },
+          "to_city": {
+            "type": "string",
+            "description": "到达城市"
+          },
+          "date": {
+            "type": "string",
+            "description": "出发日期,ISO 8601",
+            "format": "date"
+          }
+        },
+        "required": [
+          "from_city",
+          "to_city"
+        ]
+      }
+    },
+    {
+      "name": "hail_ride",
+      "description": "呼叫网约车/出租车前往目的地,涉及付费。区别于 navigate_to(只给路线指引,不叫车)。",
+      "risk": "high",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "pickup_location": {
+            "type": "string",
+            "description": "上车地点"
+          },
+          "dropoff_location": {
+            "type": "string",
+            "description": "目的地"
+          }
+        },
+        "required": [
+          "dropoff_location"
+        ]
+      }
+    },
+    {
+      "name": "navigate_to",
+      "description": "规划到目的地的路线并给出导航指引,不叫车、不付费。区别于 hail_ride(实际呼叫车辆)。",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "destination": {
+            "type": "string",
+            "description": "目的地"
+          },
+          "mode": {
+            "type": "string",
+            "description": "出行方式",
+            "enum": [
+              "driving",
+              "walking",
+              "transit",
+              "cycling"
+            ]
+          }
+        },
+        "required": [
+          "destination"
+        ]
+      }
+    },
+    {
+      "name": "search_restaurants",
+      "description": "按菜系/位置/关键词查找餐厅,只找不订位不点餐。区别于 book_restaurant(订座)和 order_food(外卖点餐)。",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "cuisine": {
+            "type": "string",
+            "description": "菜系,如'川菜''日料'"
+          },
+          "location": {
+            "type": "string",
+            "description": "位置范围,如'三里屯附近'"
+          },
+          "keyword": {
+            "type": "string",
+            "description": "餐厅名等关键词"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "book_restaurant",
+      "description": "预订餐厅座位(订桌),到店就餐。区别于 order_food(外卖配送)和 search_restaurants(只查找)。",
+      "risk": "medium",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "restaurant_name": {
+            "type": "string",
+            "description": "餐厅名称"
+          },
+          "datetime": {
+            "type": "string",
+            "description": "用餐时间,ISO 8601 日期时间",
+            "format": "date-time"
+          },
+          "party_size": {
+            "type": "integer",
+            "description": "用餐人数",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "restaurant_name"
+        ]
+      }
+    },
+    {
+      "name": "order_food",
+      "description": "点外卖并支付,由骑手配送。区别于 book_restaurant(订座到店吃)和 search_restaurants(只查找)。",
+      "risk": "high",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "dish": {
+            "type": "string",
+            "description": "要点的菜品"
+          },
+          "restaurant_name": {
+            "type": "string",
+            "description": "餐厅名称"
+          }
+        },
+        "required": [
+          "dish"
+        ]
+      }
+    },
+    {
+      "name": "record_expense",
+      "description": "记录一笔已经发生的支出到账本。区别于 query_expenses(查账)和 pay_bill(实际缴费付款);只是记账用本工具。",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "amount": {
+            "type": "number",
+            "description": "金额(元)",
+            "minimum": 0
+          },
+          "category": {
+            "type": "string",
+            "description": "支出类别",
+            "enum": [
+              "food",
+              "transport",
+              "shopping",
+              "housing",
+              "entertainment",
+              "other"
+            ]
+          },
+          "note": {
+            "type": "string",
+            "description": "备注"
+          }
+        },
+        "required": [
+          "amount"
+        ]
+      }
+    },
+    {
+      "name": "query_expenses",
+      "description": "查询历史支出记录或某时段花销汇总。只查账,不记账(record_expense),也不缴费(pay_bill)。",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "period": {
+            "type": "string",
+            "description": "查询时段",
+            "enum": [
+              "today",
+              "this_week",
+              "this_month",
+              "last_month"
+            ]
+          },
+          "category": {
+            "type": "string",
+            "description": "支出类别筛选",
+            "enum": [
+              "food",
+              "transport",
+              "shopping",
+              "housing",
+              "entertainment",
+              "other"
+            ]
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "pay_bill",
+      "description": "缴纳水电燃气/话费/信用卡等账单,实际扣款。区别于 record_expense(只记一笔账,不付款);涉及付款,执行前需确认。",
+      "risk": "high",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "bill_type": {
+            "type": "string",
+            "description": "账单类型",
+            "enum": [
+              "water",
+              "electricity",
+              "gas",
+              "internet",
+              "phone",
+              "credit_card"
+            ]
+          },
+          "amount": {
+            "type": "number",
+            "description": "缴纳金额(元)",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "bill_type"
+        ]
+      }
+    },
+    {
+      "name": "play_music",
+      "description": "播放指定的歌曲/歌手或随机播放音乐。只管播放,不控制智能家居设备(control_smart_home)。",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "song": {
+            "type": "string",
+            "description": "歌名"
+          },
+          "artist": {
+            "type": "string",
+            "description": "歌手名"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "control_smart_home",
+      "description": "控制智能家居设备开关或调节,如灯、空调、窗帘、电视。区别于 play_music(播放音乐内容);调节设备本身用本工具。",
+      "risk": "medium",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "device": {
+            "type": "string",
+            "description": "设备类型",
+            "enum": [
+              "light",
+              "air_conditioner",
+              "tv",
+              "curtain",
+              "water_heater"
+            ]
+          },
+          "action": {
+            "type": "string",
+            "description": "控制动作",
+            "enum": [
+              "turn_on",
+              "turn_off",
+              "set_temperature",
+              "open",
+              "close"
+            ]
+          },
+          "value": {
+            "type": "number",
+            "description": "调节数值,如温度"
+          }
+        },
+        "required": [
+          "device",
+          "action"
+        ]
+      }
+    },
+    {
+      "name": "set_alarm",
+      "description": "设置闹钟在指定时刻响铃叫醒,可重复。区别于 create_reminder(任意内容提醒)和 start_timer(倒计时);起床闹钟用本工具。",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "time": {
+            "type": "string",
+            "description": "响铃时间,HH:MM 24小时制",
+            "format": "time"
+          },
+          "repeat": {
+            "type": "string",
+            "description": "重复周期",
+            "enum": [
+              "none",
+              "daily",
+              "weekdays",
+              "weekends"
+            ]
+          }
+        },
+        "required": [
+          "time"
+        ]
+      }
+    },
+    {
+      "name": "start_timer",
+      "description": "启动倒计时计时器,到时提醒。区别于 set_alarm(指定时刻响铃)和 create_reminder(指定日期时刻提醒内容);'过X分钟'用本工具。",
+      "risk": "low",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "duration_minutes": {
+            "type": "number",
+            "description": "倒计时分钟数",
+            "minimum": 0
+          },
+          "label": {
+            "type": "string",
+            "description": "计时标签,如'煮鸡蛋'"
+          }
+        },
+        "required": [
+          "duration_minutes"
+        ]
+      }
+    }
+  ]
+}

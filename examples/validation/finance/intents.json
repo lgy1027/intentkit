@@ -1,0 +1,2822 @@
+{
+  "name": "finance",
+  "version": "validation",
+  "intents": [
+    {
+      "name": "query_balance",
+      "description": "查询账户可用余额/总资产概览。只查余额数字；查账户类型/卡号等明细用 query_account_detail，查流水用 query_transaction_history。【边界】与query_account_detail的区别:余额用本，账户属性用对方;与query_transfer_record的区别:余额用本，历史转账用对方;与query_transaction_history的区别:余额用本，逐笔流水用对方;与query_income_expense的区别:余额用本，收支汇总用对方",
+      "display_name": null,
+      "examples": [
+        "查余额",
+        "看余额",
+        "查总资产",
+        "帮我看看卡里余额还有多少啊",
+        "我账户现在还剩多少余额呢",
+        "麻烦查一下我储蓄卡余额吧",
+        "储蓄卡余额帮我查下",
+        "理财账户里还有多少余额",
+        "查余鹅",
+        "余额还没查到吗，快帮我看看"
+      ],
+      "keywords": [
+        "查余额",
+        "看余额",
+        "查可用余额",
+        "查总资产",
+        "余额",
+        "总资产"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "account_type",
+          "description": "账户类型，如储蓄卡、信用卡、理财账户",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "query_balance",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "query_balance",
+        "enrich_boundary": {
+          "neighbors": [
+            "query_account_detail",
+            "query_transfer_record",
+            "query_transaction_history",
+            "query_income_expense"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 9,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 0.9,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "query_account_detail",
+      "description": "查询账户详情（开户行、卡类型、状态等）。与 query_balance 区别：本工具查账户属性不是余额；余额用 query_balance。【边界】与query_balance的区别:查余额数字用它,查开户行/卡类型/状态用本意图;与query_credit_card_bill的区别:查应还款额用它,查卡片属性用本意图;与query_income_expense、exchange_currency的区别:汇总统计与换汇用它们,本意图只查账户属性",
+      "display_name": null,
+      "examples": [
+        "查账户详情",
+        "看下开户行",
+        "查卡类型",
+        "帮我瞅瞅这张卡是啥类型的账户呗",
+        "麻烦查下这个账户的开户行和状态啊",
+        "我那个卡是储蓄卡还是信用卡呢",
+        "尾号6221的账户详情帮我看一下",
+        "卡号后四位8899那个开户行是哪家",
+        "查一下帐号的卡类型",
+        "我的账户状态怎么还没查到啊，快点帮我弄一下"
+      ],
+      "keywords": [
+        "查账户详情",
+        "查开户行",
+        "查卡类型",
+        "账户状态",
+        "开户行",
+        "卡类型",
+        "账户"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "account_id",
+          "description": "账户/卡号后四位原文",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": "(?:尾号|后四位|卡号|帐号)[^\\d]{0,4}(\\d{4})",
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "query_account_detail",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "query_account_detail",
+        "enrich_boundary": {
+          "neighbors": [
+            "query_balance",
+            "query_credit_card_bill",
+            "exchange_currency",
+            "query_income_expense"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 9,
+          "total": 10,
+          "crossfire": 1,
+          "rate": 0.9,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "transfer_money",
+      "description": "向他人/他行账户转账汇款，高风险需确认。与 repay_credit_card/repay_loan 区别：普通转账给个人/公司，还款走专用工具。【边界】与repay_credit_card的区别：给个人或公司转账用本意图，还信用卡用对方；与repay_loan的区别：还贷款走对方，别用普通转账；与query_credit_card_bill的区别：本意图实际转出钱，查账单用对方；与withdraw_deposit的区别：支取定存用对方",
+      "display_name": null,
+      "examples": [
+        "转账",
+        "汇款",
+        "转点钱",
+        "帮我给这个账户转五千块钱吧",
+        "麻烦转一下账，收款人我发你了",
+        "我想给别人汇点钱，怎么弄啊",
+        "给张伟转3000块，附言写房租",
+        "往6222 0000 1111 2222这个卡号转1500",
+        "转帐给李娜2000",
+        "还没到账呢，快点帮我转一下"
+      ],
+      "keywords": [
+        "转账",
+        "汇款",
+        "转钱",
+        "打款",
+        "收款人",
+        "收款账号"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "payee",
+          "description": "收款人姓名或账号",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供收款人姓名或账号"
+        },
+        {
+          "name": "amount",
+          "description": "转账金额，元",
+          "display_name": null,
+          "required": true,
+          "type": "number",
+          "pattern": "(\\d+(?:\\.\\d{1,2})?)",
+          "choices": null,
+          "free_text": false,
+          "prompt": "请提供转账金额，元"
+        },
+        {
+          "name": "bank",
+          "description": "收款银行",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        },
+        {
+          "name": "remark",
+          "description": "附言",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "high",
+      "tool": "transfer_money",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "transfer_money",
+        "enrich_boundary": {
+          "neighbors": [
+            "repay_credit_card",
+            "repay_loan",
+            "query_credit_card_bill",
+            "withdraw_deposit"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 3,
+          "total": 10,
+          "crossfire": 1,
+          "rate": 0.3,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "query_transfer_record",
+      "description": "查询转账记录/到账状态。只查历史转账；新转账用 transfer_money，全部流水用 query_transaction_history。【边界】与query_transaction_history的区别:只查转账往来用本意图，查全部收支流水用对方;与query_balance的区别:查转账到账/记录用本意图，只看余额数字用对方;与query_income_expense的区别:查单笔转账记录用本意图，查收支汇总统计用对方",
+      "display_name": null,
+      "examples": [
+        "查转账记录",
+        "转账到哪了",
+        "帮我查下上周那笔转账到账了没",
+        "那个转账记录帮我瞅一眼呗",
+        "我前两天转的钱到账了没有啊",
+        "麻烦看一下转账记录",
+        "查一下5月8号转给张三的记录",
+        "3月15号那笔转给李四的到账了吗",
+        "查转帐记录",
+        "转账还没到账吗，帮我看看"
+      ],
+      "keywords": [
+        "查转账记录",
+        "看转账记录",
+        "查询转账",
+        "转账记录",
+        "到账状态",
+        "转帐记录",
+        "转账",
+        "记录"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "date",
+          "description": "查询日期",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": "(\\d{4}[-/年])?\\d{1,2}[-/月]\\d{1,2}日?",
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        },
+        {
+          "name": "payee",
+          "description": "收款人",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "query_transfer_record",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "query_transfer_record",
+        "import_warnings": [
+          "parameter 'date': enum is not a list; ignored"
+        ],
+        "enrich_boundary": {
+          "neighbors": [
+            "query_transaction_history",
+            "query_balance",
+            "query_income_expense"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 2,
+          "total": 10,
+          "crossfire": 6,
+          "rate": 0.2,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "pay_bill",
+      "description": "缴纳生活账单（水电燃气、话费等），高风险需确认。与 query_bill 区别：本工具实际付款，query_bill 只查应缴金额。【边界】与query_bill的区别:本意图实际付款，只查应缴金额用对方;与query_credit_card_bill的区别:信用卡账单查询用对方;与exchange_currency的区别:换汇用对方;与place_stock_order的区别:股票下单用对方",
+      "display_name": null,
+      "examples": [
+        "交水电费",
+        "缴话费",
+        "燃气费交一下",
+        "帮我交一下这个月电费吧",
+        "水费该缴了，麻烦你给交上",
+        "那个话费帮我充五十块钱呗",
+        "燃气费也顺手缴了吧",
+        "户号 12345678，电费交 200 元",
+        "尾号 6688 的水费帮我交 156 块",
+        "电费欠着没，快点帮我交上吧"
+      ],
+      "keywords": [
+        "交电费",
+        "缴水费",
+        "交燃气费",
+        "充话费",
+        "生活缴费",
+        "水电费"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "bill_type",
+          "description": "账单类型",
+          "display_name": null,
+          "required": true,
+          "type": "enum",
+          "pattern": null,
+          "choices": [
+            "water",
+            "electricity",
+            "gas",
+            "phone",
+            "broadband"
+          ],
+          "free_text": false,
+          "prompt": "请提供账单类型"
+        },
+        {
+          "name": "amount",
+          "description": "缴纳金额，元",
+          "display_name": null,
+          "required": true,
+          "type": "number",
+          "pattern": "(\\d+(?:\\.\\d{1,2})?)",
+          "choices": null,
+          "free_text": false,
+          "prompt": "请提供缴纳金额，元"
+        },
+        {
+          "name": "account_no",
+          "description": "户号原文",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "high",
+      "tool": "pay_bill",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "pay_bill",
+        "enrich_boundary": {
+          "neighbors": [
+            "query_credit_card_bill",
+            "exchange_currency",
+            "query_bill",
+            "place_stock_order"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 1,
+          "total": 10,
+          "crossfire": 2,
+          "rate": 0.1,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "query_bill",
+      "description": "查询待缴生活账单金额。只查询不付款；付款用 pay_bill，信用卡账单用 query_credit_card_bill。【边界】与query_credit_card_bill的区别:生活账单用本意图，信用卡账单用对方；与pay_bill的区别:本意图只查待缴金额，实际付款用对方；与query_credit_limit的区别:查账单金额用本意图，查授信额度用对方；与apply_credit_card的区别:查账单用本意图，办新卡用对方",
+      "display_name": null,
+      "examples": [
+        "查水费",
+        "看电费",
+        "燃气费查下",
+        "帮我瞅瞅这月水费该交多少",
+        "家里电费欠没欠，帮我查一下呗",
+        "那个燃气费待缴金额是多少啊",
+        "水费待缴金额帮我看看",
+        "这个月电费应缴多少",
+        "帮我查下水废要交多少",
+        "电费还没交吗？快帮我查查待缴多少"
+      ],
+      "keywords": [
+        "查水费",
+        "查电费",
+        "查燃气费",
+        "查话费",
+        "生活账单",
+        "水费"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "bill_type",
+          "description": "账单类型",
+          "display_name": null,
+          "required": true,
+          "type": "enum",
+          "pattern": null,
+          "choices": [
+            "water",
+            "electricity",
+            "gas",
+            "phone",
+            "broadband"
+          ],
+          "free_text": false,
+          "prompt": "请提供账单类型"
+        }
+      ],
+      "risk": "low",
+      "tool": "query_bill",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "query_bill",
+        "enrich_boundary": {
+          "neighbors": [
+            "query_credit_card_bill",
+            "query_credit_limit",
+            "apply_credit_card",
+            "pay_bill"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 3,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 0.3,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "buy_fund",
+      "description": "申购/买入基金，高风险需确认。与 buy_wealth_product 区别：基金产品用本工具，银行理财用后者；赎回用 redeem_fund。【边界】与buy_wealth_product的区别：买基金非理财；与query_wealth_product的区别：本工具买入非查询；与open_deposit的区别：基金非定存；与redeem_fund的区别：买入非赎回",
+      "display_name": null,
+      "examples": [
+        "买基金",
+        "申购基金",
+        "基金申购",
+        "帮我买点易方达蓝筹吧",
+        "我想申购那个沪深300指数基金",
+        "麻烦用五千块买一下那个债券基金",
+        "买1000块华夏成长基金",
+        "申购易方达蓝筹5000元",
+        "买鸡金",
+        "现在能买基金吗，快点帮我弄一下"
+      ],
+      "keywords": [
+        "买基金",
+        "申购基金",
+        "买入基金",
+        "基金申购",
+        "基金",
+        "基金代码"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "fund_name",
+          "description": "基金名称或代码",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供基金名称或代码"
+        },
+        {
+          "name": "amount",
+          "description": "申购金额，元",
+          "display_name": null,
+          "required": true,
+          "type": "number",
+          "pattern": "(\\d+(?:\\.\\d{1,2})?)\\s*(?:元|块钱|块)",
+          "choices": null,
+          "free_text": false,
+          "prompt": "请提供申购金额，元"
+        }
+      ],
+      "risk": "high",
+      "tool": "buy_fund",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "buy_fund",
+        "enrich_boundary": {
+          "neighbors": [
+            "buy_wealth_product",
+            "query_wealth_product",
+            "open_deposit",
+            "redeem_fund"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 7,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 0.7,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "redeem_fund",
+      "description": "赎回/卖出基金份额，高风险需确认。与 withdraw_deposit 区别：赎回基金用本工具，定期存款提前支取用后者。【边界】与withdraw_deposit的区别：赎回基金份额用本意图，提前支取定期存款用后者；与buy_fund的区别：卖出赎回用本意图，申购买入用后者；与open_deposit、buy_wealth_product的区别：本意图只卖基金，办存款、买理财用对方",
+      "display_name": null,
+      "examples": [
+        "赎回基金",
+        "卖基金",
+        "帮我那只基金卖了吧",
+        "我想把手里那点基金赎回来",
+        "那个基金帮我赎一下呗",
+        "基金份额全给我卖了",
+        "把易方达蓝筹这基金赎回五千块",
+        "代码110011的基金全部赎回",
+        "帮我把基金赎会一下吧",
+        "我的基金怎么还没赎回成功啊，快点帮我弄一下"
+      ],
+      "keywords": [
+        "赎回基金",
+        "卖出基金",
+        "基金赎回",
+        "全部赎回",
+        "基金",
+        "赎回份额",
+        "赎回"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "fund_name",
+          "description": "基金名称或代码",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": "([A-Za-z\\u4e00-\\u9fa5]{2,12}基金|\\d{6})",
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供基金名称或代码"
+        },
+        {
+          "name": "amount",
+          "description": "赎回金额，元",
+          "display_name": null,
+          "required": false,
+          "type": "number",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": null
+        },
+        {
+          "name": "shares",
+          "description": "赎回份额",
+          "display_name": null,
+          "required": false,
+          "type": "number",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": null
+        },
+        {
+          "name": "all",
+          "description": "是否全部赎回",
+          "display_name": null,
+          "required": false,
+          "type": "boolean",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": null
+        }
+      ],
+      "risk": "high",
+      "tool": "redeem_fund",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "redeem_fund",
+        "enrich_boundary": {
+          "neighbors": [
+            "withdraw_deposit",
+            "open_deposit",
+            "buy_fund",
+            "buy_wealth_product"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 5,
+          "total": 10,
+          "crossfire": 5,
+          "rate": 0.5,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "query_fund_holdings",
+      "description": "查询持有基金及盈亏。只查持仓；买入/赎回分别用 buy_fund/redeem_fund，净值用 query_fund_nav。【边界】与query_fund_nav的区别:查持仓盈亏用本意图,查净值用对方;与query_stock_holdings、query_stock_price的区别:基金持仓用本,股票持仓和行情用对方;理财查询用query_wealth_product",
+      "display_name": null,
+      "examples": [
+        "查基金持仓",
+        "看基金盈亏",
+        "帮我看看手里那几只基金现在赚了还是亏了啊",
+        "麻烦查一下我持有的基金收益怎么样吧",
+        "我基金账户里现在都有哪些持仓呢",
+        "基金持仓盈亏帮我瞅一眼",
+        "帮我查下易方达蓝筹精选的持有份额和盈亏",
+        "华夏成长这只基金我持有多少，赚了多少",
+        "查下我的基金持沧和盈亏吧",
+        "我买的基金现在到底赚没赚钱啊"
+      ],
+      "keywords": [
+        "查基金持仓",
+        "基金盈亏",
+        "持有基金",
+        "基金收益",
+        "基金持仓",
+        "基金"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "fund_name",
+          "description": "基金名，不填查全部",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "query_fund_holdings",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "query_fund_holdings",
+        "enrich_boundary": {
+          "neighbors": [
+            "query_fund_nav",
+            "query_stock_holdings",
+            "query_wealth_product",
+            "query_stock_price"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 4,
+          "total": 10,
+          "crossfire": 5,
+          "rate": 0.4,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "query_fund_nav",
+      "description": "查询某基金净值/涨跌。只查行情净值，不查个人持仓（query_fund_holdings）。【边界】与query_fund_holdings：查净值用本，查持有基金盈亏用对方；与query_stock_price：基金行情用本，股票价用对方；与query_stock_holdings：不查持仓；与query_wealth_product：基金净值用本，银行理财用对方",
+      "display_name": null,
+      "examples": [
+        "查基金净值",
+        "看基金涨跌",
+        "帮我看看这只基金今天净值多少",
+        "那个某某基金最近涨得怎么样啊",
+        "麻烦查一下基金净值呗",
+        "基金涨跌幅帮我瞅一眼",
+        "易方达蓝筹精选今天的净值是多少",
+        "005827 最新净值帮我查下",
+        "帮我查下基金静值",
+        "这只基金今天涨了没啊"
+      ],
+      "keywords": [
+        "查基金净值",
+        "基金涨跌",
+        "基金行情",
+        "看基金净值",
+        "基金净值",
+        "净值",
+        "基金"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "fund_name",
+          "description": "基金名称或代码",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供基金名称或代码"
+        }
+      ],
+      "risk": "low",
+      "tool": "query_fund_nav",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "query_fund_nav",
+        "enrich_boundary": {
+          "neighbors": [
+            "query_fund_holdings",
+            "query_stock_price",
+            "query_stock_holdings",
+            "query_wealth_product"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 7,
+          "total": 10,
+          "crossfire": 3,
+          "rate": 0.7,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "place_stock_order",
+      "description": "买入股票下单，高风险需确认。与 sell_stock 区别方向；查价用 query_stock_price。【边界】与sell_stock区别：本意图是买入方向，卖出用对方；与buy_gold区别：买股票用本意图，买黄金积存金用对方；与query_stock_holdings区别：下单买入用本意图，只查持仓盈亏用对方；与query_stock_price区别：实际下单买入用本意图，只问行情价用对方",
+      "display_name": null,
+      "examples": [
+        "买股票",
+        "下买单",
+        "买一手",
+        "帮我买点股票吧",
+        "那个平安银行买五百股，麻烦搞一下",
+        "给我挂个买单，五块二买三千股",
+        "买入300股宁德时代，委托价180元",
+        "帮我买点古票",
+        "股票还没买进吗，快点帮我弄一下",
+        "茅台现在能买吗，买一百股"
+      ],
+      "keywords": [
+        "买股票",
+        "买入股票",
+        "股票下单",
+        "挂买单",
+        "买入委托",
+        "股票"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "stock_name",
+          "description": "股票名称或代码",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供股票名称或代码"
+        },
+        {
+          "name": "quantity",
+          "description": "股数",
+          "display_name": null,
+          "required": true,
+          "type": "integer",
+          "pattern": "(\\d+)\\s*股",
+          "choices": null,
+          "free_text": false,
+          "prompt": "请提供股数"
+        },
+        {
+          "name": "price",
+          "description": "委托价格，元",
+          "display_name": null,
+          "required": false,
+          "type": "number",
+          "pattern": "(\\d+(?:\\.\\d+)?)\\s*元",
+          "choices": null,
+          "free_text": false,
+          "prompt": null
+        }
+      ],
+      "risk": "high",
+      "tool": "place_stock_order",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "place_stock_order",
+        "enrich_boundary": {
+          "neighbors": [
+            "sell_stock",
+            "buy_gold",
+            "query_stock_holdings",
+            "query_stock_price"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 3,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 0.3,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "sell_stock",
+      "description": "卖出股票下单，高风险需确认。与 place_stock_order 相反方向。【边界】与place_stock_order的区别：本意图是卖出/减持手中已有股票，买入/加仓用place_stock_order；只查行情价不下单的用query_stock_price",
+      "display_name": null,
+      "examples": [
+        "卖股票",
+        "抛售股票",
+        "把手里那只股票抛了",
+        "股票帮我卖一下呗",
+        "麻烦把那个股票卖了吧，别留了",
+        "卖掉 300 股平安银行",
+        "把 600519 卖 100 股，价格挂 1700",
+        "卖处 200 股中国平安",
+        "快点帮我把这只股票卖了啊，怎么还没成交",
+        "那只股票要不就先卖一半吧"
+      ],
+      "keywords": [
+        "卖出股票",
+        "卖股票",
+        "抛售股票",
+        "清仓卖出",
+        "股票",
+        "卖单"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "stock_name",
+          "description": "股票名称或代码",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": "([0-9]{6})",
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供股票名称或代码"
+        },
+        {
+          "name": "quantity",
+          "description": "股数",
+          "display_name": null,
+          "required": true,
+          "type": "integer",
+          "pattern": "(\\d+)\\s*股",
+          "choices": null,
+          "free_text": false,
+          "prompt": "请提供股数"
+        },
+        {
+          "name": "price",
+          "description": "委托价格",
+          "display_name": null,
+          "required": false,
+          "type": "number",
+          "pattern": "(?:价格|挂)\\s*(\\d+(?:\\.\\d+)?)",
+          "choices": null,
+          "free_text": false,
+          "prompt": null
+        }
+      ],
+      "risk": "high",
+      "tool": "sell_stock",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "sell_stock",
+        "enrich_boundary": {
+          "neighbors": [
+            "place_stock_order"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 2,
+          "total": 10,
+          "crossfire": 5,
+          "rate": 0.2,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "query_stock_price",
+      "description": "查询股票实时价格/涨跌。只查行情不下单；持仓用 query_stock_holdings。【边界】与query_stock_holdings区别:查行情价用本意图,查持仓盈亏用对方;与query_fund_nav区别:股票行情用本意图,基金净值用对方;与query_gold_price区别:本意图查股票,金价用对方;与place_stock_order区别:只查价不下单,买入下单用对方",
+      "display_name": null,
+      "examples": [
+        "查股价",
+        "看行情",
+        "股票现价多少",
+        "帮我瞅一眼茅台现在啥价",
+        "那个宁德时代涨了没啊",
+        "麻烦看下比亚迪的实时价格吧",
+        "贵州茅台现在多少钱一股",
+        "600519 现价多少",
+        "查下贵州茅台的股漂价",
+        "这股票现在涨了没,快帮我看看"
+      ],
+      "keywords": [
+        "查股价",
+        "看股票行情",
+        "股票现价",
+        "实时股价",
+        "股价",
+        "股票"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "stock_name",
+          "description": "股票名称或代码",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供股票名称或代码"
+        }
+      ],
+      "risk": "low",
+      "tool": "query_stock_price",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "query_stock_price",
+        "enrich_boundary": {
+          "neighbors": [
+            "query_stock_holdings",
+            "query_fund_nav",
+            "query_gold_price",
+            "place_stock_order"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 2,
+          "total": 10,
+          "crossfire": 1,
+          "rate": 0.2,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "query_stock_holdings",
+      "description": "查询股票持仓与盈亏。只查个人持仓，行情价用 query_stock_price。【边界】与query_stock_price/query_fund_nav/place_stock_order/query_fund_holdings的区别：查个人股票持仓盈亏用本意图；行情价、基金净值、买入下单、基金持仓分别用对方",
+      "display_name": null,
+      "examples": [
+        "查持仓",
+        "看股票持仓",
+        "帮我看看我股票持仓现在赚多少了呗",
+        "我那几只股票持仓咋样啊，麻烦瞅一眼",
+        "股票持仓帮我查一下呢",
+        "账户里股票持仓盈亏帮我看看",
+        "查一下贵州茅台我持仓多少股",
+        "看看 600519 这只我还有多少持仓",
+        "帮我查查股票持苍",
+        "我股票持仓赚了没，快点帮我看看"
+      ],
+      "keywords": [
+        "查股票持仓",
+        "查持仓",
+        "看持仓",
+        "持仓盈亏",
+        "股票持仓",
+        "持仓",
+        "股票持",
+        "票持仓"
+      ],
+      "patterns": [],
+      "slots": [],
+      "risk": "low",
+      "tool": "query_stock_holdings",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "query_stock_holdings",
+        "enrich_boundary": {
+          "neighbors": [
+            "query_stock_price",
+            "query_fund_nav",
+            "place_stock_order",
+            "query_fund_holdings"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 9,
+          "total": 10,
+          "crossfire": 1,
+          "rate": 0.9,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "open_deposit",
+      "description": "办理定期存款/存定期。与 buy_wealth_product 区别：存款保本定存用本工具，理财产品用后者；支取用 withdraw_deposit。【边界】与buy_wealth_product区别:保本定存用本工具,买银行理财用对方;与buy_fund区别:存定期用本工具,申购基金用对方;与query_deposit区别:新存用本工具,只查持仓到期用对方;与redeem_fund区别:存定期用本工具,赎回基金用对方",
+      "display_name": null,
+      "examples": [
+        "存定期",
+        "办定存",
+        "开个定期",
+        "帮我存个三年定期吧",
+        "麻烦给我办一下定期存款呗",
+        "我想把这几万块钱存成定期的",
+        "存5万块钱，一年期的",
+        "金额10万元存3年",
+        "存个定其吧",
+        "存定期要多久能办好啊，快帮我弄下"
+      ],
+      "keywords": [
+        "存定期",
+        "办定存",
+        "定期存款",
+        "开定期",
+        "定存",
+        "定期"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "amount",
+          "description": "存款金额，元",
+          "display_name": null,
+          "required": true,
+          "type": "number",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": "请提供存款金额，元"
+        },
+        {
+          "name": "term",
+          "description": "期限，如3个月、1年、3年",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供期限，如3个月、1年、3年"
+        }
+      ],
+      "risk": "medium",
+      "tool": "open_deposit",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "open_deposit",
+        "enrich_boundary": {
+          "neighbors": [
+            "buy_wealth_product",
+            "buy_fund",
+            "query_deposit",
+            "redeem_fund"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 7,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 0.7,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "query_deposit",
+      "description": "查询定期存款持有情况/到期日。只查询；新存用 open_deposit，支取用 withdraw_deposit。【边界】与open_deposit的区别：只查已有定期持有/到期，新存定期用对方；与withdraw_deposit的区别：本意图只查询，支取/提前支取用对方；与redeem_fund的区别：查定期存款用本意图，赎回基金用对方",
+      "display_name": null,
+      "examples": [
+        "查定期",
+        "查存单",
+        "看定存",
+        "帮我看看我那个定期存款啥时候到期啊",
+        "我存的定期现在还有多少，到期日是哪天呢",
+        "麻烦查一下我名下的定期，看看持有情况",
+        "存单号 D20240518001 那笔定期到期了吗",
+        "2023年3月存的那笔定期现在啥情况，到期日是几号",
+        "帮我查下订期存款到期没",
+        "我的定期到期了没啊，快点帮我看看"
+      ],
+      "keywords": [
+        "查定期",
+        "查存单",
+        "查定期到期",
+        "定期存款",
+        "存单",
+        "定存",
+        "定期",
+        "到期"
+      ],
+      "patterns": [],
+      "slots": [],
+      "risk": "low",
+      "tool": "query_deposit",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "query_deposit",
+        "enrich_boundary": {
+          "neighbors": [
+            "open_deposit",
+            "withdraw_deposit",
+            "redeem_fund"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 8,
+          "total": 10,
+          "crossfire": 2,
+          "rate": 0.8,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "withdraw_deposit",
+      "description": "支取/提前支取定期存款，高风险需确认。与 redeem_fund 区别：支取存款用本工具，赎回基金用后者。【边界】与redeem_fund的区别：支取定期存款用本意图，赎回基金用对方；与buy_fund的区别：本意图不申购基金；与open_deposit的区别：支取定存用本意图，新存定存用对方；与query_deposit的区别：本意图实际支取，仅查询用对方",
+      "display_name": null,
+      "examples": [
+        "取定存",
+        "支定存",
+        "取存单",
+        "帮我把那笔定期取出来吧",
+        "定存提前支取一下，急用钱",
+        "麻烦先帮我支取定期存款",
+        "存单D20240512那笔取5万出来",
+        "定存单号A12345，取20000出来",
+        "支取定其存款",
+        "急用钱，定期存款能马上支取吗"
+      ],
+      "keywords": [
+        "支取定期",
+        "取定期",
+        "取定存",
+        "提前支取",
+        "定期存款",
+        "存单"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "amount",
+          "description": "支取金额，元",
+          "display_name": null,
+          "required": false,
+          "type": "number",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": null
+        },
+        {
+          "name": "deposit_id",
+          "description": "存单编号原文",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": "([A-Za-z0-9]{5,24})",
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "high",
+      "tool": "withdraw_deposit",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "withdraw_deposit",
+        "enrich_boundary": {
+          "neighbors": [
+            "redeem_fund",
+            "buy_fund",
+            "open_deposit",
+            "query_deposit"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 1,
+          "total": 10,
+          "crossfire": 8,
+          "rate": 0.1,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "apply_loan",
+      "description": "申请贷款（消费贷/经营贷等）。与 repay_loan 区别：本工具是借入申请，还款用后者；查已有贷款用 query_loan。【边界】与query_loan的区别：申请新贷款用本意图，查已有贷款余额/还款计划用对方；与apply_credit_card的区别：借钱用本意图，新办信用卡用对方；与repay_loan、repay_credit_card的区别：借入用本意图，还款用对方",
+      "display_name": null,
+      "examples": [
+        "申请贷款",
+        "贷点款",
+        "办个贷款",
+        "帮我申请一笔贷款吧",
+        "手头有点紧想贷点钱周转一下",
+        "那个消费贷能办吗，麻烦帮我弄一下",
+        "我想借笔钱，走贷款流程",
+        "申请5万块贷款，分12期",
+        "我想贷20万经营贷，期限三年",
+        "我想申请一笔代款，急用钱快点帮我办"
+      ],
+      "keywords": [
+        "申请贷款",
+        "办理贷款",
+        "贷点款",
+        "申请消费贷",
+        "贷款",
+        "经营贷"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "amount",
+          "description": "申请金额，元",
+          "display_name": null,
+          "required": true,
+          "type": "number",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": "请提供申请金额，元"
+        },
+        {
+          "name": "term",
+          "description": "期限",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        },
+        {
+          "name": "purpose",
+          "description": "用途",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "medium",
+      "tool": "apply_loan",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "apply_loan",
+        "enrich_boundary": {
+          "neighbors": [
+            "query_loan",
+            "apply_credit_card",
+            "repay_credit_card"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 7,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 0.7,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "query_loan",
+      "description": "查询已有贷款余额/还款计划。只查询；申请新贷用 apply_loan，还款用 repay_loan。【边界】与apply_loan的区别:查已有贷款余额/还款计划用本意图,新申请贷款用对方;与query_credit_card_bill的区别:贷款欠款用本意图,信用卡账单用对方;与apply_credit_card、query_points的区别:查贷款用本意图,办卡/查积分用对方",
+      "display_name": null,
+      "examples": [
+        "查贷款",
+        "贷款余额",
+        "还贷计划",
+        "帮我看看我那个贷款还剩多少没还",
+        "我贷款还欠多少啊，麻烦给查一下",
+        "这个月房贷要还多少，帮我瞅瞅",
+        "贷款还款计划帮我调出来看看呗",
+        "查一下贷款编号 LN20240315001 的余额",
+        "我那笔 30 万的经营贷还剩几期没还",
+        "我的贷款余鹅还剩多少啊"
+      ],
+      "keywords": [
+        "查贷款",
+        "贷款余额",
+        "还款计划",
+        "剩余期数",
+        "贷款",
+        "房贷"
+      ],
+      "patterns": [],
+      "slots": [],
+      "risk": "low",
+      "tool": "query_loan",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "query_loan",
+        "enrich_boundary": {
+          "neighbors": [
+            "apply_loan",
+            "query_credit_card_bill",
+            "apply_credit_card",
+            "query_points"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 4,
+          "total": 10,
+          "crossfire": 5,
+          "rate": 0.4,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "repay_loan",
+      "description": "偿还贷款本息，高风险需确认。与 transfer_money 区别：还贷款走本工具不要普通转账；还信用卡用 repay_credit_card。【边界】与repay_credit_card的区别:还贷款用本意图,还信用卡用对方;与transfer_money的区别:还款走本工具,给他人转账用对方;与query_credit_card_bill、apply_credit_card的区别:本意图是实际还贷,查账单、办新卡用对方",
+      "display_name": null,
+      "examples": [
+        "还贷款",
+        "还房贷",
+        "还月供",
+        "帮我把这个月的贷款还了吧",
+        "麻烦还一下那笔贷款",
+        "车贷该还了，帮我弄一下",
+        "还贷款 3500 元",
+        "把车贷还 2800 块",
+        "还贷宽 2000",
+        "这个月贷款怎么还没扣？快点帮我还上"
+      ],
+      "keywords": [
+        "还贷款",
+        "偿还贷款",
+        "还房贷",
+        "还车贷",
+        "贷款还款",
+        "月供",
+        "贷款"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "amount",
+          "description": "还款金额，元",
+          "display_name": null,
+          "required": true,
+          "type": "number",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": "请提供还款金额，元"
+        }
+      ],
+      "risk": "high",
+      "tool": "repay_loan",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "repay_loan",
+        "enrich_boundary": {
+          "neighbors": [
+            "repay_credit_card",
+            "transfer_money",
+            "query_credit_card_bill",
+            "apply_credit_card"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 3,
+          "total": 10,
+          "crossfire": 4,
+          "rate": 0.3,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "query_credit_card_bill",
+      "description": "查询信用卡账单/应还款额。与 query_bill 区别：信用卡账单用本工具，水电等生活账单用 query_bill；还款用 repay_credit_card。【边界】与query_bill的区别：信用卡账单用本意图，水电燃气等生活账单用query_bill；与query_credit_limit的区别：查应还金额用本意图，查授信额度用对方；与apply_credit_card的区别：查已持卡账单用本意图，新办卡用对方；与pay_bill的区别：只查金额用本意图，实际缴费付款用对方",
+      "display_name": null,
+      "examples": [
+        "查信用卡账单",
+        "看下信用卡账单",
+        "信用卡账单帮我查一下",
+        "我这个月信用卡要还多少啊帮我瞅瞅",
+        "那个信用卡欠款多少呢，麻烦看一下",
+        "信用卡这期账单出来没，帮我看下",
+        "尾号6688的信用卡账单查一下",
+        "卡号后四位1234这期要还多少钱",
+        "信用卡帐单帮我查一下",
+        "信用卡账单是不是该还了，快点帮我看看还多少"
+      ],
+      "keywords": [
+        "查信用卡账单",
+        "信用卡账单查询",
+        "查信用卡欠款",
+        "信用卡应还款额",
+        "信用卡账单",
+        "应还款额",
+        "信用卡",
+        "账单",
+        "用卡账"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "card_id",
+          "description": "卡号后四位",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "query_credit_card_bill",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "query_credit_card_bill",
+        "enrich_boundary": {
+          "neighbors": [
+            "query_bill",
+            "query_credit_limit",
+            "apply_credit_card",
+            "pay_bill"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 5,
+          "total": 10,
+          "crossfire": 4,
+          "rate": 0.5,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "repay_credit_card",
+      "description": "偿还信用卡欠款，高风险需确认。与 transfer_money/repay_loan 区别：还信用卡专用本工具。【边界】与repay_loan的区别:还信用卡走本工具,还贷款用repay_loan;与transfer_money的区别:给他人账户汇款用后者,给自己信用卡还款用本工具;与query_credit_card_bill的区别:查应还额用后者,实际还款用本工具;与apply_credit_card的区别:新办卡申请用后者",
+      "display_name": null,
+      "examples": [
+        "还信用卡",
+        "信用卡还款",
+        "还卡账",
+        "帮我把信用卡的钱还了吧",
+        "那张信用卡该还了帮我弄一下",
+        "麻烦把信用卡欠款还一下呗",
+        "我这信用卡的钱帮我结一下吧",
+        "信用卡还5000块",
+        "尾号8866的信用卡还3000",
+        "信用卡还没还呢快点帮我弄一下"
+      ],
+      "keywords": [
+        "还信用卡",
+        "信用卡还款",
+        "还信用卡欠款",
+        "还卡",
+        "信用卡",
+        "卡账",
+        "用卡",
+        "信用"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "amount",
+          "description": "还款金额，元",
+          "display_name": null,
+          "required": true,
+          "type": "number",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": "请提供还款金额，元"
+        },
+        {
+          "name": "card_id",
+          "description": "卡号后四位",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "high",
+      "tool": "repay_credit_card",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "repay_credit_card",
+        "enrich_boundary": {
+          "neighbors": [
+            "repay_loan",
+            "transfer_money",
+            "query_credit_card_bill",
+            "apply_credit_card"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 10,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 1.0,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "query_credit_limit",
+      "description": "查询信用卡/贷款授信额度。只查额度；账单金额用 query_credit_card_bill。【边界】与query_bill区别：生活账单查它，额度查本；与query_credit_card_bill区别：信用卡账单查它，可用额度查本；与apply_credit_card区别：新办卡用它；与repay_credit_card区别：还款用它",
+      "display_name": null,
+      "examples": [
+        "查额度",
+        "查信用卡额度",
+        "查授信额度",
+        "帮我查一下这张信用卡还能刷多少额度",
+        "那个授信额度现在还剩多少啊，麻烦看下",
+        "贷款额度帮我瞅一眼呗",
+        "我信用卡尾号6789的额度是多少",
+        "麻烦查下卡号6222021234567890的授信额度",
+        "查下信用卡额渡还有多少",
+        "额度还没查出来吗，快点帮我看看"
+      ],
+      "keywords": [
+        "查额度",
+        "查信用卡额度",
+        "查授信额度",
+        "查贷款额度",
+        "信用卡额度",
+        "授信额度",
+        "额度"
+      ],
+      "patterns": [],
+      "slots": [],
+      "risk": "low",
+      "tool": "query_credit_limit",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "query_credit_limit",
+        "enrich_boundary": {
+          "neighbors": [
+            "query_bill",
+            "query_credit_card_bill",
+            "apply_credit_card",
+            "repay_credit_card"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 5,
+          "total": 10,
+          "crossfire": 5,
+          "rate": 0.5,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "freeze_card",
+      "description": "临时冻结银行卡（可解冻）。与 report_lost_card 区别：临时冻结可恢复，挂失是正式挂失补卡；解冻用 unfreeze_card。【边界】与report_lost_card的区别:只是暂时不用卡、之后能解冻用本意图,卡丢了要正式挂失补卡用对方;与unfreeze_card的区别:要冻住卡用本意图,要解除冻结用对方",
+      "display_name": null,
+      "examples": [
+        "冻结银行卡",
+        "卡先冻了",
+        "把卡临时冻结",
+        "帮我把这张卡临时冻结一下吧",
+        "我那张卡先给我冻上啊",
+        "麻烦把这张卡冻结了，回头我再解冻",
+        "尾号8866的卡先冻结一下",
+        "卡号后四位3521那张帮我临时冻结",
+        "帮我冻节一下这张卡",
+        "快点帮我把卡冻结了，好像被人盗刷了"
+      ],
+      "keywords": [
+        "冻结银行卡",
+        "临时冻结",
+        "冻结卡片",
+        "冻结账户",
+        "冻结",
+        "银行卡冻结"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "card_id",
+          "description": "卡号后四位",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": "(?:尾号|后四位|卡号后四位)\\s*(\\d{4})",
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "medium",
+      "tool": "freeze_card",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "freeze_card",
+        "enrich_boundary": {
+          "neighbors": [
+            "report_lost_card",
+            "unfreeze_card"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 7,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 0.7,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "unfreeze_card",
+      "description": "解除银行卡冻结。与 freeze_card 相反；挂失后补卡不在本工具。【边界】与report_lost_card的区别:卡丢了要正式挂失补卡走对方,只是临时冻结想恢复用本意图;与freeze_card的区别:本意图是解冻恢复,对方是临时冻结",
+      "display_name": null,
+      "examples": [
+        "解冻银行卡",
+        "卡解冻",
+        "解除冻结",
+        "我那张卡被冻住了，麻烦帮我解一下吧",
+        "那个银行卡能不能给解冻啊，急着用呢",
+        "帮我把冻结的卡解开吧",
+        "尾号3721的卡帮我解冻一下",
+        "卡号后四位8866那张，麻烦解冻",
+        "帮我把卡解栋一下",
+        "我的卡还没解冻吗，快点帮我弄一下"
+      ],
+      "keywords": [
+        "解冻银行卡",
+        "解除冻结",
+        "解冻卡片",
+        "卡解冻",
+        "解冻",
+        "冻结卡"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "card_id",
+          "description": "卡号后四位",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "medium",
+      "tool": "unfreeze_card",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "unfreeze_card",
+        "enrich_boundary": {
+          "neighbors": [
+            "report_lost_card",
+            "freeze_card"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 5,
+          "total": 10,
+          "crossfire": 3,
+          "rate": 0.5,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "report_lost_card",
+      "description": "银行卡挂失（丢失后正式挂失）。与 freeze_card 区别：挂失更正式通常需补卡，临时冻结用 freeze_card。【边界】与freeze_card的区别：卡丢了要正式挂失补卡用本意图，只想临时冻一下用freeze_card；与unfreeze_card的区别：本意图是挂失，解除冻结用unfreeze_card",
+      "display_name": null,
+      "examples": [
+        "挂失",
+        "卡丢了挂失",
+        "银行卡挂失",
+        "帮我挂失一下银行卡吧",
+        "卡丢了，麻烦帮我办个挂失",
+        "那个卡找不到了 挂失一下吧",
+        "我要正式挂失这张卡 补张新的",
+        "卡号后四位8888的卡挂失",
+        "尾号3721的卡丢了 帮我挂失",
+        "卡丢了还没挂失吗 快点帮我弄一下"
+      ],
+      "keywords": [
+        "挂失",
+        "挂失银行卡",
+        "办挂失",
+        "卡片挂失",
+        "挂失补卡",
+        "银行卡"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "card_id",
+          "description": "卡号后四位",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "high",
+      "tool": "report_lost_card",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "report_lost_card",
+        "enrich_boundary": {
+          "neighbors": [
+            "freeze_card",
+            "unfreeze_card"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 10,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 1.0,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "query_exchange_rate",
+      "description": "查询外汇汇率。只查汇率；实际换汇用 exchange_currency。【边界】与exchange_currency的区别：只问汇率牌价用本意图，实际购汇结汇用对方；与query_transaction_history/query_transfer_record的区别：查汇率行情用本意图，查流水或历史转账用对方",
+      "display_name": null,
+      "examples": [
+        "查汇率",
+        "看汇率",
+        "汇率多少",
+        "帮我查一下美元汇率吧",
+        "今天日元对人民币的汇率是多少啊",
+        "那个欧元汇率现在怎么样呢",
+        "美元兑人民币汇率现在多少",
+        "查下 EUR 对人民币的汇率",
+        "查一下美圆汇率",
+        "英镑汇率出来了吗，快点帮我看看"
+      ],
+      "keywords": [
+        "查汇率",
+        "看汇率",
+        "汇率查询",
+        "外汇牌价",
+        "汇率",
+        "外汇"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "currency",
+          "description": "币种，如USD、EUR、JPY、HKD",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供币种，如USD、EUR、JPY、HKD"
+        }
+      ],
+      "risk": "low",
+      "tool": "query_exchange_rate",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "query_exchange_rate",
+        "enrich_boundary": {
+          "neighbors": [
+            "exchange_currency",
+            "query_transaction_history",
+            "query_transfer_record"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 10,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 1.0,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "exchange_currency",
+      "description": "购汇/结汇换汇，高风险需确认。与 query_exchange_rate 区别：本工具实际兑换。【边界】与query_exchange_rate:换汇用本,查汇率用对方;与pay_bill:换外币用本,缴账单用对方;与repay_credit_card:换汇用本,还信用卡用对方;与query_income_expense:换汇用本,汇总用对方",
+      "display_name": null,
+      "examples": [
+        "换美元",
+        "购汇",
+        "帮我把人民币换成美元吧",
+        "我想换点欧元，怎么操作啊",
+        "麻烦给我购汇五百美元",
+        "那个日元帮我换一下",
+        "换3000美元，从我卡里扣",
+        "购汇2000欧元",
+        "换美圆",
+        "现在能马上换1000美元吗"
+      ],
+      "keywords": [
+        "购汇",
+        "结汇",
+        "换汇",
+        "换美元",
+        "兑换外币",
+        "外汇",
+        "美元"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "currency",
+          "description": "目标币种",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供目标币种"
+        },
+        {
+          "name": "amount",
+          "description": "金额",
+          "display_name": null,
+          "required": true,
+          "type": "number",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": "请提供金额"
+        },
+        {
+          "name": "direction",
+          "description": "方向",
+          "display_name": null,
+          "required": false,
+          "type": "enum",
+          "pattern": null,
+          "choices": [
+            "buy",
+            "sell"
+          ],
+          "free_text": false,
+          "prompt": null
+        }
+      ],
+      "risk": "high",
+      "tool": "exchange_currency",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "exchange_currency",
+        "enrich_boundary": {
+          "neighbors": [
+            "query_exchange_rate",
+            "pay_bill",
+            "repay_credit_card",
+            "query_income_expense"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 7,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 0.7,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "query_gold_price",
+      "description": "查询黄金价格。只查金价；买入用 buy_gold。【边界】与buy_gold的区别:只查价不下单,买入/积存金用对方;与query_stock_price的区别:黄金行情用本意图,股票行情用对方;与query_stock_holdings、query_fund_holdings的区别:本意图只查金价不查个人持仓盈亏",
+      "display_name": null,
+      "examples": [
+        "查金价",
+        "看下金价",
+        "黄金价格",
+        "帮我瞅瞅今天金价多少啊",
+        "现在黄金一克多少钱呢",
+        "那个金价行情麻烦帮我查一下呗",
+        "足金999现在什么价",
+        "今天下午的金价帮我查查",
+        "查下黄今价格",
+        "金价还没查到吗快点帮我看下"
+      ],
+      "keywords": [
+        "查金价",
+        "黄金价格",
+        "金价查询",
+        "黄金多少钱一克",
+        "金价",
+        "黄金行情"
+      ],
+      "patterns": [],
+      "slots": [],
+      "risk": "low",
+      "tool": "query_gold_price",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "query_gold_price",
+        "enrich_boundary": {
+          "neighbors": [
+            "buy_gold",
+            "query_stock_price",
+            "query_stock_holdings",
+            "query_fund_holdings"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 7,
+          "total": 10,
+          "crossfire": 1,
+          "rate": 0.7,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "buy_gold",
+      "description": "买入黄金/积存金，高风险需确认。查价用 query_gold_price。【边界】与query_gold_price的区别:只查金价用对方,实际买入用本意图;与place_stock_order的区别:买股票用对方,买黄金用本;与query_stock_holdings的区别:查持仓用对方;与set_price_alert的区别:设提醒用对方,买入用本意图",
+      "display_name": null,
+      "examples": [
+        "买黄金",
+        "买入黄金",
+        "买积存金",
+        "帮我买点黄金吧",
+        "麻烦帮我买一点积存金",
+        "黄金现在买入，帮我下个单",
+        "积存金给我买两千块钱的",
+        "帮我买二十克黄金",
+        "帮我买点积存今",
+        "快点帮我买入黄金啊，别等了"
+      ],
+      "keywords": [
+        "买黄金",
+        "买入黄金",
+        "买积存金",
+        "积存金买入",
+        "黄金",
+        "积存金"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "amount",
+          "description": "买入金额，元",
+          "display_name": null,
+          "required": false,
+          "type": "number",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": null
+        },
+        {
+          "name": "grams",
+          "description": "克数",
+          "display_name": null,
+          "required": false,
+          "type": "number",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": null
+        }
+      ],
+      "risk": "high",
+      "tool": "buy_gold",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "buy_gold",
+        "enrich_boundary": {
+          "neighbors": [
+            "query_gold_price",
+            "place_stock_order",
+            "query_stock_holdings",
+            "set_price_alert"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 9,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 0.9,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "set_price_alert",
+      "description": "设置价格提醒（股票/基金/黄金到价提醒）。取消用 cancel_price_alert；查价用对应 query 工具。【边界】与cancel_price_alert的区别:新建提醒用本意图，取消已有提醒用对方;与buy_gold、place_stock_order的区别:只设阈值提醒不下单，真实买入用对方;与query_gold_price的区别:要设到价提醒用本意图，单纯查价用对方",
+      "display_name": null,
+      "examples": [
+        "设价格提醒",
+        "加个到价提醒",
+        "帮我盯一下茅台，跌到1500提醒我",
+        "那个黄金要是涨到600块钱就提醒我一声啊",
+        "麻烦给我的基金设个提醒，净值到1.2就通知我",
+        "股价到20块的时候帮我提醒一下吧",
+        "贵州茅台跌到1500提醒我",
+        "黄金到580元提醒我一下",
+        "帮我设个价各提醒",
+        "赶紧设个提醒，比亚迪涨到300就通知我"
+      ],
+      "keywords": [
+        "设价格提醒",
+        "设提醒",
+        "到价提醒",
+        "价格预警",
+        "价格提醒",
+        "提醒设置",
+        "提醒"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "target",
+          "description": "标的，如股票/基金/黄金",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供标的，如股票/基金/黄金"
+        },
+        {
+          "name": "price",
+          "description": "提醒价格",
+          "display_name": null,
+          "required": true,
+          "type": "number",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": "请提供提醒价格"
+        },
+        {
+          "name": "direction",
+          "description": "方向",
+          "display_name": null,
+          "required": false,
+          "type": "enum",
+          "pattern": null,
+          "choices": [
+            "above",
+            "below"
+          ],
+          "free_text": false,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "set_price_alert",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "set_price_alert",
+        "enrich_boundary": {
+          "neighbors": [
+            "cancel_price_alert",
+            "buy_gold",
+            "place_stock_order",
+            "query_gold_price"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 6,
+          "total": 10,
+          "crossfire": 4,
+          "rate": 0.6,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "cancel_price_alert",
+      "description": "取消价格提醒。与 set_price_alert 相反。【边界】与 set_price_alert 的区别：取消已有提醒用本意图，新建或设置提醒用 set_price_alert；与 query_gold_price 的区别：取消提醒用本意图，只查金价用 query_gold_price",
+      "display_name": null,
+      "examples": [
+        "取消提醒",
+        "关掉价格提醒",
+        "撤了提醒吧",
+        "帮我那个价格提醒取消一下吧",
+        "之前设的到价提醒不用了，给我关了吧",
+        "提醒怎么还没撤，赶紧帮我取消掉",
+        "贵州茅台的价格提醒帮我取消了",
+        "黄金到价提醒撤了吧，不看了",
+        "把那个价格提星取消掉",
+        "我那条提醒取消了没啊，快点弄一下"
+      ],
+      "keywords": [
+        "取消价格提醒",
+        "取消提醒",
+        "关掉提醒",
+        "撤销提醒",
+        "价格提醒",
+        "到价提醒",
+        "提醒",
+        "取消"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "target",
+          "description": "标的",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "cancel_price_alert",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "cancel_price_alert",
+        "enrich_boundary": {
+          "neighbors": [
+            "set_price_alert",
+            "query_gold_price"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 6,
+          "total": 10,
+          "crossfire": 4,
+          "rate": 0.6,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "query_transaction_history",
+      "description": "查询账户交易流水明细。与 query_transfer_record 区别：流水含所有收支，转账记录只含转账；收支统计汇总用 query_income_expense。【边界】与query_income_expense区别:逐笔用本,汇总用对方;与query_transfer_record区别:全流水用本,只转账用对方;与query_balance区别:流水用本,余额用对方;与query_exchange_rate区别:明细用本,汇率用对方",
+      "display_name": null,
+      "examples": [
+        "查流水",
+        "打流水",
+        "看交易明细",
+        "帮我把这个月的流水拉一下呗",
+        "我账户这阵子的进出账帮我瞅瞅",
+        "麻烦查下我卡里最近几笔交易明细",
+        "查一下3月1号到3月31号的流水",
+        "帮我查上个月的支出流水",
+        "查一下我帐户的交易流水",
+        "我这几天流水怎么查啊，急着用"
+      ],
+      "keywords": [
+        "查流水",
+        "打流水",
+        "查交易明细",
+        "交易流水",
+        "流水",
+        "账户流水"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "start_date",
+          "description": "起始日期",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": "(20\\d{2}[-/年]\\d{1,2}[-/月]\\d{1,2}日?|\\d{1,2}月\\d{1,2}[日号]?)",
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        },
+        {
+          "name": "end_date",
+          "description": "结束日期",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": "(20\\d{2}[-/年]\\d{1,2}[-/月]\\d{1,2}日?|\\d{1,2}月\\d{1,2}[日号]?)",
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        },
+        {
+          "name": "type",
+          "description": "类型，如收入、支出",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "query_transaction_history",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "query_transaction_history",
+        "import_warnings": [
+          "parameter 'start_date': enum is not a list; ignored",
+          "parameter 'end_date': enum is not a list; ignored"
+        ],
+        "enrich_boundary": {
+          "neighbors": [
+            "query_income_expense",
+            "query_transfer_record",
+            "query_balance",
+            "query_exchange_rate"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 7,
+          "total": 10,
+          "crossfire": 1,
+          "rate": 0.7,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "query_income_expense",
+      "description": "查询收支统计汇总（本月花了多少/收入多少）。与 query_transaction_history 区别：本工具是汇总统计，后者是逐笔流水。【边界】与query_transaction_history的区别：要汇总金额用本意图，要逐笔明细用对方；与query_transfer_record的区别：只看转账记录用对方；与query_balance的区别：只看余额数字用对方；与exchange_currency的区别：实际换汇用对方",
+      "display_name": null,
+      "examples": [
+        "查收支",
+        "收支统计",
+        "帮我瞅瞅这个月收支咋样，花了多少钱啊",
+        "上个月收支情况到底咋样呢，帮我看下",
+        "麻烦统计一下我这月的收入和支出吧",
+        "这个月支出多少啊，帮我算一下",
+        "上月一共花了多少",
+        "本年收支汇总帮我拉一下",
+        "帮我统计下这个月的手支",
+        "这月花了多少还没算过呢，快点帮我查查"
+      ],
+      "keywords": [
+        "查收支",
+        "收支统计",
+        "收入支出汇总",
+        "查开销",
+        "收支",
+        "支出"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "period",
+          "description": "周期，如本月、上月、本年",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "query_income_expense",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "query_income_expense",
+        "enrich_boundary": {
+          "neighbors": [
+            "query_transaction_history",
+            "query_transfer_record",
+            "query_balance",
+            "exchange_currency"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 7,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 0.7,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "set_budget",
+      "description": "设置月度预算/消费限额。查预算执行用 query_budget。【边界】与query_budget的区别:本意图是设定或修改预算额度、消费限额,说“设成”“定为”“限额多少”用本意图;query_budget只查剩余额度和执行情况,问“还剩多少”“花超没”用对方",
+      "display_name": null,
+      "examples": [
+        "设预算",
+        "定限额",
+        "帮我设个月度预算吧",
+        "那个餐饮预算帮我设一下两千",
+        "总预算给我定三千吧",
+        "这个月消费限额改成一万五",
+        "把餐饮预算设成1500元",
+        "下个月总预算设3000",
+        "帮我设制个月度预算吧",
+        "能不能赶紧帮我设个月度限额啊"
+      ],
+      "keywords": [
+        "设置预算",
+        "设预算",
+        "定预算",
+        "设月度预算",
+        "预算限额",
+        "预算"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "amount",
+          "description": "预算金额，元",
+          "display_name": null,
+          "required": true,
+          "type": "number",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": "请提供预算金额，元"
+        },
+        {
+          "name": "category",
+          "description": "类别，如餐饮、购物、总预算",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "set_budget",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "set_budget",
+        "enrich_boundary": {
+          "neighbors": [
+            "query_budget"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 5,
+          "total": 10,
+          "crossfire": 2,
+          "rate": 0.5,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "query_budget",
+      "description": "查询预算剩余额度/执行情况。设置预算用 set_budget。【边界】与set_budget的区别：本意图只查询预算剩余额度或执行情况，设置或修改月度预算、消费限额时用set_budget",
+      "display_name": null,
+      "examples": [
+        "查预算",
+        "看预算",
+        "预算还剩多少",
+        "帮我看看这个月预算还能花多少啊",
+        "我那个餐饮预算用得怎么样了呢",
+        "麻烦瞅一眼预算还剩多少额度",
+        "这个月预算超了没啊",
+        "查一下我这个月购物类别的预算还剩多少",
+        "餐饮预算还剩多少",
+        "查寻一下预算还剩多少"
+      ],
+      "keywords": [
+        "查预算",
+        "预算还剩多少",
+        "预算执行情况",
+        "预算剩余额度",
+        "预算",
+        "月度预算",
+        "预算还剩"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "category",
+          "description": "类别",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "query_budget",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "query_budget",
+        "enrich_boundary": {
+          "neighbors": [
+            "set_budget"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 5,
+          "total": 10,
+          "crossfire": 4,
+          "rate": 0.5,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "apply_credit_card",
+      "description": "申请办理信用卡。与 query_credit_limit 区别：本工具是新办卡申请。【边界】与query_credit_limit：新办卡用本，查额度用对方；与query_credit_card_bill：办新卡用本，查账单用对方；与query_bill：办信用卡用本，查生活账用对方；与repay_credit_card：申请用本，还款用对方",
+      "display_name": null,
+      "examples": [
+        "办信用卡",
+        "申请信用卡",
+        "申办信用卡",
+        "帮我办一张信用卡吧",
+        "我想申请个信用卡，怎么办啊",
+        "麻烦给我提交一下信用卡申请",
+        "那个信用卡申请帮我弄一下",
+        "帮我申请一张白金卡",
+        "我想办张航空联名信用卡",
+        "我想申情一张信用卡"
+      ],
+      "keywords": [],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "card_type",
+          "description": "卡种，如白金卡、航空卡",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "medium",
+      "tool": "apply_credit_card",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "apply_credit_card",
+        "enrich_boundary": {
+          "neighbors": [
+            "query_credit_limit",
+            "query_credit_card_bill",
+            "query_bill",
+            "repay_credit_card"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 1,
+          "total": 10,
+          "crossfire": 8,
+          "rate": 0.1,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "query_points",
+      "description": "查询积分余额。兑换积分用 redeem_points。【边界】与redeem_points的区别:本意图只查积分余额,换礼品/抵扣用redeem_points;与query_fund_holdings的区别:查积分不是查基金持仓盈亏;与query_loan的区别:查积分不涉及贷款余额,查贷款用query_loan",
+      "display_name": null,
+      "examples": [
+        "查积分",
+        "积分余额",
+        "看下积分",
+        "帮我查查我还有多少积分吧",
+        "我那个积分还剩多少啊，你给瞅瞅",
+        "麻烦看下我账户里的积分呢",
+        "积分有多少呢，快给我看看",
+        "尾号8888的卡里积分还有多少",
+        "信用卡积分余额帮我查一下，卡号6222开头那个",
+        "我积份到底还剩多少啊，快点帮我查查"
+      ],
+      "keywords": [
+        "查积分",
+        "积分余额",
+        "查询积分",
+        "积分查询",
+        "积分",
+        "剩余积分"
+      ],
+      "patterns": [],
+      "slots": [],
+      "risk": "low",
+      "tool": "query_points",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "query_points",
+        "enrich_boundary": {
+          "neighbors": [
+            "redeem_points",
+            "query_fund_holdings",
+            "query_loan"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 8,
+          "total": 10,
+          "crossfire": 1,
+          "rate": 0.8,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "redeem_points",
+      "description": "兑换积分（换礼品/抵扣）。查积分用 query_points。【边界】与query_points的区别:本意图是实际兑换/抵扣积分，只查积分余额用query_points；与query_fund_holdings的区别:本意图兑换积分换礼品或抵现，查基金持仓用query_fund_holdings",
+      "display_name": null,
+      "examples": [
+        "兑换积分",
+        "积分换礼品",
+        "积分抵现",
+        "帮我把积分兑换一下吧",
+        "我想用积分换个礼品怎么弄啊",
+        "麻烦用积分抵扣一下",
+        "拿5000积分换那个保温杯",
+        "用3000积分兑换星巴克券",
+        "兑换积份换个杯子",
+        "积分兑换怎么还没好啊，快点帮我弄一下"
+      ],
+      "keywords": [
+        "兑换积分",
+        "积分兑换",
+        "积分换礼品",
+        "积分抵现",
+        "积分抵扣",
+        "积分",
+        "兑换"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "points",
+          "description": "兑换积分数量",
+          "display_name": null,
+          "required": true,
+          "type": "integer",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": "请提供兑换积分数量"
+        },
+        {
+          "name": "item",
+          "description": "兑换物品",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "medium",
+      "tool": "redeem_points",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "redeem_points",
+        "enrich_boundary": {
+          "neighbors": [
+            "query_points",
+            "query_fund_holdings"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 8,
+          "total": 10,
+          "crossfire": 2,
+          "rate": 0.8,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "query_wealth_product",
+      "description": "查询银行理财产品列表/收益。与 buy_wealth_product 区别：只查产品信息不购买；基金用 query_fund_nav。【边界】与buy_wealth_product的区别：只查不买，下单购买用对方；与buy_fund的区别：银行理财用本意图，基金用对方；与open_deposit的区别：理财用本意图，定存用对方；与query_fund_holdings的区别：查产品用本意图，查基金持仓盈亏用对方",
+      "display_name": null,
+      "examples": [
+        "查理财",
+        "看理财收益",
+        "有啥理财产品",
+        "帮我看看最近银行理财都有哪些啊",
+        "理财产品的收益率在哪儿看呢",
+        "麻烦给我列一下现在在售的理财吧",
+        "我想瞅瞅稳健型的理财产品都有啥",
+        "半年期限的理财收益大概多少",
+        "查一下银行理材产品",
+        "理财收益还没更新吗，我想看看最新的"
+      ],
+      "keywords": [
+        "查理财",
+        "看理财",
+        "理财收益",
+        "理财产品",
+        "银行理财",
+        "收益率",
+        "理财"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "risk_level",
+          "description": "风险等级，如低风险、稳健",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        },
+        {
+          "name": "term",
+          "description": "期限",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "query_wealth_product",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "query_wealth_product",
+        "enrich_boundary": {
+          "neighbors": [
+            "buy_wealth_product",
+            "buy_fund",
+            "open_deposit",
+            "query_fund_holdings"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 9,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 0.9,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "buy_wealth_product",
+      "description": "购买银行理财产品，高风险需确认。与 buy_fund/open_deposit 区别：银行理财用本工具，基金/定存分别用后两者。【边界】与buy_fund的区别：买银行理财用本意图，申购基金用buy_fund；与open_deposit的区别：买理财用本意图，存定期用open_deposit；与query_wealth_product的区别：实际下单购买用本意图，只查产品信息用对方；与redeem_fund的区别：买入用本意图，赎回基金份额用对方",
+      "display_name": null,
+      "examples": [
+        "买理财",
+        "买银行理财",
+        "买个理财",
+        "帮我买五万块那个稳盈理财吧",
+        "我想买点银行理财，风险低那种",
+        "那个理财产品帮我买一下呗",
+        "麻烦买十万块的鑫享添利理财",
+        "稳盈90天这款买三万",
+        "买里财产品怎么操作啊",
+        "这个理财能买吗，赶紧帮我买上"
+      ],
+      "keywords": [
+        "买理财",
+        "买银行理财",
+        "购买理财",
+        "申购理财",
+        "理财产品"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "product_name",
+          "description": "理财产品名",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供理财产品名"
+        },
+        {
+          "name": "amount",
+          "description": "购买金额，元",
+          "display_name": null,
+          "required": true,
+          "type": "number",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": "请提供购买金额，元"
+        }
+      ],
+      "risk": "high",
+      "tool": "buy_wealth_product",
+      "rule_fast_path": "exact",
+      "metadata": {
+        "imported_from_tool": "buy_wealth_product",
+        "enrich_boundary": {
+          "neighbors": [
+            "buy_fund",
+            "open_deposit",
+            "query_wealth_product",
+            "redeem_fund"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 0,
+          "total": 10,
+          "crossfire": 8,
+          "rate": 0.0,
+          "gate_threshold": 0.8,
+          "level": "exact"
+        }
+      }
+    }
+  ]
+}

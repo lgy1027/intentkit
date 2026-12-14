@@ -1,0 +1,3311 @@
+{
+  "name": "assistant",
+  "version": "validation",
+  "intents": [
+    {
+      "name": "create_reminder",
+      "description": "在指定时间点提醒用户做某件事,到点推送通知。只是一次性/周期性提醒,不占日历时段;与 set_alarm 的区别是提醒内容任意、时间可为任意日期时刻,闹钟只管叫醒;与 create_calendar_event 的区别是不创建日程条目、不邀请他人。【边界】与create_todo的区别:只记任务清单、不推送用待办,到点提醒用本工具;与create_calendar_event的区别:占日历时段、可邀人用日程,单纯提醒用本工具;与set_alarm的区别:起床叫醒用闹钟;与start_timer的区别:倒计时用计时器",
+      "display_name": null,
+      "examples": [
+        "设个提醒",
+        "加提醒",
+        "定个提醒",
+        "帮我明天上午十点提醒我交房租",
+        "那个,后天下午三点提醒我一下去拿快递",
+        "麻烦提醒我周五给妈打个电话吧",
+        "3月15号早上9点提醒我交房租",
+        "2025-06-01 14:00 提醒我去机场接人",
+        "明天八点题醒我开会",
+        "晚上八点提醒我看球赛,别忘了啊"
+      ],
+      "keywords": [
+        "设提醒",
+        "加提醒",
+        "定个提醒",
+        "定时提醒",
+        "到点提醒",
+        "提醒"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "title",
+          "description": "提醒内容,如'交房租'",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供提醒内容,如'交房租'"
+        },
+        {
+          "name": "remind_at",
+          "description": "提醒时间,ISO 8601 日期时间",
+          "display_name": null,
+          "required": true,
+          "type": "datetime",
+          "pattern": "((?:\\d{4}-\\d{2}-\\d{2})(?:[T ]\\d{1,2}:\\d{2})?)",
+          "choices": null,
+          "free_text": false,
+          "prompt": "请提供提醒时间,ISO 8601 日期时间"
+        },
+        {
+          "name": "repeat",
+          "description": "重复周期",
+          "display_name": null,
+          "required": false,
+          "type": "enum",
+          "pattern": null,
+          "choices": [
+            "none",
+            "daily",
+            "weekly",
+            "monthly"
+          ],
+          "free_text": false,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "create_reminder",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "create_reminder",
+        "enrich_boundary": {
+          "neighbors": [
+            "create_todo",
+            "create_calendar_event",
+            "set_alarm",
+            "start_timer"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 9,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 0.9,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "list_reminders",
+      "description": "查看已设置的提醒列表,可按日期筛选。只查提醒,不查日历日程(query_calendar),也不查待办事项(list_todos)。【边界】与list_todos的区别:查提醒条目用本意图,查任务清单用对方;与query_calendar的区别:查提醒用本意图,查日程安排用对方;与delete_reminder的区别:本意图只查看不删除;与delete_calendar_event的区别:本意图不涉及日程取消",
+      "display_name": null,
+      "examples": [
+        "查提醒",
+        "看提醒",
+        "打开提醒列表",
+        "帮我看看我都设了哪些提醒",
+        "我都有啥提醒啊，念给我听听",
+        "提醒都设了啥，瞅一眼呗",
+        "查一下3月5号的提醒",
+        "明天有啥提醒帮我列一下",
+        "查寻一下我的提醒",
+        "我的提醒都有哪些啊，快点给我看看"
+      ],
+      "keywords": [
+        "查提醒",
+        "看提醒",
+        "查看提醒",
+        "列出提醒",
+        "提醒列表",
+        "提醒"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "date",
+          "description": "要查看的日期,ISO 8601",
+          "display_name": null,
+          "required": false,
+          "type": "date",
+          "pattern": "(\\d{4}-\\d{2}-\\d{2}|\\d{1,2}月\\d{1,2}[日号]?|今天|明天|后天|昨天)",
+          "choices": null,
+          "free_text": false,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "list_reminders",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "list_reminders",
+        "enrich_boundary": {
+          "neighbors": [
+            "list_todos",
+            "query_calendar",
+            "delete_reminder",
+            "delete_calendar_event"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 3,
+          "total": 10,
+          "crossfire": 7,
+          "rate": 0.3,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "delete_reminder",
+      "description": "删除一条已设置的提醒,删除后不再推送。只删提醒,不删日历日程(delete_calendar_event),也不删待办(delete_todo)。【边界】与delete_calendar_event的区别:删到点推送的提醒用本意图,删日历上占时段的日程用对方;与list_reminders的区别:删除用本意图,只查看用对方;与create_todo的区别:新增待办用对方,删提醒用本意图;与delete_note的区别:删笔记用对方,删提醒用本意图",
+      "display_name": null,
+      "examples": [
+        "删提醒",
+        "取消提醒",
+        "提醒删了",
+        "帮我删个提醒吧",
+        "那个吃药的提醒麻烦删掉一下",
+        "提醒帮我取消掉啊",
+        "把明天早上七点的吃药提醒删了",
+        "3月5号交房租那个提醒不用了,删了吧",
+        "取销提醒",
+        "提醒怎么还没删掉啊,快点帮我删了"
+      ],
+      "keywords": [
+        "删提醒",
+        "取消提醒",
+        "删除提醒",
+        "去掉提醒",
+        "清掉提醒",
+        "提醒事项",
+        "提醒"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "title",
+          "description": "要删除的提醒内容关键词",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供要删除的提醒内容关键词"
+        },
+        {
+          "name": "date",
+          "description": "提醒所在日期,ISO 8601",
+          "display_name": null,
+          "required": false,
+          "type": "date",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": null
+        }
+      ],
+      "risk": "high",
+      "tool": "delete_reminder",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "delete_reminder",
+        "enrich_boundary": {
+          "neighbors": [
+            "delete_calendar_event",
+            "list_reminders",
+            "create_todo",
+            "delete_note"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 3,
+          "total": 10,
+          "crossfire": 7,
+          "rate": 0.3,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "create_calendar_event",
+      "description": "在日历上创建一个占时段的日程,可带地点和参会人。区别于 create_reminder:日程会出现在日历视图并可邀请他人;单纯到点提醒用 create_reminder。【边界】与create_todo的区别:占日历时段、可邀人用本意图,只记一条任务清单用对方;与create_reminder的区别:建日程进日历用本意图,单纯到点提醒用对方;与delete_calendar_event的区别:新建用本意图,取消已有日程用对方",
+      "display_name": null,
+      "examples": [
+        "建个日程",
+        "排个会议",
+        "帮我在日历上加个会吧",
+        "周五上午那个评审会帮我排进日历里",
+        "下周二跟张伟谈合同,安排个日程呗",
+        "明天下午三点部门例会,占一个小时,加到日历上",
+        "3月5号下午两点到四点开项目评审会,地点在3号会议室",
+        "明天10点到11点跟李娜、王强开周会,标题就叫产品周会",
+        "周四下午三点那个会在日厉上排一下",
+        "这个会怎么还没进日历啊,快点帮我加上"
+      ],
+      "keywords": [
+        "建日程",
+        "加日历",
+        "排会议",
+        "创建日程",
+        "日程",
+        "日历"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "title",
+          "description": "日程标题",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供日程标题"
+        },
+        {
+          "name": "start_at",
+          "description": "开始时间,ISO 8601 日期时间",
+          "display_name": null,
+          "required": true,
+          "type": "datetime",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": "请提供开始时间,ISO 8601 日期时间"
+        },
+        {
+          "name": "end_at",
+          "description": "结束时间,ISO 8601 日期时间",
+          "display_name": null,
+          "required": false,
+          "type": "datetime",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": null
+        },
+        {
+          "name": "location",
+          "description": "地点",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        },
+        {
+          "name": "attendees",
+          "description": "参会人姓名列表",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "medium",
+      "tool": "create_calendar_event",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "create_calendar_event",
+        "enrich_boundary": {
+          "neighbors": [
+            "create_todo",
+            "create_reminder",
+            "delete_calendar_event"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 6,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 0.6,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "query_calendar",
+      "description": "查询某日或某段时间的日历日程安排。只查日程,不查提醒(list_reminders),也不查待办(list_todos)。【边界】与list_todos的区别：查日历上的日程用本意图，查任务清单用list_todos；与list_reminders的区别：查日程条目用本意图，查提醒列表用list_reminders；与delete_calendar_event、delete_reminder的区别：只查看用本意图，要删除才用对方",
+      "display_name": null,
+      "examples": [
+        "查日程",
+        "看日历安排",
+        "瞅瞅日程",
+        "帮我看看今天都有什么日程呗",
+        "我明天那个安排你帮我瞅一眼",
+        "这周的日程麻烦给我列一下",
+        "日历上今天还有啥事啊",
+        "查一下2024-06-18这天的日程",
+        "看看6月20号的日程，标题带周会的",
+        "我下午到现在都有啥日程啊快帮我看看"
+      ],
+      "keywords": [
+        "查日程",
+        "看日程",
+        "日程安排",
+        "查日历",
+        "日程",
+        "日历"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "date",
+          "description": "要查询的日期,ISO 8601",
+          "display_name": null,
+          "required": false,
+          "type": "date",
+          "pattern": "(\\d{4}-\\d{1,2}-\\d{1,2}|\\d{1,2}月\\d{1,2}[日号])",
+          "choices": null,
+          "free_text": false,
+          "prompt": null
+        },
+        {
+          "name": "keyword",
+          "description": "按标题关键词筛选",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "query_calendar",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "query_calendar",
+        "enrich_boundary": {
+          "neighbors": [
+            "list_todos",
+            "list_reminders",
+            "delete_calendar_event",
+            "delete_reminder"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 1,
+          "total": 10,
+          "crossfire": 8,
+          "rate": 0.1,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "reschedule_calendar_event",
+      "description": "把已有日程改到新的开始时间,日程本身保留。区别于 delete_calendar_event(整条取消)和 create_calendar_event(新建一条)。【边界】与delete_calendar_event:保留日程只改时间用本意图,整条取消用对方;与create_calendar_event:已有日程改期用本意图,新建日程用对方;与delete_reminder:改日程时间不是删提醒;与create_todo:改日程时间不是新增待办",
+      "display_name": null,
+      "examples": [
+        "改日程",
+        "日程改期",
+        "帮我把明天的项目评审推到下午三点吧",
+        "那个周会挪到下周一上午吧",
+        "会议时间麻烦帮我改一下，改成四点",
+        "把跟客户的会面往后调半小时吧",
+        "把\"产品评审\"这个日程改到 2024-06-12 十点",
+        "健身那个日程改到 7 月 3 号晚上 7 点半",
+        "帮我把周会的日成改到下午",
+        "周会还没改时间吗，快帮我挪到上午"
+      ],
+      "keywords": [
+        "改日程",
+        "日程改期",
+        "调整日程",
+        "推迟日程",
+        "挪会议时间",
+        "日程"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "title",
+          "description": "要改期的日程标题关键词",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供要改期的日程标题关键词"
+        },
+        {
+          "name": "new_start_at",
+          "description": "新的开始时间,ISO 8601 日期时间",
+          "display_name": null,
+          "required": true,
+          "type": "datetime",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": "请提供新的开始时间,ISO 8601 日期时间"
+        }
+      ],
+      "risk": "medium",
+      "tool": "reschedule_calendar_event",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "reschedule_calendar_event",
+        "enrich_boundary": {
+          "neighbors": [
+            "delete_calendar_event",
+            "create_calendar_event",
+            "delete_reminder",
+            "create_todo"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 2,
+          "total": 10,
+          "crossfire": 2,
+          "rate": 0.2,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "delete_calendar_event",
+      "description": "删除/取消一条日历日程。只删日程,不删提醒(delete_reminder),也不删待办(delete_todo)。【边界】与delete_reminder的区别:删日历上占时段的日程用本意图,删提醒用对方;与create_todo的区别:是删除日程不是新增待办;与query_calendar的区别:取消日程用本意图,只查看用对方;与delete_note的区别:删日程不删笔记",
+      "display_name": null,
+      "examples": [
+        "删日程",
+        "取消日程",
+        "删掉那个会议",
+        "帮我把明天那个项目评审的日程删了吧",
+        "那个周会的日程帮我取消一下",
+        "日程表里那个牙医预约麻烦删掉吧",
+        "把3月5号客户拜访的日程取消掉",
+        "明天下午三点的产品对齐日程删了它",
+        "帮我取消下周那个日成吧",
+        "那个会还没删掉吗,快点帮我取消一下"
+      ],
+      "keywords": [
+        "删日程",
+        "取消日程",
+        "删除日程",
+        "取消会议",
+        "日程",
+        "日历",
+        "取消"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "title",
+          "description": "要删除的日程标题关键词",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供要删除的日程标题关键词"
+        },
+        {
+          "name": "date",
+          "description": "日程所在日期,ISO 8601",
+          "display_name": null,
+          "required": false,
+          "type": "date",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": null
+        }
+      ],
+      "risk": "high",
+      "tool": "delete_calendar_event",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "delete_calendar_event",
+        "enrich_boundary": {
+          "neighbors": [
+            "delete_reminder",
+            "create_todo",
+            "query_calendar",
+            "delete_note"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 6,
+          "total": 10,
+          "crossfire": 4,
+          "rate": 0.6,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "send_email",
+      "description": "立即把邮件发送给收件人,发出后不可撤回。区别于 draft_email(只存草稿不发送)和 send_message(发即时消息/短信,不是邮件)。【边界】与send_message的区别:收件人是邮箱地址、走邮件渠道用本意图,发即时消息/短信给对方;与draft_email的区别:要立刻发出用本意图,只存草稿不发用对方;与create_note、write_text的区别:本意图是发送邮件,记录或撰写内容用对方",
+      "display_name": null,
+      "examples": [
+        "发邮件",
+        "发封邮件",
+        "邮件发出去",
+        "帮我发个邮件给他吧",
+        "麻烦把刚才那封邮件发一下",
+        "邮件写好了现在就发出去啊",
+        "发给 wangli@abc.com,主题写周报",
+        "把那份材料发到 lisi@company.cn 去",
+        "帮我把这封邮见发出去",
+        "邮件还没发出去吗?赶紧发一下"
+      ],
+      "keywords": [
+        "发邮件",
+        "发送邮件",
+        "邮件发出去",
+        "发封邮件给",
+        "邮件",
+        "邮件主题"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "to",
+          "description": "收件人邮箱或联系人姓名",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": "([\\w.+-]+@[\\w-]+\\.[\\w.]+)",
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供收件人邮箱或联系人姓名"
+        },
+        {
+          "name": "subject",
+          "description": "邮件主题",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        },
+        {
+          "name": "body",
+          "description": "邮件正文",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "medium",
+      "tool": "send_email",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "send_email",
+        "enrich_boundary": {
+          "neighbors": [
+            "send_message",
+            "draft_email",
+            "create_note",
+            "write_text"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 7,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 0.7,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "draft_email",
+      "description": "起草一封邮件并保存为草稿,不发送。用户明确说先写好、存草稿、别发时用本工具;要直接发出用 send_email。【边界】与 send_email 的区别:只写好存草稿不发送用本意图,要立即发出用 send_email;与 create_note 的区别:内容是邮件格式(有收件人主题)用本意图,随手记录用 create_note;与 write_text 的区别:写邮件用本意图,写文章文案报告用 write_text",
+      "display_name": null,
+      "examples": [
+        "起草邮件",
+        "写封邮件",
+        "先存草稿",
+        "帮我拟封邮件给客户，写好先别发出去",
+        "那个邮件你先写着存草稿就行，我回头看一眼再发",
+        "麻烦起草封邮件给王经理，放着别发",
+        "邮件先写好存起来吧，别急着发",
+        "给 lisi@example.com 写封邮件，主题是下周一例会",
+        "起草一封给张伟的邮件，正文就说合同已经寄出了",
+        "先存个草搞吧，别发出去"
+      ],
+      "keywords": [
+        "起草邮件",
+        "写邮件",
+        "拟邮件",
+        "存草稿",
+        "邮件草稿",
+        "草稿",
+        "邮件"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "body",
+          "description": "邮件正文或要写的内容要点",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供邮件正文或要写的内容要点"
+        },
+        {
+          "name": "to",
+          "description": "收件人邮箱或联系人姓名",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": "([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,})",
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        },
+        {
+          "name": "subject",
+          "description": "邮件主题",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "draft_email",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "draft_email",
+        "enrich_boundary": {
+          "neighbors": [
+            "send_email",
+            "create_note",
+            "write_text"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 4,
+          "total": 10,
+          "crossfire": 5,
+          "rate": 0.4,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "search_email",
+      "description": "在用户邮箱里按关键词/发件人搜索已收到的邮件。只搜邮箱,不搜笔记(search_notes),也不联网搜索(web_search)。【边界】与search_notes的区别：搜邮箱里收到的邮件用本意图，搜自己笔记内容用search_notes；与web_search的区别：查自己邮箱里的邮件用本意图，查公开信息资讯用web_search",
+      "display_name": null,
+      "examples": [
+        "搜邮件",
+        "查邮箱",
+        "找邮件",
+        "帮我翻一下邮箱里上周那封报价的邮件",
+        "收件箱里搜一下关于报销的邮件吧",
+        "我邮箱里那个房东发的邮件你帮我找找",
+        "在邮箱里搜搜看有没有发票相关的邮件呢",
+        "搜一下张三发来的邮件",
+        "邮箱里找找主题带合同的邮件",
+        "邮箱里到底有没有退款的邮件啊，快帮我找找"
+      ],
+      "keywords": [
+        "搜邮件",
+        "查邮箱",
+        "找邮件",
+        "搜索收件箱",
+        "邮件",
+        "邮箱",
+        "箱里"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "query",
+          "description": "搜索关键词",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供搜索关键词"
+        },
+        {
+          "name": "sender",
+          "description": "发件人筛选",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "search_email",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "search_email",
+        "enrich_boundary": {
+          "neighbors": [
+            "search_notes",
+            "web_search"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 9,
+          "total": 10,
+          "crossfire": 1,
+          "rate": 0.9,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "send_message",
+      "description": "通过即时通讯/短信给联系人发一条消息。区别于 send_email(邮件渠道);收件人是联系人姓名而非邮箱地址时优先本工具。【边界】与send_email的区别:收件人是联系人姓名、走即时消息/短信渠道时用本意图,发到邮箱地址用send_email;与search_contacts的区别:要真把消息发出去用本意图,只查联系方式用search_contacts",
+      "display_name": null,
+      "examples": [
+        "发消息",
+        "发短信",
+        "你跟他发个短信吧,就说会议改到三点",
+        "帮我给老王发条消息,说我晚点到",
+        "麻烦给张姐传个话,东西放前台了",
+        "那个,给小李发条微信,让他明天带材料",
+        "给王芳发消息:今晚七点老地方见",
+        "给陈经理发条短信,内容是合同明天上午签",
+        "发短讯给赵敏,说文件我收到了",
+        "赶紧给王姐发条短信啊,她等着呢"
+      ],
+      "keywords": [
+        "发消息",
+        "发短信",
+        "发微信",
+        "传话",
+        "消息",
+        "短信"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "recipient",
+          "description": "收件联系人姓名",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供收件联系人姓名"
+        },
+        {
+          "name": "content",
+          "description": "消息内容",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供消息内容"
+        }
+      ],
+      "risk": "medium",
+      "tool": "send_message",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "send_message",
+        "enrich_boundary": {
+          "neighbors": [
+            "send_email",
+            "search_contacts"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 7,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 0.7,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "search_contacts",
+      "description": "按姓名查找联系人的电话/邮箱等信息。只查已有联系人,不新增(add_contact),也不发消息(send_message)。【边界】与add_contact的区别：查已有联系人的电话/邮箱用本意图，要把新号码存进通讯录用add_contact；与send_message的区别：只查联系方式用本意图，要给联系人发消息用send_message",
+      "display_name": null,
+      "examples": [
+        "查联系人",
+        "找电话",
+        "搜通讯录",
+        "帮我查一下张三的电话吧",
+        "通讯录里找找李四的联系方式呢",
+        "那个王五的邮箱你帮我找一下啊",
+        "我看看赵六的电话号码是多少呀",
+        "查一下李四的邮箱",
+        "张三的电话号码是多少",
+        "查寻一下王五的电话"
+      ],
+      "keywords": [
+        "查联系人",
+        "找联系方式",
+        "查电话号码",
+        "搜通讯录",
+        "联系人",
+        "电话号码",
+        "电话"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "name",
+          "description": "联系人姓名",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供联系人姓名"
+        }
+      ],
+      "risk": "low",
+      "tool": "search_contacts",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "search_contacts",
+        "enrich_boundary": {
+          "neighbors": [
+            "add_contact",
+            "send_message"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 7,
+          "total": 10,
+          "crossfire": 3,
+          "rate": 0.7,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "add_contact",
+      "description": "把新联系人存入通讯录。区别于 search_contacts(查已有联系人);只是记在笔记里用 create_note。【边界】与search_contacts的区别:新增保存联系人用本意图,只查已有联系人信息用对方;与create_note的区别:要进通讯录用本意图,只随手记文字用对方;与reschedule_calendar_event、search_hotels无关",
+      "display_name": null,
+      "examples": [
+        "存个联系人",
+        "加个联系人",
+        "存下号码",
+        "帮我把这个号码存进通讯录吧",
+        "新认识个朋友,麻烦把他联系方式记一下",
+        "新建一个联系人,名字叫李娜",
+        "把张伟的手机号 13800001234 存进去",
+        "把王芳的邮箱 wangfang@example.com 存进通讯录",
+        "把这人号码存到通迅录里",
+        "存好了没啊,快点帮我加进通讯录"
+      ],
+      "keywords": [
+        "存联系人",
+        "加联系人",
+        "新建联系人",
+        "存号码",
+        "通讯录",
+        "联系人"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "name",
+          "description": "联系人姓名",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供联系人姓名"
+        },
+        {
+          "name": "phone",
+          "description": "电话号码",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        },
+        {
+          "name": "email",
+          "description": "邮箱地址",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": "([\\w.+-]+@[\\w-]+\\.[\\w.]+)",
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "medium",
+      "tool": "add_contact",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "add_contact",
+        "enrich_boundary": {
+          "neighbors": [
+            "search_contacts",
+            "reschedule_calendar_event",
+            "create_note",
+            "search_hotels"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 2,
+          "total": 10,
+          "crossfire": 4,
+          "rate": 0.2,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "create_todo",
+      "description": "新增一条待办事项,可带截止日期和优先级。待办是任务清单条目,不推送提醒;到点提醒用 create_reminder,占日历时段用 create_calendar_event。【边界】与create_reminder的区别:本意图只往任务清单加条目不推送通知,要到点提醒用对方;与create_calendar_event的区别:不占日历时段,要排日程用对方;与delete_calendar_event、delete_reminder的区别:是新增待办不是删日程或提醒",
+      "display_name": null,
+      "examples": [
+        "加个待办",
+        "记条任务",
+        "建个待办事项",
+        "帮我待办清单里添一条吧",
+        "那个,给我记一条要做的事呗",
+        "待办事项帮我建一个啊,别忘了",
+        "这事儿得放进任务清单里呢",
+        "加条待办:周五前交报销单,优先级高",
+        "待办里添一条\"下周三交季度报告\",截止2025-06-19",
+        "待办怎么加啊,赶紧帮我建一条带办:交水电费"
+      ],
+      "keywords": [
+        "加待办",
+        "添加待办",
+        "新建待办",
+        "创建任务",
+        "待办",
+        "待办事项"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "title",
+          "description": "待办事项内容",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供待办事项内容"
+        },
+        {
+          "name": "due_date",
+          "description": "截止日期,ISO 8601",
+          "display_name": null,
+          "required": false,
+          "type": "date",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": null
+        },
+        {
+          "name": "priority",
+          "description": "优先级",
+          "display_name": null,
+          "required": false,
+          "type": "enum",
+          "pattern": null,
+          "choices": [
+            "low",
+            "normal",
+            "high"
+          ],
+          "free_text": false,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "create_todo",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "create_todo",
+        "enrich_boundary": {
+          "neighbors": [
+            "delete_calendar_event",
+            "delete_reminder",
+            "create_calendar_event",
+            "create_reminder"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 6,
+          "total": 10,
+          "crossfire": 2,
+          "rate": 0.6,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "list_todos",
+      "description": "查看待办事项清单,可按状态/截止日期筛选。只查待办,不查提醒(list_reminders),也不查日程(query_calendar)。【边界】与list_reminders的区别:查任务条目用本意图,查提醒列表用对方;与query_calendar的区别:看待办用本意图,看日程安排用对方;与create_todo的区别:查看已有用本意图,新增条目用对方;与delete_calendar_event的区别:本意图只查待办,不删除日程",
+      "display_name": null,
+      "examples": [
+        "查待办",
+        "看待办清单",
+        "我的待办事项",
+        "帮我看看还有哪些待办没弄完",
+        "那个待办清单麻烦给我列一下",
+        "我还有啥待办啊，念给我听听",
+        "帮我把状态是未完成的待办列出来",
+        "查一下 2024-06-30 截止的待办有哪些",
+        "查一下我的待办事相",
+        "待办清单呢？快点帮我调出来"
+      ],
+      "keywords": [
+        "查待办",
+        "看待办清单",
+        "列待办事项",
+        "待办清单",
+        "待办",
+        "任务清单"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "status",
+          "description": "完成状态筛选",
+          "display_name": null,
+          "required": false,
+          "type": "enum",
+          "pattern": null,
+          "choices": [
+            "pending",
+            "completed",
+            "all"
+          ],
+          "free_text": false,
+          "prompt": null
+        },
+        {
+          "name": "due_date",
+          "description": "截止日期筛选,ISO 8601",
+          "display_name": null,
+          "required": false,
+          "type": "date",
+          "pattern": "(\\d{4}-\\d{2}-\\d{2})",
+          "choices": null,
+          "free_text": false,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "list_todos",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "list_todos",
+        "enrich_boundary": {
+          "neighbors": [
+            "list_reminders",
+            "query_calendar",
+            "create_todo",
+            "delete_calendar_event"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 4,
+          "total": 10,
+          "crossfire": 6,
+          "rate": 0.4,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "complete_todo",
+      "description": "把一条待办标记为已完成,条目保留在清单中。区别于 delete_todo(彻底删除条目)。【边界】与delete_todo的区别:标记完成、条目仍留在清单用本意图,彻底删除用delete_todo;删笔记用delete_note;取消日程用delete_calendar_event;删提醒用delete_reminder",
+      "display_name": null,
+      "examples": [
+        "完成待办",
+        "勾掉待办",
+        "待办打勾",
+        "帮我把买牛奶那个待办标成完成了",
+        "那个写周报的待办我弄完了，帮我勾一下呗",
+        "待办里交房租那条，麻烦标记已完成吧",
+        "报告写完了，待办上帮我打个勾啊",
+        "把\"给客户回电话\"那条待办标记完成",
+        "买猫粮的待办已经做完了，帮我勾掉",
+        "把写周报的待办标记完称"
+      ],
+      "keywords": [
+        "完成待办",
+        "标记完成",
+        "勾掉待办",
+        "待办打勾",
+        "标记已完成",
+        "待办"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "title",
+          "description": "要标记完成的待办内容关键词",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供要标记完成的待办内容关键词"
+        }
+      ],
+      "risk": "low",
+      "tool": "complete_todo",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "complete_todo",
+        "enrich_boundary": {
+          "neighbors": [
+            "delete_todo",
+            "delete_note",
+            "delete_calendar_event",
+            "delete_reminder"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 5,
+          "total": 10,
+          "crossfire": 5,
+          "rate": 0.5,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "delete_todo",
+      "description": "彻底删除一条待办事项,不可恢复。区别于 complete_todo(只是标记完成);只删待办,不删提醒/日程/笔记。",
+      "display_name": null,
+      "examples": [
+        "删待办",
+        "把待办删了",
+        "那个买菜的待办帮我删掉吧",
+        "待办清单里那条跑步的删了吧",
+        "麻烦把明天交报告的待办删一下啊",
+        "删掉待办：给妈妈打电话",
+        "把'交房租'这条待办彻底删了",
+        "待办帮我删个",
+        "这个待办还没删吗，赶紧删了",
+        "删掉那个健身打卡的待"
+      ],
+      "keywords": [
+        "删待办",
+        "删除待办",
+        "待办删除",
+        "去掉待办",
+        "清掉待办",
+        "待办"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "title",
+          "description": "要删除的待办内容关键词",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供要删除的待办内容关键词"
+        }
+      ],
+      "risk": "high",
+      "tool": "delete_todo",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "delete_todo",
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 1,
+          "total": 10,
+          "crossfire": 9,
+          "rate": 0.1,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "create_note",
+      "description": "新建一条笔记记录内容。区别于 create_todo(任务清单)和 draft_email(邮件草稿);只是随手记下来用本工具。【边界】与write_text的区别:随手记零散内容用本工具,按主题写文章文案用对方;与draft_email的区别:写邮件存草稿用对方,记录内容用本工具;与delete_note的区别:新建用本工具,删除用对方;与create_todo的区别:要进任务清单用对方,只随手记用本工具",
+      "display_name": null,
+      "examples": [
+        "记条笔记",
+        "新建笔记",
+        "存个笔记",
+        "帮我记一下今天开会说的那几点",
+        "随手记一条，客户说下周三之前给回复",
+        "那个，把刚才的想法记成笔记，标题就写灵感",
+        "新建笔记，标题写门禁，内容写会议室密码8848",
+        "记一条，标题叫读书清单，内容写人类简史看到第三章",
+        "新建笔计：冰箱里还有两盒鸡蛋",
+        "快点帮我记到笔记里，不然一会儿就忘了"
+      ],
+      "keywords": [
+        "记笔记",
+        "新建笔记",
+        "存笔记",
+        "写笔记",
+        "笔记",
+        "便签"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "content",
+          "description": "笔记正文",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供笔记正文"
+        },
+        {
+          "name": "title",
+          "description": "笔记标题",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "create_note",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "create_note",
+        "enrich_boundary": {
+          "neighbors": [
+            "write_text",
+            "draft_email",
+            "delete_note",
+            "create_todo"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 5,
+          "total": 10,
+          "crossfire": 2,
+          "rate": 0.5,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "search_notes",
+      "description": "在用户笔记里按关键词搜索。只搜笔记,不搜邮箱(search_email),也不联网搜索(web_search)。【边界】与search_email的区别:搜自己笔记里的内容用本意图,搜收件箱邮件用对方;与web_search的区别:查笔记里的私人记录用本意图,查网上公开信息用对方;与get_weather的区别:本意图不查天气",
+      "display_name": null,
+      "examples": [
+        "查笔记",
+        "搜笔记",
+        "找下笔记",
+        "笔记里帮我搜一下有没有记账的事儿",
+        "麻烦在我笔记里搜一下上次写的读书笔记吧",
+        "笔记里那个项目计划还能搜到吗",
+        "在笔记里搜\"会议纪要\"",
+        "帮我搜下笔记里关于报销流程的内容",
+        "笔记里搜所一下旅行清单",
+        "快点帮我翻翻笔记里上周记的灵感"
+      ],
+      "keywords": [
+        "搜笔记",
+        "查笔记",
+        "找笔记",
+        "笔记搜索",
+        "搜索我的笔记",
+        "笔记",
+        "笔记里"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "query",
+          "description": "搜索关键词",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供搜索关键词"
+        }
+      ],
+      "risk": "low",
+      "tool": "search_notes",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "search_notes",
+        "enrich_boundary": {
+          "neighbors": [
+            "search_email",
+            "web_search",
+            "get_weather"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 9,
+          "total": 10,
+          "crossfire": 1,
+          "rate": 0.9,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "delete_note",
+      "description": "删除一条笔记,不可恢复。只删笔记,不删待办(delete_todo)/提醒/日程。【边界】与delete_todo的区别:本意图删笔记,待办用delete_todo;与delete_calendar_event的区别:日程取消用对方,笔记删除用本意图;与delete_reminder的区别:提醒删除用对方;与complete_todo的区别:本意图彻底删除笔记,标记待办完成用对方",
+      "display_name": null,
+      "examples": [
+        "删笔记",
+        "删掉笔记",
+        "笔记删了",
+        "帮我把那条笔记删了吧",
+        "麻烦删一下之前写的笔记",
+        "那个笔记帮我删掉啊，没用了",
+        "把“会议纪要”那条笔记删了",
+        "删掉标题是旅行计划的笔记",
+        "把笔计删掉",
+        "那条笔记怎么还没删掉，快点删一下"
+      ],
+      "keywords": [
+        "删笔记",
+        "删除笔记",
+        "删掉笔记",
+        "删了笔记",
+        "清掉笔记",
+        "笔记",
+        "删掉"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "title",
+          "description": "要删除的笔记标题或关键词",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供要删除的笔记标题或关键词"
+        }
+      ],
+      "risk": "high",
+      "tool": "delete_note",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "delete_note",
+        "enrich_boundary": {
+          "neighbors": [
+            "delete_todo",
+            "delete_calendar_event",
+            "delete_reminder",
+            "complete_todo"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 8,
+          "total": 10,
+          "crossfire": 2,
+          "rate": 0.8,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "web_search",
+      "description": "联网搜索公开信息并返回摘要,如政策、百科、实时资讯。区别于 search_email/search_notes(搜用户自己的数据);查天气用 get_weather,看新闻头条用 get_news。【边界】与search_notes的区别:查网上公开信息用本意图,搜自己笔记用对方;与search_email的区别:搜自己邮箱用对方;与get_weather的区别:查天气用对方;与get_news的区别:看头条新闻用对方,针对具体问题查资料用本意图",
+      "display_name": null,
+      "examples": [
+        "网上搜一下",
+        "联网查查",
+        "查下百科",
+        "帮我上网搜搜那个最新的落户政策到底咋规定的",
+        "这个说法是真的吗你联网看看靠不靠谱",
+        "麻烦查一下网上关于这家公司的公开资料",
+        "帮我搜下\"2025年新能源汽车补贴政策\"网上怎么说",
+        "网上查查\"个人所得税专项附加扣除标准\"是怎么定的",
+        "帮我连网收一下这个词条",
+        "网上搜得到吗,快点帮我瞧瞧"
+      ],
+      "keywords": [
+        "上网搜",
+        "联网查",
+        "网上搜索",
+        "查百科",
+        "搜词条",
+        "百科",
+        "网上"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "query",
+          "description": "搜索关键词或问题",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供搜索关键词或问题"
+        }
+      ],
+      "risk": "low",
+      "tool": "web_search",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "web_search",
+        "enrich_boundary": {
+          "neighbors": [
+            "search_notes",
+            "search_email",
+            "get_weather",
+            "get_news"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 8,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 0.8,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "get_weather",
+      "description": "查询指定城市某日的天气预报。只查天气;其他实时信息用 web_search。【边界】与web_search的区别:查某地某日天气预报用本意图,查政策百科实时资讯等公开资料用web_search;与search_notes的区别:本意图查实时天气,后者只在用户笔记里搜关键词",
+      "display_name": null,
+      "examples": [
+        "查天气",
+        "看天气",
+        "天气预报",
+        "帮我瞅瞅明天北京天气咋样呗",
+        "那个，后天出门那天气要不要带伞啊，帮我看看",
+        "上海这几天天气怎么样啊，麻烦查一下",
+        "查一下2024-06-01 杭州的天气",
+        "北京明天天气如何",
+        "帮我查下天汽预报",
+        "明天到底下不下雨啊，快帮我看看天气"
+      ],
+      "keywords": [
+        "查天气",
+        "看天气",
+        "天气预报",
+        "天气",
+        "气温",
+        "下雨"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "city",
+          "description": "城市名",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供城市名"
+        },
+        {
+          "name": "date",
+          "description": "查询日期,ISO 8601",
+          "display_name": null,
+          "required": false,
+          "type": "date",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "get_weather",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "get_weather",
+        "enrich_boundary": {
+          "neighbors": [
+            "web_search",
+            "search_notes"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 9,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 0.9,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "get_news",
+      "description": "获取新闻头条或某主题的最新新闻列表。区别于 web_search(针对具体问题查资料);用户要看新闻/头条时用本工具。【边界】与web_search的区别：看新闻、头条或某主题的新闻列表用本意图，查具体问题的资料用web_search；与search_flights的区别：本意图不涉及航班班次和票价，查航班用search_flights",
+      "display_name": null,
+      "examples": [
+        "看新闻",
+        "刷头条",
+        "查新闻",
+        "帮我瞅瞅今天有啥新闻吧",
+        "来点今天的热点新闻呗",
+        "头条给我列一下啊",
+        "科技新闻给我列几条",
+        "财经类新闻今天都有啥",
+        "帮我刷刷新文，看有啥大事",
+        "今天的头条新闻还没更新吗"
+      ],
+      "keywords": [
+        "看新闻",
+        "刷新闻",
+        "看头条",
+        "新闻",
+        "头条",
+        "热点新闻"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "topic",
+          "description": "新闻主题,如'科技''财经'",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        },
+        {
+          "name": "category",
+          "description": "新闻分类",
+          "display_name": null,
+          "required": false,
+          "type": "enum",
+          "pattern": null,
+          "choices": [
+            "top",
+            "tech",
+            "finance",
+            "sports",
+            "entertainment"
+          ],
+          "free_text": false,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "get_news",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "get_news",
+        "enrich_boundary": {
+          "neighbors": [
+            "web_search",
+            "search_flights"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 9,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 0.9,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "translate_text",
+      "description": "把给定文本翻译成目标语言。只做翻译,不总结(summarize_text),也不改写创作(write_text)。【边界】与summarize_text的区别:要把原文换成另一种语言说用本意图,要压缩成要点用对方;与write_text的区别:有现成原文待译用本意图,按主题从零撰写用对方",
+      "display_name": null,
+      "examples": [
+        "翻译这句",
+        "译成英文",
+        "翻成中文",
+        "帮我翻一下这段话吧",
+        "这段英文给我翻成中文呢",
+        "麻烦把这段日文翻译一下啊",
+        "把“今天天气真好”翻成英文",
+        "这段法语邮件帮我翻译成中文",
+        "帮我把这句英文翻绎一下",
+        "快点帮我翻译一下这段,急用"
+      ],
+      "keywords": [
+        "翻译这段",
+        "翻成英文",
+        "译成中文",
+        "翻译一下句子",
+        "翻译",
+        "译文"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "text",
+          "description": "待翻译文本",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供待翻译文本"
+        },
+        {
+          "name": "target_language",
+          "description": "目标语言代码",
+          "display_name": null,
+          "required": true,
+          "type": "enum",
+          "pattern": "(英语|英文|中文|汉语|日语|日文|法语|法文|德语|德文|韩语|韩文|俄语|西班牙语|葡萄牙语|意大利语)",
+          "choices": [
+            "en",
+            "zh",
+            "ja",
+            "ko",
+            "fr",
+            "de",
+            "es"
+          ],
+          "free_text": false,
+          "prompt": "请提供目标语言代码"
+        }
+      ],
+      "risk": "low",
+      "tool": "translate_text",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "translate_text",
+        "enrich_boundary": {
+          "neighbors": [
+            "summarize_text",
+            "write_text"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 5,
+          "total": 10,
+          "crossfire": 1,
+          "rate": 0.5,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "summarize_text",
+      "description": "把长文本/文章/链接总结成要点。只做摘要,不翻译(translate_text),也不扩写成新文章(write_text)。【边界】与translate_text的区别:压缩原文提炼要点用本意图,要换成另一种语言用translate_text;与write_text的区别:基于已有文本做摘要用本意图,按主题新写内容用write_text",
+      "display_name": null,
+      "examples": [
+        "总结全文",
+        "提炼要点",
+        "帮我看看这篇文章讲啥的，简单总结几句",
+        "那个长文你帮我概括一下重点吧",
+        "这篇太长了，帮我摘个要点出来",
+        "麻烦把这段文字总结成几条",
+        "帮我总结下这份《2024年度销售报告》的要点",
+        "帮我盖括一下这段文字",
+        "这篇太长了，能快点帮我总结出重点吗"
+      ],
+      "keywords": [
+        "总结全文",
+        "提炼要点",
+        "概括文章",
+        "压缩成摘要",
+        "摘要",
+        "要点",
+        "总结"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "text",
+          "description": "待总结的文本或链接",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供待总结的文本或链接"
+        }
+      ],
+      "risk": "low",
+      "tool": "summarize_text",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "summarize_text",
+        "enrich_boundary": {
+          "neighbors": [
+            "translate_text",
+            "write_text"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 7,
+          "total": 9,
+          "crossfire": 0,
+          "rate": 0.7777777777777778,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "write_text",
+      "description": "按主题撰写文章、文案、报告等草稿。区别于 draft_email(邮件草稿)和 summarize_text(压缩已有文本);闲聊式诗歌/故事创作不在本工具范围。【边界】与translate_text的区别:按主题原创内容用本意图,翻译已有文本用对方;与create_note的区别:成文创作撰写用本意图,随手记录用对方;与summarize_text的区别:新写扩写用本意图,压缩已有文本用对方;与send_email的区别:只产出内容不发送",
+      "display_name": null,
+      "examples": [
+        "写篇稿子",
+        "写个文案",
+        "帮我写篇文章吧，主题是咱们新品发布的那个",
+        "那个，能不能给我写份产品介绍啊，口语化一点",
+        "麻烦帮我起一份工作总结吧，正式点的",
+        "写一篇关于秋天的短文，风格随意些",
+        "帮我写篇公众号推文，主题是夏季促销，大概八百字",
+        "写个年终汇报的稿子，正式风格，两千字左右",
+        "帮我写偏关于环保的文章",
+        "稿子写好了吗，能不能快点帮我写出来"
+      ],
+      "keywords": [
+        "写文章",
+        "写文案",
+        "写报告",
+        "起草稿子",
+        "撰写",
+        "文案"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "topic",
+          "description": "写作主题或要求",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供写作主题或要求"
+        },
+        {
+          "name": "style",
+          "description": "文风,如'正式''口语化'",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        },
+        {
+          "name": "length",
+          "description": "篇幅",
+          "display_name": null,
+          "required": false,
+          "type": "enum",
+          "pattern": null,
+          "choices": [
+            "short",
+            "medium",
+            "long"
+          ],
+          "free_text": false,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "write_text",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "write_text",
+        "enrich_boundary": {
+          "neighbors": [
+            "translate_text",
+            "create_note",
+            "summarize_text",
+            "send_email"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 1,
+          "total": 10,
+          "crossfire": 1,
+          "rate": 0.1,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "search_flights",
+      "description": "查询航班班次和票价,只查不订。区别于 book_flight(下单购票并支付);用户只问价格/班次时用本工具。【边界】与book_flight:只问班次票价用本意图,下单付款出票用对方;与query_train:查航班用本意图,查火车高铁用对方;与search_hotels:查机票用本意图,查酒店房价用对方;与order_food:查航班用本意图,点外卖用对方",
+      "display_name": null,
+      "examples": [
+        "查航班",
+        "查机票",
+        "搜航班",
+        "帮我看看明天的航班都有哪些啊",
+        "去上海的飞机票帮我瞅一眼",
+        "有没有便宜点的机票呢",
+        "下周三飞广州的班次想了解一下",
+        "8月15号北京飞深圳的航班有哪些",
+        "2024-09-10 上海到东京的机票查下",
+        "帮我查下航般还有没有位子"
+      ],
+      "keywords": [
+        "查航班",
+        "查机票",
+        "搜航班",
+        "看班次",
+        "航班",
+        "机票"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "from_city",
+          "description": "出发城市",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供出发城市"
+        },
+        {
+          "name": "to_city",
+          "description": "到达城市",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供到达城市"
+        },
+        {
+          "name": "date",
+          "description": "出发日期,ISO 8601",
+          "display_name": null,
+          "required": false,
+          "type": "date",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "search_flights",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "search_flights",
+        "enrich_boundary": {
+          "neighbors": [
+            "book_flight",
+            "query_train",
+            "search_hotels",
+            "order_food"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 7,
+          "total": 10,
+          "crossfire": 1,
+          "rate": 0.7,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "book_flight",
+      "description": "预订机票并支付出票。区别于 search_flights(只查班次价格);涉及付款,执行前需确认。【边界】与book_hotel的区别:订机票付款用本意图,订酒店房间用对方;与search_flights的区别:只问班次票价用对方,要下单出票付款用本意图;与query_train的区别:查火车车次用对方;与search_hotels的区别:查酒店房价用对方",
+      "display_name": null,
+      "examples": [
+        "订机票",
+        "买机票",
+        "订张票",
+        "帮我订一张去上海的机票吧",
+        "后天飞成都的航班帮我订一下呗",
+        "那个明天的机票帮我买两张啊",
+        "我想订去广州的飞机票",
+        "下周三3月5号从北京飞深圳订两张机票",
+        "帮我订11月20号去杭州的机票",
+        "能帮我订明天去西安的机票吗，快点弄一下"
+      ],
+      "keywords": [
+        "订机票",
+        "买机票",
+        "飞机票",
+        "预订航班",
+        "出票",
+        "机票"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "to_city",
+          "description": "到达城市",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供到达城市"
+        },
+        {
+          "name": "date",
+          "description": "出发日期,ISO 8601",
+          "display_name": null,
+          "required": true,
+          "type": "date",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": "请提供出发日期,ISO 8601"
+        },
+        {
+          "name": "from_city",
+          "description": "出发城市",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        },
+        {
+          "name": "passengers",
+          "description": "乘机人数",
+          "display_name": null,
+          "required": false,
+          "type": "integer",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": null
+        }
+      ],
+      "risk": "high",
+      "tool": "book_flight",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "book_flight",
+        "enrich_boundary": {
+          "neighbors": [
+            "book_hotel",
+            "search_flights",
+            "query_train",
+            "search_hotels"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 3,
+          "total": 10,
+          "crossfire": 6,
+          "rate": 0.3,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "search_hotels",
+      "description": "查询某城市酒店及房价,只查不订。区别于 book_hotel(下单预订并支付)。【边界】与book_hotel的区别:只问酒店房价用本意图,要订房付款用对方;与search_flights、book_flight的区别:查住宿用本意图,机票班次价格或购票用对方;与order_food的区别:找酒店住宿用本意图,点外卖配送用对方",
+      "display_name": null,
+      "examples": [
+        "查酒店",
+        "找酒店",
+        "帮我看看杭州有啥酒店，一晚多少钱",
+        "北京那边的酒店房价帮我查一下呗",
+        "我想瞅瞅这个城市住一晚大概多少钱",
+        "上海 3 月 15 号入住，两个人的酒店查一下",
+        "广州住两晚，帮我看看有哪些酒店",
+        "帮我查下深圳的酒点，谢谢",
+        "后天到成都，那边酒店什么价啊，帮我查查",
+        "快点帮我看看附近酒店都什么价"
+      ],
+      "keywords": [
+        "查酒店",
+        "找酒店",
+        "搜酒店",
+        "酒店房价",
+        "酒店",
+        "房价"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "city",
+          "description": "入住城市",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供入住城市"
+        },
+        {
+          "name": "check_in_date",
+          "description": "入住日期,ISO 8601",
+          "display_name": null,
+          "required": false,
+          "type": "date",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": null
+        },
+        {
+          "name": "guests",
+          "description": "入住人数",
+          "display_name": null,
+          "required": false,
+          "type": "integer",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "search_hotels",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "search_hotels",
+        "enrich_boundary": {
+          "neighbors": [
+            "book_hotel",
+            "search_flights",
+            "book_flight",
+            "order_food"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 8,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 0.8,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "book_hotel",
+      "description": "预订指定酒店房间并支付。区别于 search_hotels(只查酒店房价);涉及付款,执行前需确认。【边界】与book_flight的区别：订房间住宿用本意图，订机票用对方；与search_hotels的区别：下单付款订房用本意图，只查房价用对方；与order_food、book_restaurant的区别：订酒店房间用本意图，点外卖或订餐厅座位用对方",
+      "display_name": null,
+      "examples": [
+        "订酒店",
+        "订个房间",
+        "预订酒店",
+        "帮我订个酒店吧，就上次那家",
+        "麻烦把希尔顿给我订一晚，谢谢",
+        "我想订个房，明天入住的那种",
+        "那个全季酒店帮我订两晚呗",
+        "订上海外滩华尔道夫，3月5号入住，住两晚",
+        "帮我定汉庭北京西站店，2025-04-01 入住，一晚",
+        "怎么还没订上啊，赶紧帮我把酒店订了"
+      ],
+      "keywords": [
+        "订酒店",
+        "预订酒店",
+        "订房间",
+        "订房",
+        "酒店",
+        "客房"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "hotel_name",
+          "description": "酒店名称",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供酒店名称"
+        },
+        {
+          "name": "check_in_date",
+          "description": "入住日期,ISO 8601",
+          "display_name": null,
+          "required": true,
+          "type": "date",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": "请提供入住日期,ISO 8601"
+        },
+        {
+          "name": "nights",
+          "description": "入住晚数",
+          "display_name": null,
+          "required": false,
+          "type": "integer",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": null
+        }
+      ],
+      "risk": "high",
+      "tool": "book_hotel",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "book_hotel",
+        "enrich_boundary": {
+          "neighbors": [
+            "book_flight",
+            "search_hotels",
+            "order_food",
+            "book_restaurant"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 2,
+          "total": 10,
+          "crossfire": 3,
+          "rate": 0.2,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "query_train",
+      "description": "查询火车/高铁车次和余票,只查不订票。区别于 search_flights(查航班);本工具不提供购票。【边界】与search_flights的区别:查火车高铁车次余票用本意图,查航班班次票价用对方;与book_flight的区别:只查不订用本意图,下单支付出票用对方;与search_hotels的区别:查车次用本意图,查酒店房价用对方",
+      "display_name": null,
+      "examples": [
+        "查火车票",
+        "查车次",
+        "查下余票",
+        "帮我看看明天北京到上海的高铁还有没有票",
+        "后天去杭州的动车都几点的啊,麻烦查一下",
+        "我想瞅瞅周末回成都的车次",
+        "广州到长沙的火车票帮我查一下,3月15号",
+        "明天下午从深圳到厦门的动车余票查一下",
+        "查一下明天去天津的高铁还有鱼票吗",
+        "明天去上海的火车票还有没有啊,快帮我查查"
+      ],
+      "keywords": [
+        "查火车票",
+        "查高铁票",
+        "查车次",
+        "查余票",
+        "火车票",
+        "高铁"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "from_city",
+          "description": "出发城市",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供出发城市"
+        },
+        {
+          "name": "to_city",
+          "description": "到达城市",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供到达城市"
+        },
+        {
+          "name": "date",
+          "description": "出发日期,ISO 8601",
+          "display_name": null,
+          "required": false,
+          "type": "date",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "query_train",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "query_train",
+        "enrich_boundary": {
+          "neighbors": [
+            "search_flights",
+            "book_flight",
+            "search_hotels"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 6,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 0.6,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "hail_ride",
+      "description": "呼叫网约车/出租车前往目的地,涉及付费。区别于 navigate_to(只给路线指引,不叫车)。【边界】与navigate_to的区别:需要实际派车来接、上车前往并付费时用本意图;只想要路线怎么走、要导航指引且不叫车时用navigate_to",
+      "display_name": null,
+      "examples": [
+        "打个车",
+        "叫辆车",
+        "叫出租",
+        "帮我叫个车吧,去公司",
+        "那个,麻烦叫辆车到机场",
+        "我想打车过去,你帮我叫一下呗",
+        "叫辆车到中关村大街27号",
+        "从我家打车去首都机场T3航站楼",
+        "帮我交辆车去南站",
+        "车叫到了没啊,快点"
+      ],
+      "keywords": [
+        "打车",
+        "叫车",
+        "叫出租车",
+        "叫网约车",
+        "网约车",
+        "出租车"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "dropoff_location",
+          "description": "目的地",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供目的地"
+        },
+        {
+          "name": "pickup_location",
+          "description": "上车地点",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "high",
+      "tool": "hail_ride",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "hail_ride",
+        "enrich_boundary": {
+          "neighbors": [
+            "navigate_to"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 4,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 0.4,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "navigate_to",
+      "description": "规划到目的地的路线并给出导航指引,不叫车、不付费。区别于 hail_ride(实际呼叫车辆)。【边界】与hail_ride的区别:只要路线指引、不叫车不付费时用本意图;需要实际叫车前往并付费时用hail_ride",
+      "display_name": null,
+      "examples": [
+        "导航到公司",
+        "查个路线",
+        "规划路线",
+        "帮我导航一下去最近的地铁站吧",
+        "那个,从这儿到西湖怎么走啊,给我指条路",
+        "我想开车过去,帮我规划条路线呗",
+        "导航到北京南站,坐地铁怎么走",
+        "带我去中关村大街27号,要步行路线",
+        "导行到人民广场",
+        "到国家大剧院还有多远啊,快点给我导一下"
+      ],
+      "keywords": [
+        "规划路线",
+        "查路线",
+        "导航到",
+        "步行导航",
+        "驾车导航",
+        "路线"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "destination",
+          "description": "目的地",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供目的地"
+        },
+        {
+          "name": "mode",
+          "description": "出行方式",
+          "display_name": null,
+          "required": false,
+          "type": "enum",
+          "pattern": null,
+          "choices": [
+            "driving",
+            "walking",
+            "transit",
+            "cycling"
+          ],
+          "free_text": false,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "navigate_to",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "navigate_to",
+        "enrich_boundary": {
+          "neighbors": [
+            "hail_ride"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 6,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 0.6,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "search_restaurants",
+      "description": "按菜系/位置/关键词查找餐厅,只找不订位不点餐。区别于 book_restaurant(订座)和 order_food(外卖点餐)。【边界】与book_restaurant的区别：只查找列出餐厅，不订座，要订桌用对方；与order_food的区别：只找店不点外卖，要配送点餐用对方；与search_hotels、search_flights的区别：本意图找餐厅，不查酒店房价或航班",
+      "display_name": null,
+      "examples": [
+        "找餐厅",
+        "查餐馆",
+        "搜饭店",
+        "帮我看看附近有啥好吃的餐厅呗",
+        "想找家川菜馆，你帮我搜一下啊",
+        "那个，附近有没有评价好点的馆子啊",
+        "三里屯附近有什么川菜馆",
+        "帮我搜搜'海底捞'都有哪些店",
+        "帮我查下付近的火锅店",
+        "附近到底有没有卖寿司的店啊，快帮我找找"
+      ],
+      "keywords": [
+        "找餐厅",
+        "搜餐厅",
+        "查餐馆",
+        "找饭店",
+        "餐厅",
+        "餐馆"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "cuisine",
+          "description": "菜系,如'川菜''日料'",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        },
+        {
+          "name": "location",
+          "description": "位置范围,如'三里屯附近'",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        },
+        {
+          "name": "keyword",
+          "description": "餐厅名等关键词",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "search_restaurants",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "search_restaurants",
+        "enrich_boundary": {
+          "neighbors": [
+            "book_restaurant",
+            "order_food",
+            "search_hotels",
+            "search_flights"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 3,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 0.3,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "book_restaurant",
+      "description": "预订餐厅座位(订桌),到店就餐。区别于 order_food(外卖配送)和 search_restaurants(只查找)。【边界】与order_food的区别:本意图是订座到店吃,让骑手送餐上门用order_food;与search_restaurants的区别:本意图要实际订位,只找餐厅看菜系不订位用search_restaurants",
+      "display_name": null,
+      "examples": [
+        "订桌",
+        "订个位子",
+        "帮我订个桌吧，就俩人",
+        "餐厅帮我订一下呗，晚上过去吃",
+        "那家川菜馆麻烦订一下座位，周六晚上六点",
+        "海底捞万象城店订个四人桌，2024-06-08T19:00",
+        "帮我订海底捞今晚7点，4个人",
+        "能不能帮我定个餐厅位置，三个人",
+        "我那个订桌确认了没啊，还没回我呢",
+        "赶紧帮我订张桌子，人快到齐了"
+      ],
+      "keywords": [
+        "订桌",
+        "订座位",
+        "预订餐厅",
+        "订餐厅",
+        "订位子",
+        "餐厅"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "restaurant_name",
+          "description": "餐厅名称",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供餐厅名称"
+        },
+        {
+          "name": "datetime",
+          "description": "用餐时间,ISO 8601 日期时间",
+          "display_name": null,
+          "required": false,
+          "type": "datetime",
+          "pattern": "(\\d{4}-\\d{2}-\\d{2}[T ]\\d{2}:\\d{2}(?::\\d{2})?)",
+          "choices": null,
+          "free_text": false,
+          "prompt": null
+        },
+        {
+          "name": "party_size",
+          "description": "用餐人数",
+          "display_name": null,
+          "required": false,
+          "type": "integer",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": null
+        }
+      ],
+      "risk": "medium",
+      "tool": "book_restaurant",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "book_restaurant",
+        "enrich_boundary": {
+          "neighbors": [
+            "order_food",
+            "search_restaurants"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 2,
+          "total": 10,
+          "crossfire": 1,
+          "rate": 0.2,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "order_food",
+      "description": "点外卖并支付,由骑手配送。区别于 book_restaurant(订座到店吃)和 search_restaurants(只查找)。【边界】与book_restaurant的区别:外卖配送用本意图,订座到店用对方;与search_restaurants的区别:只查不点用对方,下单点餐用本意图;与book_flight/search_hotels无关,本意图只点外卖不订机票酒店",
+      "display_name": null,
+      "examples": [
+        "点外卖",
+        "叫个外卖",
+        "帮我点份外卖吧，随便来点",
+        "中午不想出门，帮我叫个外卖送到公司",
+        "麻烦给我点份麻辣烫，送到家里",
+        "在麦当劳点个巨无霸套餐",
+        "帮我从海底捞点份毛肚送过来",
+        "点外买",
+        "快点帮我点个外卖，饿死了",
+        "能不能帮我点个外卖啊，现在就饿"
+      ],
+      "keywords": [
+        "点外卖",
+        "叫外卖",
+        "点份外卖",
+        "外卖下单",
+        "外卖",
+        "点餐"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "dish",
+          "description": "要点的菜品",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供要点的菜品"
+        },
+        {
+          "name": "restaurant_name",
+          "description": "餐厅名称",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "high",
+      "tool": "order_food",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "order_food",
+        "enrich_boundary": {
+          "neighbors": [
+            "book_restaurant",
+            "search_restaurants",
+            "book_flight",
+            "search_hotels"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 6,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 0.6,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "record_expense",
+      "description": "记录一笔已经发生的支出到账本。区别于 query_expenses(查账)和 pay_bill(实际缴费付款);只是记账用本工具。【边界】与query_expenses的区别：把花掉的钱记进账本用本意图，查历史或汇总花销用对方；与pay_bill的区别：本意图只记账不扣款，实际缴费付款用对方",
+      "display_name": null,
+      "examples": [
+        "记笔账",
+        "记录支出",
+        "这笔花销帮我记上，算餐饮的",
+        "帮我记一下今天打车花了三十八",
+        "刚刚买咖啡的钱记到账本里",
+        "中午吃饭花了一百二，帮我记一笔",
+        "记一笔 128 块的交通费",
+        "昨天买书 56.8 元，记到账本，备注买教材",
+        "记帐 200 块",
+        "这笔还没记上吧？快点帮我记一下"
+      ],
+      "keywords": [
+        "记账",
+        "记一笔",
+        "记录支出",
+        "记到账本",
+        "支出",
+        "账本"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "amount",
+          "description": "金额(元)",
+          "display_name": null,
+          "required": true,
+          "type": "number",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": "请提供金额(元)"
+        },
+        {
+          "name": "category",
+          "description": "支出类别",
+          "display_name": null,
+          "required": false,
+          "type": "enum",
+          "pattern": null,
+          "choices": [
+            "food",
+            "transport",
+            "shopping",
+            "housing",
+            "entertainment",
+            "other"
+          ],
+          "free_text": false,
+          "prompt": null
+        },
+        {
+          "name": "note",
+          "description": "备注",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "record_expense",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "record_expense",
+        "enrich_boundary": {
+          "neighbors": [
+            "query_expenses",
+            "pay_bill"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 5,
+          "total": 10,
+          "crossfire": 2,
+          "rate": 0.5,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "query_expenses",
+      "description": "查询历史支出记录或某时段花销汇总。只查账,不记账(record_expense),也不缴费(pay_bill)。【边界】与record_expense的区别:翻旧账、看汇总用本意图,新发生一笔要记下来用对方;与pay_bill的区别:只查不付款用本意图,实际缴费扣款用pay_bill",
+      "display_name": null,
+      "examples": [
+        "查支出",
+        "看花销",
+        "查账本",
+        "帮我看看这个月花了多少钱",
+        "上个月的开销帮我瞅瞅呗",
+        "最近几个月的支出记录给我翻一下啊",
+        "查一下10月份的支出",
+        "餐饮这一类的花销帮我看下",
+        "查寻一下上个月的支出记录",
+        "我这月到底花了多少啊?"
+      ],
+      "keywords": [
+        "查支出",
+        "查花销",
+        "看支出记录",
+        "翻开销明细",
+        "支出",
+        "花销"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "period",
+          "description": "查询时段",
+          "display_name": null,
+          "required": false,
+          "type": "enum",
+          "pattern": null,
+          "choices": [
+            "today",
+            "this_week",
+            "this_month",
+            "last_month"
+          ],
+          "free_text": false,
+          "prompt": null
+        },
+        {
+          "name": "category",
+          "description": "支出类别筛选",
+          "display_name": null,
+          "required": false,
+          "type": "enum",
+          "pattern": null,
+          "choices": [
+            "food",
+            "transport",
+            "shopping",
+            "housing",
+            "entertainment",
+            "other"
+          ],
+          "free_text": false,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "query_expenses",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "query_expenses",
+        "enrich_boundary": {
+          "neighbors": [
+            "record_expense",
+            "pay_bill"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 3,
+          "total": 10,
+          "crossfire": 4,
+          "rate": 0.3,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "pay_bill",
+      "description": "缴纳水电燃气/话费/信用卡等账单,实际扣款。区别于 record_expense(只记一笔账,不付款);涉及付款,执行前需确认。【边界】与record_expense的区别：要真扣款付款用本意图，只把已花的钱记到账本用对方；与query_expenses的区别：对方只查历史花销不付款；book_hotel/book_flight是订房订票付款，本意图只缴水电燃气话费信用卡账单",
+      "display_name": null,
+      "examples": [
+        "缴电费",
+        "交话费",
+        "还信用卡",
+        "帮我把这个月的水电费交一下吧",
+        "燃气费该交了，麻烦帮我缴了",
+        "话费快没了，帮我充两百块钱",
+        "电费账单128块5，帮我交一下",
+        "信用卡这个月要还3200，帮我缴了吧",
+        "帮我交一下这个月的电废",
+        "水电费是不是还没交啊？赶紧帮我交了"
+      ],
+      "keywords": [
+        "缴电费",
+        "交话费",
+        "还信用卡",
+        "交燃气费",
+        "交水电费",
+        "账单"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "bill_type",
+          "description": "账单类型",
+          "display_name": null,
+          "required": true,
+          "type": "enum",
+          "pattern": null,
+          "choices": [
+            "water",
+            "electricity",
+            "gas",
+            "internet",
+            "phone",
+            "credit_card"
+          ],
+          "free_text": false,
+          "prompt": "请提供账单类型"
+        },
+        {
+          "name": "amount",
+          "description": "缴纳金额(元)",
+          "display_name": null,
+          "required": false,
+          "type": "number",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": null
+        }
+      ],
+      "risk": "high",
+      "tool": "pay_bill",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "pay_bill",
+        "enrich_boundary": {
+          "neighbors": [
+            "record_expense",
+            "query_expenses",
+            "book_hotel",
+            "book_flight"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 4,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 0.4,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "play_music",
+      "description": "播放指定的歌曲/歌手或随机播放音乐。只管播放,不控制智能家居设备(control_smart_home)。【边界】与control_smart_home的区别：要听歌、放音乐内容用本意图；开关灯、调空调或电视设备本身用对方",
+      "display_name": null,
+      "examples": [
+        "放首歌",
+        "来点音乐",
+        "听周杰伦",
+        "帮我放首周杰伦的歌吧",
+        "那个，给我来点轻音乐呗",
+        "手机上放个歌听听",
+        "麻烦播一下那首歌",
+        "放一下《晴天》",
+        "我想听林俊杰的歌",
+        "快点放首歌啊"
+      ],
+      "keywords": [
+        "播放音乐",
+        "放首歌",
+        "听歌",
+        "来点音乐",
+        "歌曲",
+        "音乐"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "song",
+          "description": "歌名",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        },
+        {
+          "name": "artist",
+          "description": "歌手名",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "play_music",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "play_music",
+        "enrich_boundary": {
+          "neighbors": [
+            "control_smart_home"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 4,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 0.4,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "control_smart_home",
+      "description": "控制智能家居设备开关或调节,如灯、空调、窗帘、电视。区别于 play_music(播放音乐内容);调节设备本身用本工具。【边界】与play_music的区别：开灯、开关空调、拉窗帘、开关电视等设备本身的操作和调节用本意图；点歌、放音乐、随机播放用play_music",
+      "display_name": null,
+      "examples": [
+        "开灯",
+        "关空调",
+        "拉窗帘",
+        "帮我把客厅的灯打开吧",
+        "空调温度调低一点",
+        "电视关一下吧，太吵了",
+        "把空调调到26度",
+        "窗帘开到一半就行",
+        "窗联帮我拉上",
+        "空调怎么还没开啊，快点打开"
+      ],
+      "keywords": [
+        "开灯",
+        "关空调",
+        "调温度",
+        "拉窗帘",
+        "空调",
+        "窗帘"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "device",
+          "description": "设备类型",
+          "display_name": null,
+          "required": true,
+          "type": "enum",
+          "pattern": null,
+          "choices": [
+            "light",
+            "air_conditioner",
+            "tv",
+            "curtain",
+            "water_heater"
+          ],
+          "free_text": false,
+          "prompt": "请提供设备类型"
+        },
+        {
+          "name": "action",
+          "description": "控制动作",
+          "display_name": null,
+          "required": true,
+          "type": "enum",
+          "pattern": null,
+          "choices": [
+            "turn_on",
+            "turn_off",
+            "set_temperature",
+            "open",
+            "close"
+          ],
+          "free_text": false,
+          "prompt": "请提供控制动作"
+        },
+        {
+          "name": "value",
+          "description": "调节数值,如温度",
+          "display_name": null,
+          "required": false,
+          "type": "number",
+          "pattern": "(\\d{1,2})\\s*(?:度|℃)",
+          "choices": null,
+          "free_text": false,
+          "prompt": null
+        }
+      ],
+      "risk": "medium",
+      "tool": "control_smart_home",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "control_smart_home",
+        "enrich_boundary": {
+          "neighbors": [
+            "play_music"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 7,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 0.7,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "set_alarm",
+      "description": "设置闹钟在指定时刻响铃叫醒,可重复。区别于 create_reminder(任意内容提醒)和 start_timer(倒计时);起床闹钟用本工具。【边界】与start_timer的区别：指定几点响用本意图，过几分钟倒计时用start_timer；与create_reminder的区别：叫醒起床用本意图，提醒做某事用create_reminder；与create_calendar_event的区别：不占日历时段，建日程用对方",
+      "display_name": null,
+      "examples": [
+        "设闹钟",
+        "定个闹钟",
+        "帮我设个明早七点的闹钟吧",
+        "那个，明天六点半叫我起床啊",
+        "闹钟给我定到七点二十",
+        "麻烦定个六点的闹钟，谢谢啦",
+        "设个7:00的闹钟",
+        "工作日都响，6:30的闹钟帮我开一下",
+        "帮我定个脑钟，明早七点",
+        "快帮我设个闹钟，六点半必须响啊"
+      ],
+      "keywords": [
+        "设闹钟",
+        "定闹钟",
+        "叫我起床",
+        "起床闹钟",
+        "闹钟",
+        "闹铃"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "time",
+          "description": "响铃时间,HH:MM 24小时制",
+          "display_name": null,
+          "required": true,
+          "type": "time",
+          "pattern": "([01]?\\d|2[0-3])[:：][0-5]\\d",
+          "choices": null,
+          "free_text": false,
+          "prompt": "请提供响铃时间,HH:MM 24小时制"
+        },
+        {
+          "name": "repeat",
+          "description": "重复周期",
+          "display_name": null,
+          "required": false,
+          "type": "enum",
+          "pattern": null,
+          "choices": [
+            "none",
+            "daily",
+            "weekdays",
+            "weekends"
+          ],
+          "free_text": false,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "set_alarm",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "set_alarm",
+        "enrich_boundary": {
+          "neighbors": [
+            "start_timer",
+            "create_reminder",
+            "create_calendar_event"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 9,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 0.9,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "start_timer",
+      "description": "启动倒计时计时器,到时提醒。区别于 set_alarm(指定时刻响铃)和 create_reminder(指定日期时刻提醒内容);'过X分钟'用本工具。【边界】与set_alarm的区别：倒计时用本意图，指定几点响铃用set_alarm；与create_reminder的区别：说“过X分钟”计时用本意图，指定日期时刻提醒内容用create_reminder；与create_todo、create_calendar_event的区别：本意图到点响铃，不建清单条目不占日历时段",
+      "display_name": null,
+      "examples": [
+        "倒计时",
+        "开个计时",
+        "定个倒计时",
+        "帮我定个十分钟的倒计时吧",
+        "麻烦给我计个时，二十分钟那样",
+        "那个，倒计时十五分钟啊，到点提醒我一下",
+        "煮鸡蛋，帮我倒计时五分钟",
+        "倒计时四十五分钟，标签就写午休吧",
+        "倒记时八分钟",
+        "十分钟倒计时开始了没啊，快点帮我弄一下"
+      ],
+      "keywords": [
+        "开倒计时",
+        "定个倒计时",
+        "启动计时",
+        "倒计时",
+        "计时器",
+        "计个时",
+        "计时",
+        "分钟",
+        "倒计"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "duration_minutes",
+          "description": "倒计时分钟数",
+          "display_name": null,
+          "required": true,
+          "type": "number",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": "请提供倒计时分钟数"
+        },
+        {
+          "name": "label",
+          "description": "计时标签,如'煮鸡蛋'",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "start_timer",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "start_timer",
+        "enrich_boundary": {
+          "neighbors": [
+            "set_alarm",
+            "create_reminder",
+            "create_todo",
+            "create_calendar_event"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 10,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 1.0,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,26 @@
+{"text": "打开空调，顺便把音量调到50", "intents": [{"intent": "home_switch", "action": "execute", "slots": {"device": "空调"}}, {"intent": "set_volume", "action": "execute", "slots": {"level": 50}}]}
+{"text": "查一下上海天气，顺便播报新闻", "intents": [{"intent": "query_weather", "action": "execute", "slots": {"city": "上海"}}, {"intent": "play_news", "action": "execute", "slots": {}}]}
+{"text": "现在几点了，顺便查一下北京天气", "intents": [{"intent": "query_time", "action": "execute", "slots": {}}, {"intent": "query_weather", "action": "execute", "slots": {"city": "北京"}}]}
+{"text": "把灯关掉，再打开空调", "intents": [{"intent": "home_switch", "action": "execute", "slots": {"device": "灯"}}, {"intent": "home_switch", "action": "execute", "slots": {"device": "空调"}}]}
+{"text": "暂停一下，顺便把音量调到30", "intents": [{"intent": "pause_music", "action": "execute", "slots": {}}, {"intent": "set_volume", "action": "execute", "slots": {"level": 30}}]}
+{"text": "定个明天早上7点的闹钟，顺便查一下上海天气", "intents": [{"intent": "set_alarm", "action": "execute", "slots": {"time": "2026-12-14T07:00"}}, {"intent": "query_weather", "action": "execute", "slots": {"city": "上海"}}]}
+{"text": "我想听歌，顺便打开空调", "intents": [{"intent": "play_music", "action": "clarify", "slots": {}}, {"intent": "home_switch", "action": "execute", "slots": {"device": "空调"}}]}
+{"text": "打开电视，另外查一下深圳天气", "intents": [{"intent": "home_switch", "action": "execute", "slots": {"device": "电视"}}, {"intent": "query_weather", "action": "execute", "slots": {"city": "深圳"}}]}
+{"text": "切歌，顺便把音量调大一点", "intents": [{"intent": "next_track", "action": "execute", "slots": {}}, {"intent": "set_volume", "action": "execute", "slots": {}}]}
+{"text": "查一下广州天气，还有现在几点了", "intents": [{"intent": "query_weather", "action": "execute", "slots": {"city": "广州"}}, {"intent": "query_time", "action": "execute", "slots": {}}]}
+{"text": "把音量调大，再放一首晴天", "intents": [{"intent": "set_volume", "action": "execute", "slots": {}}, {"intent": "play_music", "action": "clarify", "slots": {}}]}
+{"text": "打开空调，顺便帮我做饭", "intents": [{"intent": "home_switch", "action": "execute", "slots": {"device": "空调"}}, {"intent": null, "action": "fallback", "slots": {}}]}
+{"text": "播报新闻，顺便定个明天早上6点的闹钟", "intents": [{"intent": "play_news", "action": "execute", "slots": {}}, {"intent": "set_alarm", "action": "execute", "slots": {"time": "2026-12-14T06:00"}}]}
+{"text": "你好，顺便查一下杭州天气", "intents": [{"intent": "smalltalk", "action": "execute", "slots": {}}, {"intent": "query_weather", "action": "execute", "slots": {"city": "杭州"}}]}
+{"text": "关电视，再把灯打开", "intents": [{"intent": "home_switch", "action": "execute", "slots": {"device": "电视"}}, {"intent": "home_switch", "action": "execute", "slots": {"device": "灯"}}]}
+{"text": "查一下成都天气，然后打开空调", "intents": [{"intent": "query_weather", "action": "execute", "slots": {"city": "成都"}}, {"intent": "home_switch", "action": "execute", "slots": {"device": "空调"}}]}
+{"text": "暂停一下，然后切歌", "intents": [{"intent": "pause_music", "action": "execute", "slots": {}}, {"intent": "next_track", "action": "execute", "slots": {}}]}
+{"text": "把音量调到80，另外打开风扇", "intents": [{"intent": "set_volume", "action": "execute", "slots": {"level": 80}}, {"intent": "home_switch", "action": "execute", "slots": {"device": "风扇"}}]}
+{"text": "我想听歌，还有查一下武汉天气", "intents": [{"intent": "play_music", "action": "clarify", "slots": {}}, {"intent": "query_weather", "action": "execute", "slots": {"city": "武汉"}}]}
+{"text": "现在几点了，另外播报新闻", "intents": [{"intent": "query_time", "action": "execute", "slots": {}}, {"intent": "play_news", "action": "execute", "slots": {}}]}
+{"text": "打开窗帘，顺便查一下南京天气", "intents": [{"intent": "home_switch", "action": "execute", "slots": {"device": "窗帘"}}, {"intent": "query_weather", "action": "execute", "slots": {"city": "南京"}}]}
+{"text": "定个今晚10点的闹钟，再把灯关掉", "intents": [{"intent": "set_alarm", "action": "execute", "slots": {"time": "2026-12-13T22:00"}}, {"intent": "home_switch", "action": "execute", "slots": {"device": "灯"}}]}
+{"text": "查一下重庆天气，顺便我想听歌", "intents": [{"intent": "query_weather", "action": "execute", "slots": {"city": "重庆"}}, {"intent": "play_music", "action": "clarify", "slots": {}}]}
+{"text": "切歌，还有把音量调到20", "intents": [{"intent": "next_track", "action": "execute", "slots": {}}, {"intent": "set_volume", "action": "execute", "slots": {"level": 20}}]}
+{"text": "打开空调把灯关掉", "intents": [{"intent": "home_switch", "action": "execute", "slots": {"device": "空调"}}, {"intent": "home_switch", "action": "execute", "slots": {"device": "灯"}}]}
+{"text": "查一下上海天气播报新闻", "intents": [{"intent": "query_weather", "action": "execute", "slots": {"city": "上海"}}, {"intent": "play_news", "action": "execute", "slots": {}}]}

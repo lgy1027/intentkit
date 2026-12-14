@@ -1,0 +1,21 @@
+"""Optional recognizer plugins -- NOT part of the v0.1 core.
+
+Import explicitly, e.g.:
+
+    from intentkit.recognizers.plugins import EmbeddingRecognizer
+
+Embedding / decision-model / cascade backends live here until evaluation
+data from a reference scenario shows the core (rule + LLM) is not enough
+(DESIGN-v1 §4).
+"""
+from .cascade import CascadeRecognizer, Stage
+from .decision import DecisionModelRecognizer, make_http_decision_client
+from .embedding import EmbeddingRecognizer
+
+__all__ = [
+    "CascadeRecognizer",
+    "Stage",
+    "DecisionModelRecognizer",
+    "make_http_decision_client",
+    "EmbeddingRecognizer",
+]

@@ -1,0 +1,3016 @@
+{
+  "name": "office",
+  "version": "validation",
+  "intents": [
+    {
+      "name": "send_email",
+      "description": "新写一封邮件发送给收件人;回复已有邮件用 reply_email,发即时消息用 send_message【边界】与reply_email的区别:新写邮件用本意图,回复原邮件用对方;与send_message的区别:正式邮件用本意图,IM消息用对方;与search_contacts的区别:发邮件用本意图,只查联系方式用对方;与create_group_chat的区别:单发邮件用本意图,拉群用对方",
+      "display_name": null,
+      "examples": [
+        "写封邮件",
+        "发个邮件",
+        "帮我写封邮件发给王经理,主题就写项目周会纪要吧",
+        "麻烦新建一封邮件,顺便抄送一下李娜",
+        "那个,给客户发封正式邮件说一下交付延期的事",
+        "我要发邮件,主题写报价单,正文先空着",
+        "发邮件给 zhangwei@company.com,主题写合同确认",
+        "给王芳发封邮件,抄送 chenli@abc.com",
+        "写封邮建发给刘总",
+        "邮件还没发出去吗?快点帮我发一下"
+      ],
+      "keywords": [
+        "发邮件",
+        "写邮件",
+        "新建邮件",
+        "发送邮件",
+        "邮件",
+        "邮件主题",
+        "封邮"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "to",
+          "description": "收件人姓名或邮箱",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": "([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,})",
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供收件人姓名或邮箱"
+        },
+        {
+          "name": "subject",
+          "description": "邮件主题",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供邮件主题"
+        },
+        {
+          "name": "body",
+          "description": "邮件正文",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        },
+        {
+          "name": "cc",
+          "description": "抄送人列表",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "high",
+      "tool": "send_email",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "send_email",
+        "enrich_boundary": {
+          "neighbors": [
+            "reply_email",
+            "send_message",
+            "search_contacts",
+            "create_group_chat"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 10,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 1.0,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "reply_email",
+      "description": "回复一封已收到的邮件(在原线程内);全新邮件用 send_email【边界】与send_email的区别:回复已有邮件用本意图,新写发送用它;与send_message的区别:邮件回复用本意图,IM消息用它;与share_document的区别:回复邮件用本意图,分享文档用它;与search_contacts的区别:回复邮件用本意图,查联系方式用它",
+      "display_name": null,
+      "examples": [
+        "回邮件",
+        "回这封",
+        "帮我把那封邮件回一下吧",
+        "这封邮件麻烦你回个话",
+        "给王总那封回一句，就说收到了",
+        "那封邮件帮我回一下，谢谢啊",
+        "把编号 M-2041 那封邮件回了，内容写同意",
+        "回一下主题是「Q3预算确认」那封邮件",
+        "那封邮件我回付过了，你看下",
+        "那封邮件到底回了没？赶紧回一下"
+      ],
+      "keywords": [
+        "回邮件",
+        "回复邮件",
+        "回复这封邮件",
+        "回个邮件",
+        "回信",
+        "邮件回复",
+        "邮件",
+        "封邮"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "email_id",
+          "description": "邮件编号或可定位邮件的标识",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": "([A-Za-z]{1,3}[-_]?\\d{2,8}|\\d{3,})",
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供邮件编号或可定位邮件的标识"
+        },
+        {
+          "name": "body",
+          "description": "回复内容",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "high",
+      "tool": "reply_email",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "reply_email",
+        "enrich_boundary": {
+          "neighbors": [
+            "send_email",
+            "share_document",
+            "send_message",
+            "search_contacts"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 1,
+          "total": 10,
+          "crossfire": 7,
+          "rate": 0.1,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "search_email",
+      "description": "按关键词/发件人搜索查找邮件;删邮件用 delete_email,归档用 archive_email【边界】与archive_email的区别:只查找,收起用对方;与delete_email的区别:找邮件,删除用对方;与delete_document/share_document的区别:邮件查找归本意图,文档删除分享归对方",
+      "display_name": null,
+      "examples": [
+        "搜邮件",
+        "找邮件",
+        "帮我搜一下上周发件人是张伟的那几封邮件",
+        "那个报价单的事，邮件里帮我翻翻看",
+        "邮件帮我找一下，标题里带合同的",
+        "能不能按关键词筛一下那几封邮件啊",
+        "搜一下发件人是 finance@abc.com 的邮件",
+        "找一下主题带「季度报销」的邮件",
+        "查寻一下发件人李娜发过来的那封邮件",
+        "那封合同邮件还没搜到吗，快点帮我找一下"
+      ],
+      "keywords": [
+        "搜邮件",
+        "查邮件",
+        "找邮件",
+        "按发件人找邮件",
+        "邮件",
+        "发件人"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "keyword",
+          "description": "搜索关键词或发件人",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供搜索关键词或发件人"
+        }
+      ],
+      "risk": "low",
+      "tool": "search_email",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "search_email",
+        "enrich_boundary": {
+          "neighbors": [
+            "archive_email",
+            "delete_email",
+            "delete_document",
+            "share_document"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 3,
+          "total": 10,
+          "crossfire": 7,
+          "rate": 0.3,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "delete_email",
+      "description": "删除一封邮件(移入已删除/彻底删除);保留但收起用 archive_email【边界】与archive_email:删掉不要用本意图,收起留档用它;与delete_document:本意图删邮件,删文档用它;与search_email:本意图删已定位邮件,查找用它;与share_document:本意图删邮件,分享文档用它",
+      "display_name": null,
+      "examples": [
+        "删邮件",
+        "删掉这封",
+        "清掉这封邮件",
+        "帮我把那封广告邮件删了吧",
+        "这封邮件麻烦删一下",
+        "那个发件人发来的几封帮我全删了",
+        "把它删了吧，我不要了",
+        "把邮件 8832 删掉",
+        "张伟发的那封邮件删了",
+        "珊掉这封邮件"
+      ],
+      "keywords": [
+        "删邮件",
+        "删除邮件",
+        "删掉这封",
+        "清空邮件",
+        "垃圾邮件",
+        "邮件"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "email_id",
+          "description": "邮件编号或可定位邮件的标识",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": "(?:邮件|编号|ID)?\\s*[:#]?\\s*([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+|\\d{2,8})",
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供邮件编号或可定位邮件的标识"
+        },
+        {
+          "name": "sender",
+          "description": "发件人,用于定位",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "high",
+      "tool": "delete_email",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "delete_email",
+        "enrich_boundary": {
+          "neighbors": [
+            "archive_email",
+            "delete_document",
+            "search_email",
+            "share_document"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 2,
+          "total": 10,
+          "crossfire": 7,
+          "rate": 0.2,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "archive_email",
+      "description": "把邮件归档收起(不删除,可找回);彻底不要了用 delete_email【边界】与delete_email的区别：还要保留只是收起用本意图，真删掉用对方；与search_email的区别：已知某封要归档用本意图，按关键词找邮件用对方；与delete_document、share_document的区别：对象是邮件且不涉及分享权限",
+      "display_name": null,
+      "examples": [
+        "归档邮件",
+        "把这封邮件归档",
+        "帮我把这封邮件归档了吧",
+        "这封邮件先别删，收起来归档",
+        "邮件帮我归档一下啊",
+        "麻烦把那个催款的邮件归档一下",
+        "邮件编号 MSG-20240612 那封归档掉",
+        "把发件人是 finance@abc.com 的那封归档",
+        "帮我把这封邮件归挡一下",
+        "这封邮件怎么还没归档啊"
+      ],
+      "keywords": [
+        "归档邮件",
+        "邮件归档",
+        "归档",
+        "存档邮件",
+        "邮件收起来",
+        "收进归档",
+        "邮件",
+        "封邮"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "email_id",
+          "description": "邮件编号或可定位邮件的标识",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": "[A-Za-z]{2,8}[-_]?\\d{3,}",
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供邮件编号或可定位邮件的标识"
+        },
+        {
+          "name": "sender",
+          "description": "发件人,用于定位",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "medium",
+      "tool": "archive_email",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "archive_email",
+        "enrich_boundary": {
+          "neighbors": [
+            "delete_email",
+            "search_email",
+            "delete_document",
+            "share_document"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 8,
+          "total": 10,
+          "crossfire": 2,
+          "rate": 0.8,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "create_calendar_event",
+      "description": "创建日历日程/会议(定时间定主题,可邀人);只订会议室场地用 book_meeting_room,改已有会议时间用 reschedule_meeting【边界】与reschedule_meeting的区别:新建会议用此,改已有会议时间用对方;与cancel_calendar_event的区别:新建用此,整场取消用对方;与book_meeting_room的区别:建会邀人用此,只订场地用对方;与schedule_reminder的区别:建会议用此,定时提醒用对方",
+      "display_name": null,
+      "examples": [
+        "建个会议",
+        "排个日程",
+        "定个会议",
+        "帮我在这周五下午三点建个会吧,主题是产品评审",
+        "明天上午十点那个项目周会,麻烦给我加到日历里",
+        "新建一个日程,叫季度复盘,拉上张伟和李娜",
+        "我跟客户的沟通会安排在后天下午两点,地点在三楼小会议室",
+        "安排个会仪,时间定周三下午四点",
+        "10月18号上午九点半到十一点,建个预算评审的日程,把财务组的人也叫上",
+        "这会能赶紧给我安排上吗,就今天下午"
+      ],
+      "keywords": [
+        "建会议",
+        "创建日程",
+        "安排会议",
+        "新建日程",
+        "日程",
+        "会议"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "title",
+          "description": "日程/会议标题",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供日程/会议标题"
+        },
+        {
+          "name": "start_time",
+          "description": "开始时间",
+          "display_name": null,
+          "required": true,
+          "type": "datetime",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": "请提供开始时间"
+        },
+        {
+          "name": "end_time",
+          "description": "结束时间",
+          "display_name": null,
+          "required": false,
+          "type": "datetime",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": null
+        },
+        {
+          "name": "attendees",
+          "description": "参会人列表",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        },
+        {
+          "name": "location",
+          "description": "地点",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "medium",
+      "tool": "create_calendar_event",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "create_calendar_event",
+        "enrich_boundary": {
+          "neighbors": [
+            "reschedule_meeting",
+            "cancel_calendar_event",
+            "book_meeting_room",
+            "schedule_reminder"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 5,
+          "total": 10,
+          "crossfire": 2,
+          "rate": 0.5,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "query_calendar",
+      "description": "查询我的日历日程安排(某天/本周有什么会);新建日程用 create_calendar_event【边界】与schedule_reminder:查已有安排用本,设定时提醒用对方;与book_meeting_room:看日程用本,订会议室用对方;与create_calendar_event:查询用本,建会邀人用对方;与reschedule_meeting:查时间用本,改期用对方",
+      "display_name": null,
+      "examples": [
+        "查日程",
+        "看日历",
+        "翻下日程表",
+        "帮我看看明天都有什么会啊",
+        "这周日程帮我瞅一眼呗",
+        "那个，我后天是不是有安排啊，帮我查下",
+        "3月15号那天我有什么安排",
+        "查一下2024-06-20的日程",
+        "查下日成",
+        "今天下午我还有会吗"
+      ],
+      "keywords": [
+        "查日程",
+        "看日历",
+        "查会议安排",
+        "查日程安排",
+        "日程",
+        "日历"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "date",
+          "description": "要查的日期",
+          "display_name": null,
+          "required": false,
+          "type": "date",
+          "pattern": "((?:\\d{4}-)?\\d{1,2}-\\d{1,2}|\\d{1,2}月\\d{1,2}[日号]?)",
+          "choices": null,
+          "free_text": false,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "query_calendar",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "query_calendar",
+        "enrich_boundary": {
+          "neighbors": [
+            "schedule_reminder",
+            "book_meeting_room",
+            "create_calendar_event",
+            "reschedule_meeting"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 2,
+          "total": 10,
+          "crossfire": 3,
+          "rate": 0.2,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "cancel_calendar_event",
+      "description": "取消一个已定的日程/会议(整场不要了);只是改时间用 reschedule_meeting【边界】与reschedule_meeting区别:整场取消用本,只改时间用对方;与create_calendar_event区别:取消已有日程用本,新建用对方;与schedule_reminder区别:取消会议用本,设定时提醒用对方",
+      "display_name": null,
+      "examples": [
+        "取消日程",
+        "这个会撤了",
+        "把周会取消吧",
+        "帮我把今天下午那个评审会取消一下呗",
+        "明天上午的会不开了,麻烦帮我撤掉",
+        "那个例会帮我取消了吧,不开了",
+        "日程编号 EV-2031 帮我取消掉",
+        "把标题是季度复盘会的那个日程取消了吧",
+        "明天的会帮我取销一下啊",
+        "会议怎么还没取消啊,赶紧帮我撤了"
+      ],
+      "keywords": [
+        "取消会议",
+        "取消日程",
+        "撤销会议",
+        "取消安排",
+        "日程",
+        "会议",
+        "取消"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "event_id",
+          "description": "日程编号",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": "([A-Za-z]{1,4}[-_]?\\d{3,}|\\d{5,})",
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供日程编号"
+        },
+        {
+          "name": "title",
+          "description": "日程标题,用于定位",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "high",
+      "tool": "cancel_calendar_event",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "cancel_calendar_event",
+        "enrich_boundary": {
+          "neighbors": [
+            "reschedule_meeting",
+            "create_calendar_event",
+            "schedule_reminder"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 7,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 0.7,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "reschedule_meeting",
+      "description": "把已有会议改到另一个时间(会议保留);整场取消用 cancel_calendar_event,新建用 create_calendar_event【边界】与cancel_calendar_event的区别：会还要开、只换时间用本意图，整场不开了用对方；与create_calendar_event的区别：已有会议改时间用本意图，新定会议用对方；与book_meeting_room的区别：改会议时间用本意图，只占会议室用对方",
+      "display_name": null,
+      "examples": [
+        "改会议时间",
+        "会议改期",
+        "帮我把那个周会挪到明天下午吧",
+        "今天下午的会能往后推一小时吗",
+        "麻烦把产品评审会改到周五上午十点",
+        "那个会议时间调一下吧，我跟别的会撞了",
+        "把日程 MTG-2048 改到明天15点",
+        "会议编号 8831 的会挪到下周三上午九点半",
+        "会议该期到下周一上午",
+        "这周的例会还没改时间吗？快点帮我挪到周四吧"
+      ],
+      "keywords": [
+        "改会议时间",
+        "调整会议时间",
+        "会议改期",
+        "顺延会议",
+        "改期",
+        "会议"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "event_id",
+          "description": "日程编号",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": "([A-Za-z]{2,4}[-_]?\\d{3,}|\\d{4,})",
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供日程编号"
+        },
+        {
+          "name": "new_start_time",
+          "description": "新的开始时间",
+          "display_name": null,
+          "required": true,
+          "type": "datetime",
+          "pattern": "(\\d{4}-\\d{2}-\\d{2}[ T]\\d{1,2}:\\d{2}|(今天|明天|后天|下周[一二三四五六日天])\\s*(上午|下午|晚上)?\\s*\\d{1,2}[点:：]?\\d{0,2})",
+          "choices": null,
+          "free_text": false,
+          "prompt": "请提供新的开始时间"
+        },
+        {
+          "name": "title",
+          "description": "会议标题,用于定位",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "medium",
+      "tool": "reschedule_meeting",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "reschedule_meeting",
+        "enrich_boundary": {
+          "neighbors": [
+            "cancel_calendar_event",
+            "create_calendar_event",
+            "book_meeting_room"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 2,
+          "total": 10,
+          "crossfire": 4,
+          "rate": 0.2,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "book_meeting_room",
+      "description": "预订会议室场地(占一个房间);查哪间空着用 query_meeting_room_availability,建会议日程邀人用 create_calendar_event【边界】与query_meeting_room_availability:订下用本，问空用彼;与create_calendar_event:只订场地用本，建日程用彼;与reschedule_meeting:新建用本，改时间用彼;与query_calendar:订场地用本，查日程用彼",
+      "display_name": null,
+      "examples": [
+        "订会议室",
+        "订个会议室",
+        "占个会议室",
+        "帮我订一间会议室吧",
+        "麻烦订个会议室，下午三点开始",
+        "会议室帮我订一个，要能坐八个人",
+        "帮我订A301会议室，明天下午两点到四点",
+        "订个能坐10人的会议室，周五上午10点开始",
+        "帮我订个会议事",
+        "现在还能订会议室吗，快点帮我订一间"
+      ],
+      "keywords": [
+        "订会议室",
+        "预订会议室",
+        "预约会议室",
+        "占会议室",
+        "会议室",
+        "会议场地",
+        "会议",
+        "议室"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "start_time",
+          "description": "使用开始时间",
+          "display_name": null,
+          "required": true,
+          "type": "datetime",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": "请提供使用开始时间"
+        },
+        {
+          "name": "end_time",
+          "description": "使用结束时间",
+          "display_name": null,
+          "required": false,
+          "type": "datetime",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": null
+        },
+        {
+          "name": "capacity",
+          "description": "需要容纳人数",
+          "display_name": null,
+          "required": false,
+          "type": "integer",
+          "pattern": "(\\d{1,3})\\s*(?:个?人|位)",
+          "choices": null,
+          "free_text": false,
+          "prompt": null
+        },
+        {
+          "name": "room_name",
+          "description": "指定会议室名称",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "medium",
+      "tool": "book_meeting_room",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "book_meeting_room",
+        "enrich_boundary": {
+          "neighbors": [
+            "query_meeting_room_availability",
+            "create_calendar_event",
+            "reschedule_meeting",
+            "query_calendar"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 9,
+          "total": 10,
+          "crossfire": 1,
+          "rate": 0.9,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "query_meeting_room_availability",
+      "description": "查询某时段哪些会议室空闲;确定要订用 book_meeting_room【边界】与book_meeting_room的区别:只查哪间会议室空闲，要占房间下单才用对方;与create_calendar_event的区别:只查会议室空档，建日程邀人用对方",
+      "display_name": null,
+      "examples": [
+        "查空会议室",
+        "找空会议室",
+        "帮我看看下午三点哪个会议室还空着",
+        "麻烦查一下明天上午有没有空闲的会议室",
+        "那个，周四下午两点的会议室还有空的吗",
+        "我想看看这会儿哪间会议室没人用",
+        "明天上午10点查下能坐8个人的会议室有没有空的",
+        "下午2点到3点，查下能坐6个人的会议室空不空",
+        "查一下明天十点哪间会议事空着",
+        "三点就要用了，哪间会议室还空着，快帮我看看"
+      ],
+      "keywords": [
+        "查会议室",
+        "查空会议室",
+        "找空会议室",
+        "看会议室空不空",
+        "会议室",
+        "空闲会议室",
+        "会议",
+        "议室"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "start_time",
+          "description": "查询时段开始",
+          "display_name": null,
+          "required": true,
+          "type": "datetime",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": "请提供查询时段开始"
+        },
+        {
+          "name": "capacity",
+          "description": "需要容纳人数",
+          "display_name": null,
+          "required": false,
+          "type": "integer",
+          "pattern": "(\\d{1,3})\\s*(?:人|个人|位)",
+          "choices": null,
+          "free_text": false,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "query_meeting_room_availability",
+      "rule_fast_path": "exact",
+      "metadata": {
+        "imported_from_tool": "query_meeting_room_availability",
+        "enrich_boundary": {
+          "neighbors": [
+            "book_meeting_room",
+            "create_calendar_event"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 0,
+          "total": 10,
+          "crossfire": 9,
+          "rate": 0.0,
+          "gate_threshold": 0.8,
+          "level": "exact"
+        }
+      }
+    },
+    {
+      "name": "create_task",
+      "description": "创建一条待办任务(给自己或记录事项);派活给别人用 assign_task,查任务用 query_tasks【边界】与assign_task的区别:自己记录用本,派活给人用对方;与query_tasks的区别:新建用本,查列表用对方;与complete_task的区别:新建用本,标完成用对方;与schedule_reminder的区别:记待办用本,定时提醒用对方",
+      "display_name": null,
+      "examples": [
+        "建个待办",
+        "记条任务",
+        "加个待办事项",
+        "帮我建一条待办吧,下午三点前弄完",
+        "那个,给我自己记条待办呗,回头我自己弄",
+        "麻烦新建个任务啊,标题就写整理客户名单",
+        "建个任务叫'整理客户名单',截止到2024-06-30",
+        "记一条待办:周五前核对合同金额,负责人写我自己",
+        "帮我加一条代办事项吧",
+        "待办建好了没,快点帮我加上"
+      ],
+      "keywords": [
+        "建待办",
+        "加待办",
+        "创建任务",
+        "新建任务",
+        "待办事项",
+        "待办"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "title",
+          "description": "任务标题",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供任务标题"
+        },
+        {
+          "name": "due_date",
+          "description": "截止日期",
+          "display_name": null,
+          "required": false,
+          "type": "date",
+          "pattern": "(\\d{4}-\\d{1,2}-\\d{1,2}|\\d{1,2}月\\d{1,2}[日号])",
+          "choices": null,
+          "free_text": false,
+          "prompt": null
+        },
+        {
+          "name": "assignee",
+          "description": "负责人",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "create_task",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "create_task",
+        "enrich_boundary": {
+          "neighbors": [
+            "assign_task",
+            "query_tasks",
+            "complete_task",
+            "schedule_reminder"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 6,
+          "total": 10,
+          "crossfire": 3,
+          "rate": 0.6,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "query_tasks",
+      "description": "查询我的待办任务列表/进度;新建用 create_task,标记完成用 complete_task【边界】与complete_task的区别:只是查看任务情况用本意图,要把某条任务标记完成才用对方;与create_task的区别:本意图是查已有任务,新建待办用对方;与query_calendar的区别:查待办任务用本意图,查日程会议用对方;与assign_task的区别:查看自己的任务用本意图,派活给同事用对方",
+      "display_name": null,
+      "examples": [
+        "查任务",
+        "查待办",
+        "看待办列表",
+        "帮我瞅一眼我还有哪些任务没弄完",
+        "那个待办清单帮我拉一下呗",
+        "我手上那些任务进度到哪了，给我看一下",
+        "帮我查下状态是进行中的任务有哪些",
+        "帮我筛一下状态是已完成的任务",
+        "帮我查寻下我的待办任务",
+        "任务列表怎么还没出来，快点帮我查下"
+      ],
+      "keywords": [
+        "查任务",
+        "查待办",
+        "看任务进度",
+        "任务列表",
+        "待办",
+        "任务"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "status",
+          "description": "任务状态",
+          "display_name": null,
+          "required": false,
+          "type": "enum",
+          "pattern": null,
+          "choices": [
+            "pending",
+            "in_progress",
+            "completed",
+            "overdue"
+          ],
+          "free_text": false,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "query_tasks",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "query_tasks",
+        "enrich_boundary": {
+          "neighbors": [
+            "complete_task",
+            "create_task",
+            "query_calendar",
+            "assign_task"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 7,
+          "total": 10,
+          "crossfire": 3,
+          "rate": 0.7,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "complete_task",
+      "description": "把一条任务标记为已完成;新建任务用 create_task【边界】与query_tasks的区别:本意图标记已有任务完成,对方只查看列表;与assign_task的区别:不派人,只把已有任务标完成;与create_task的区别:已有任务才用本意图,新建用对方;与schedule_reminder的区别:不设定时提醒",
+      "display_name": null,
+      "examples": [
+        "完成待办",
+        "勾掉这条任务",
+        "标记已完成",
+        "那个任务我弄完了,帮我标记一下呗",
+        "手上这条待办帮我划成做完吧",
+        "这事儿已经搞定了,你把任务状态改成完成啊",
+        "任务 T2024-0815 已经做完了,帮我标成完成",
+        "把'整理季度报表'那条待办标记完成",
+        "帮我标纪一下这条任务已完成",
+        "这条任务早做完了,怎么还显示未完成,赶紧帮我标一下"
+      ],
+      "keywords": [
+        "标记完成",
+        "完成任务",
+        "完成待办",
+        "勾掉任务",
+        "待办",
+        "任务状态",
+        "完成",
+        "任务"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "task_id",
+          "description": "任务编号",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": "([A-Za-z]{0,3}[-_]?\\d{3,12})",
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供任务编号"
+        },
+        {
+          "name": "title",
+          "description": "任务标题,用于定位",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "complete_task",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "complete_task",
+        "enrich_boundary": {
+          "neighbors": [
+            "query_tasks",
+            "assign_task",
+            "create_task",
+            "schedule_reminder"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 7,
+          "total": 10,
+          "crossfire": 3,
+          "rate": 0.7,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "assign_task",
+      "description": "把任务分派/指派给某位同事并通知对方;给自己建待办用 create_task【边界】与create_task的区别:派活给别人并通知用本意图,给自己建待办用create_task;与complete_task的区别:分派任务用本意图,标记完成用对方;与query_tasks的区别:派活用本意图,查任务用对方;与schedule_reminder的区别:分派给同事用本意图,定时提醒用对方",
+      "display_name": null,
+      "examples": [
+        "任务派给张伟",
+        "指派个任务",
+        "这条分派给老李",
+        "这个任务帮我派给王芳吧",
+        "麻烦把那个活儿分派给赵敏去做一下",
+        "那单子你指派给小林吧",
+        "把任务 T2031 派给王芳",
+        "任务编号 A102 指派给刘强",
+        "把这条任务指排给李雷",
+        "任务怎么还没派给小王啊,赶紧指派过去"
+      ],
+      "keywords": [
+        "派任务",
+        "指派任务",
+        "分派任务",
+        "转派任务",
+        "任务",
+        "任务编号"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "task_id",
+          "description": "任务编号",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": "([A-Za-z]{1,4}[-_]?\\d{2,})",
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供任务编号"
+        },
+        {
+          "name": "assignee",
+          "description": "被分派的同事姓名",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供被分派的同事姓名"
+        },
+        {
+          "name": "title",
+          "description": "任务标题,用于定位",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "high",
+      "tool": "assign_task",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "assign_task",
+        "enrich_boundary": {
+          "neighbors": [
+            "create_task",
+            "complete_task",
+            "query_tasks",
+            "schedule_reminder"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 1,
+          "total": 10,
+          "crossfire": 6,
+          "rate": 0.1,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "create_document",
+      "description": "新建一份空白文档/表格/演示文稿;找已有文档用 search_document,写周报提交用 submit_weekly_report【边界】与submit_weekly_report的区别:提交周报给上级用后者,建普通文档用本意图;与search_document的区别:找已有文档用后者;与summarize_document的区别:总结要点用后者;与delete_document的区别:删除用后者",
+      "display_name": null,
+      "examples": [
+        "新建文档",
+        "建个表格",
+        "做个PPT",
+        "帮我新建一份空白文档吧",
+        "那个，我想弄个新表格出来",
+        "从空白开始建个演示文稿吧啊",
+        "建个文档，标题写项目周会纪要",
+        "新建一个叫Q3预算的表格",
+        "心建一份文档",
+        "建好了没啊，快点帮我弄一下"
+      ],
+      "keywords": [
+        "新建文档",
+        "建个文档",
+        "新建表格",
+        "创建演示文稿",
+        "空白文档",
+        "文档"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "title",
+          "description": "文档标题",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供文档标题"
+        },
+        {
+          "name": "doc_type",
+          "description": "文档类型",
+          "display_name": null,
+          "required": false,
+          "type": "enum",
+          "pattern": null,
+          "choices": [
+            "doc",
+            "sheet",
+            "slides"
+          ],
+          "free_text": false,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "create_document",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "create_document",
+        "enrich_boundary": {
+          "neighbors": [
+            "submit_weekly_report",
+            "search_document",
+            "summarize_document",
+            "delete_document"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 4,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 0.4,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "search_document",
+      "description": "按关键词搜索查找已有文档;新建用 create_document,总结内容用 summarize_document【边界】与 summarize_document 的区别:本意图只负责找到文档,提炼要点用对方;与 create_document 的区别:找已有文档用本意图,新建空白文档用对方;与 translate_text、submit_weekly_report 的区别:翻译文本、提交周报分别用对方",
+      "display_name": null,
+      "examples": [
+        "搜文档",
+        "找文档",
+        "帮我搜一下那个季度预算的文档吧",
+        "麻烦找找之前那份培训材料的文档呢",
+        "文档帮我查查，关键词写项目复盘",
+        "那个合同模板的文档在哪儿，搜一下",
+        "搜关键词 2024年度总结 的文档",
+        "帮我找找标题带“产品需求”的文档",
+        "搜一下年终总节那份文档",
+        "那份预算文档还没搜到吗，快点帮我找找"
+      ],
+      "keywords": [
+        "搜文档",
+        "找文档",
+        "查文档",
+        "搜索文档",
+        "文档",
+        "文件"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "keyword",
+          "description": "搜索关键词",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供搜索关键词"
+        }
+      ],
+      "risk": "low",
+      "tool": "search_document",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "search_document",
+        "enrich_boundary": {
+          "neighbors": [
+            "summarize_document",
+            "create_document",
+            "translate_text",
+            "submit_weekly_report"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 2,
+          "total": 10,
+          "crossfire": 8,
+          "rate": 0.2,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "share_document",
+      "description": "把文档分享给同事(授予查看/编辑权限);发邮件附件用 send_email,删文档用 delete_document【边界】与delete_document的区别:本意图是共享文档授权,删除用对方;与search_contacts的区别:本意图分享文档,查联系方式用对方;与search_email的区别:本意图文档授权,搜邮件用对方;与send_message的区别:本意图文档共享,发IM用对方",
+      "display_name": null,
+      "examples": [
+        "分享文档",
+        "共享文档",
+        "授权文档",
+        "帮我把那个季度报告分享给小李吧",
+        "麻烦把项目方案共享给组里的人",
+        "那个需求文档帮我开个编辑权限给刘洋",
+        "把文档 DOC-2024-118 分享给李明",
+        "给文档《Q3 复盘》开查看权限，分享给陈静",
+        "把文档分想给张伟",
+        "文档还没分享给李总吗？赶紧弄一下"
+      ],
+      "keywords": [
+        "分享文档",
+        "共享文档",
+        "文档授权",
+        "开文档权限",
+        "文档",
+        "共享",
+        "分享"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "document_id",
+          "description": "文档编号",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供文档编号"
+        },
+        {
+          "name": "share_with",
+          "description": "分享给谁(姓名)",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供分享给谁(姓名)"
+        },
+        {
+          "name": "permission",
+          "description": "权限",
+          "display_name": null,
+          "required": false,
+          "type": "enum",
+          "pattern": null,
+          "choices": [
+            "view",
+            "edit"
+          ],
+          "free_text": false,
+          "prompt": null
+        },
+        {
+          "name": "title",
+          "description": "文档标题,用于定位",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "high",
+      "tool": "share_document",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "share_document",
+        "enrich_boundary": {
+          "neighbors": [
+            "delete_document",
+            "search_contacts",
+            "search_email",
+            "send_message"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 7,
+          "total": 10,
+          "crossfire": 3,
+          "rate": 0.7,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "delete_document",
+      "description": "删除一份文档(移入回收站/彻底删除);只是收起归档的邮件用 archive_email,文档分享用 share_document【边界】与delete_email的区别:删文档用本意图,删邮件用它;与share_document的区别:删除用本意图,分享授权用它;与archive_email的区别:本意图是删除,归档邮件用它;与search_email的区别:本意图删文档,查找用search_email",
+      "display_name": null,
+      "examples": [
+        "删文档",
+        "删掉文档",
+        "把文档删了",
+        "帮我把那份方案文档删了吧",
+        "那份旧文档不用了 删掉它吧",
+        "麻烦把上次那个文档删一下啊",
+        "把文档 DOC-1024 删掉",
+        "《Q3季度总结》这个文档帮我删了",
+        "帮我把这个文当删了",
+        "那份废文档怎么还没删掉,快点帮我删了"
+      ],
+      "keywords": [
+        "删文档",
+        "删除文档",
+        "删掉文档",
+        "移入回收站",
+        "文档",
+        "文档编号"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "document_id",
+          "description": "文档编号",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": "\\b[A-Za-z]{2,4}[-_]?\\d{3,8}\\b",
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供文档编号"
+        },
+        {
+          "name": "title",
+          "description": "文档标题,用于定位",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "high",
+      "tool": "delete_document",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "delete_document",
+        "enrich_boundary": {
+          "neighbors": [
+            "delete_email",
+            "share_document",
+            "archive_email",
+            "search_email"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 2,
+          "total": 10,
+          "crossfire": 7,
+          "rate": 0.2,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "summarize_document",
+      "description": "总结/提炼一份已有文档的要点;翻译文档用 translate_text,找文档用 search_document",
+      "display_name": null,
+      "examples": [
+        "总结文档",
+        "提炼要点",
+        "文档摘要",
+        "帮我总结一下这份文档的要点吧",
+        "这份报告太长了，帮我提炼下核心内容",
+        "那篇方案的重点麻烦你概括一下呢",
+        "文档帮我捋一下主要讲了啥",
+        "DOC-2024-0912 这份文档总结一下要点",
+        "《Q3市场分析报告》帮我提炼下重点",
+        "帮我总接一下这份文档的要点"
+      ],
+      "keywords": [
+        "总结文档",
+        "提炼要点",
+        "概括文档",
+        "梳理要点",
+        "文档摘要",
+        "要点",
+        "文档"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "document_id",
+          "description": "文档编号",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": "[A-Za-z]{2,4}[-_]?\\d{3,8}",
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供文档编号"
+        },
+        {
+          "name": "title",
+          "description": "文档标题,用于定位",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "summarize_document",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "summarize_document",
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 6,
+          "total": 10,
+          "crossfire": 1,
+          "rate": 0.6,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "translate_text",
+      "description": "把一段文本翻译成目标语言;总结长文用 summarize_document【边界】与summarize_document的区别:要把内容换成另一种语言时用本意图,只提炼要点且不换语言时用对方;与search_document的区别:翻译手上这段文本时用本意图,按关键词找文档时用对方;与share_document、delete_document的区别:本意图只做翻译,授权分享或删除文档时用对方",
+      "display_name": null,
+      "examples": [
+        "译成英文",
+        "翻成日文",
+        "翻译这段",
+        "帮我把这段话翻译成英文吧",
+        "这段文字麻烦翻成日文呢",
+        "那个，帮我翻译一下这句英文",
+        "把“今天天气不错”翻译成英文",
+        "这句“おはよう”帮我翻成中文",
+        "翻绎成英文",
+        "这段英文能快点帮我翻成中文吗"
+      ],
+      "keywords": [
+        "翻译文本",
+        "翻译成英文",
+        "译成日文",
+        "翻译这段话",
+        "翻成中文",
+        "翻译",
+        "英文"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "text",
+          "description": "待翻译文本",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供待翻译文本"
+        },
+        {
+          "name": "target_language",
+          "description": "目标语言,如 英文/日文",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供目标语言,如 英文/日文"
+        }
+      ],
+      "risk": "low",
+      "tool": "translate_text",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "translate_text",
+        "enrich_boundary": {
+          "neighbors": [
+            "summarize_document",
+            "search_document",
+            "share_document",
+            "delete_document"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 9,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 0.9,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "query_attendance",
+      "description": "查询我的考勤记录(打卡/迟到/缺卡);请假用 apply_leave,查假期余额用 query_leave_balance【边界】与query_leave_balance的区别:查打卡迟到用本意图,查年假调休余额用对方;与apply_leave的区别:查记录用本,提交请假单用对方;与query_company_policy的区别:查自己考勤用本,查考勤制度条文用对方;与query_payslip的区别:查考勤用本,查工资条用对方",
+      "display_name": null,
+      "examples": [
+        "查考勤",
+        "看打卡记录",
+        "考勤帮我查一下子",
+        "我这个月迟到几回啊",
+        "帮我瞅瞅上个月打卡情况",
+        "缺卡记录在哪儿看呢",
+        "查一下2024-06的考勤",
+        "帮我拉一下2024-03的打卡明细",
+        "查下考琴记录",
+        "这个月考勤咋还没出来吗"
+      ],
+      "keywords": [
+        "查考勤",
+        "查打卡记录",
+        "查迟到记录",
+        "查缺卡",
+        "考勤",
+        "打卡"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "month",
+          "description": "查询月份,格式 YYYY-MM",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "query_attendance",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "query_attendance",
+        "enrich_boundary": {
+          "neighbors": [
+            "query_leave_balance",
+            "apply_leave",
+            "query_company_policy",
+            "query_payslip"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 7,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 0.7,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "apply_leave",
+      "description": "提交请假申请(年假/病假/事假等,送审批);查还剩多少假用 query_leave_balance,查打卡用 query_attendance【边界】与query_attendance:提请假单用本意图,查打卡用对方;与query_leave_balance:要休假定申请用本意图,只问余假用对方;与apply_business_trip:因私请假用本意图,出差申请用对方;与query_company_policy:提自己假单用本意图,查制度用对方",
+      "display_name": null,
+      "examples": [
+        "请年假",
+        "报个病假",
+        "提请假单",
+        "帮我请个事假吧,明天家里有点事",
+        "那个,我想请两天年假,你帮我提一下呗",
+        "麻烦帮我提交个请假申请,后天开始休",
+        "3月5号到3月7号请个年假,家里装修",
+        "下周一请一天事假,上午要去医院",
+        "帮我提个年价申请吧,就明天一天",
+        "病假申请还没交呢,快点帮我提交一下"
+      ],
+      "keywords": [
+        "请假",
+        "请年假",
+        "请事假",
+        "提交请假申请",
+        "年假",
+        "病假"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "leave_type",
+          "description": "假期类型",
+          "display_name": null,
+          "required": true,
+          "type": "enum",
+          "pattern": null,
+          "choices": [
+            "annual",
+            "sick",
+            "personal",
+            "marriage",
+            "maternity",
+            "compensatory"
+          ],
+          "free_text": false,
+          "prompt": "请提供假期类型"
+        },
+        {
+          "name": "start_date",
+          "description": "请假开始日期",
+          "display_name": null,
+          "required": true,
+          "type": "date",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": "请提供请假开始日期"
+        },
+        {
+          "name": "end_date",
+          "description": "请假结束日期",
+          "display_name": null,
+          "required": false,
+          "type": "date",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": null
+        },
+        {
+          "name": "reason",
+          "description": "请假原因",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "high",
+      "tool": "apply_leave",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "apply_leave",
+        "enrich_boundary": {
+          "neighbors": [
+            "query_attendance",
+            "query_leave_balance",
+            "apply_business_trip",
+            "query_company_policy"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 7,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 0.7,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "query_leave_balance",
+      "description": "查询假期余额(年假/调休还剩几天);真正请假用 apply_leave",
+      "display_name": null,
+      "examples": [
+        "年假还剩几天",
+        "查假期余额",
+        "调休还有多少",
+        "帮我看看年假还剩多少天吧",
+        "那个调休余额麻烦查一下呢",
+        "假期天数帮我瞅一眼",
+        "年假余额查查",
+        "我还有几天年假啊",
+        "调休剩多少了帮我看看",
+        "年假剩几天了吗快点帮我查下"
+      ],
+      "keywords": [
+        "查假期余额",
+        "查年假",
+        "查调休",
+        "年假余额",
+        "年假",
+        "调休"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "leave_type",
+          "description": "假期类型",
+          "display_name": null,
+          "required": false,
+          "type": "enum",
+          "pattern": null,
+          "choices": [
+            "annual",
+            "sick",
+            "personal",
+            "marriage",
+            "maternity",
+            "compensatory"
+          ],
+          "free_text": false,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "query_leave_balance",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "query_leave_balance",
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 5,
+          "total": 10,
+          "crossfire": 4,
+          "rate": 0.5,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "approve_request",
+      "description": "审批通过一条待我审批的申请(请假/报销/权限等);驳回用 reject_request,自己提交报销用 submit_expense【边界】与reject_request:通过同意用本意图,驳回去对方;与query_expense_progress:批别人的单用本意图,查自己报销进度去对方;与apply_business_trip:批出差申请用本意图,自己提出差去对方;与submit_expense:批报销用本意图,自己提交报销去对方",
+      "display_name": null,
+      "examples": [
+        "通过审批",
+        "批申请",
+        "同意这条审批",
+        "帮我把它批了吧",
+        "这个请假单帮我通过一下",
+        "申请你帮我审一下,同意就行",
+        "报销单 BX20240512 帮我通过吧",
+        "编号 QJ-2024-0087 这条审批过了啊",
+        "审请单通过一下",
+        "审批还没弄好吗?快点通过吧"
+      ],
+      "keywords": [
+        "通过审批",
+        "审批通过",
+        "同意申请",
+        "批准报销",
+        "审批",
+        "申请单",
+        "通过"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "request_id",
+          "description": "申请编号",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供申请编号"
+        },
+        {
+          "name": "comment",
+          "description": "审批意见",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "high",
+      "tool": "approve_request",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "approve_request",
+        "enrich_boundary": {
+          "neighbors": [
+            "reject_request",
+            "query_expense_progress",
+            "apply_business_trip",
+            "submit_expense"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 5,
+          "total": 10,
+          "crossfire": 2,
+          "rate": 0.5,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "reject_request",
+      "description": "审批驳回/拒绝一条待审批申请;通过用 approve_request【边界】与approve_request的区别:要把申请打回、不同意时用本意图;同意放行、点通过时用approve_request",
+      "display_name": null,
+      "examples": [
+        "驳回申请",
+        "拒了这单",
+        "驳回单子",
+        "这条申请帮我驳回一下吧",
+        "麻烦把那个报销申请给拒了",
+        "审批那个单子别过,直接驳回",
+        "申请编号 A2024-118 那条帮我驳回",
+        "把 REQ1024 这条申请拒了,原因写材料不全",
+        "这条申请帮我拨回一下",
+        "怎么还没驳回啊,赶紧帮我拒了"
+      ],
+      "keywords": [
+        "驳回申请",
+        "拒绝申请",
+        "驳回审批",
+        "拒绝审批",
+        "申请驳回",
+        "驳回"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "request_id",
+          "description": "申请编号",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供申请编号"
+        },
+        {
+          "name": "reason",
+          "description": "驳回原因",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "high",
+      "tool": "reject_request",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "reject_request",
+        "enrich_boundary": {
+          "neighbors": [
+            "approve_request"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 5,
+          "total": 10,
+          "crossfire": 2,
+          "rate": 0.5,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "submit_expense",
+      "description": "提交费用报销单(填金额/类型/发票送审批);查报销到哪步用 query_expense_progress【边界】与query_expense_progress:新报销用本,查进度用对方;与query_payslip:报销用本,查工资用对方;与approve_request:自己报销用本,审批别人用对方;与apply_business_trip:报销用本,出差申请用对方",
+      "display_name": null,
+      "examples": [
+        "提交报销",
+        "填报销单",
+        "报销发票",
+        "帮我报一下这个月的打车费吧",
+        "麻烦把这张餐费发票给我报了",
+        "我这有几张发票要报销，帮我提交一下呗",
+        "报销金额1280块，费用类型是差旅，日期3月5号",
+        "帮我提一笔500块的招待费报销，5月12号发生的",
+        "报消一下上周的餐费",
+        "单子都填好了，快点帮我提交上去啊"
+      ],
+      "keywords": [
+        "提交报销",
+        "报销单",
+        "填报销单",
+        "费用报销",
+        "发票"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "amount",
+          "description": "报销金额(元)",
+          "display_name": null,
+          "required": true,
+          "type": "number",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": "请提供报销金额(元)"
+        },
+        {
+          "name": "expense_type",
+          "description": "费用类型",
+          "display_name": null,
+          "required": true,
+          "type": "enum",
+          "pattern": null,
+          "choices": [
+            "travel",
+            "meal",
+            "transport",
+            "office_supplies",
+            "other"
+          ],
+          "free_text": false,
+          "prompt": "请提供费用类型"
+        },
+        {
+          "name": "expense_date",
+          "description": "费用发生日期",
+          "display_name": null,
+          "required": false,
+          "type": "date",
+          "pattern": "((?:\\d{4}[-/年])?\\d{1,2}[-/月]\\d{1,2}日?)",
+          "choices": null,
+          "free_text": false,
+          "prompt": null
+        }
+      ],
+      "risk": "high",
+      "tool": "submit_expense",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "submit_expense",
+        "enrich_boundary": {
+          "neighbors": [
+            "query_expense_progress",
+            "query_payslip",
+            "approve_request",
+            "apply_business_trip"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 5,
+          "total": 10,
+          "crossfire": 3,
+          "rate": 0.5,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "query_expense_progress",
+      "description": "查询已提交报销单的审批/打款进度;新提交报销用 submit_expense【边界】与 submit_expense 的区别:新填单提交报销用它,查已提交报销的进度用本意图;与 approve_request 的区别:审批别人的申请用它;与 query_payslip 的区别:查工资条用它;与 apply_business_trip 的区别:提出差申请用它",
+      "display_name": null,
+      "examples": [
+        "查报销进度",
+        "报销到哪了",
+        "看下报销单进度",
+        "帮我瞅瞅上次那笔报销批到哪一步了",
+        "我那个报销单打款了没啊",
+        "麻烦查一下我的报销现在走到哪了",
+        "报销单 BX20240815001 批下来没",
+        "帮我查查 EX123456 这笔报销打款了没有",
+        "查下报销单的审批进渡",
+        "都上报好几天了，报销怎么还没批下来啊"
+      ],
+      "keywords": [
+        "查报销进度",
+        "报销审批进度",
+        "报销单打款",
+        "查报销单",
+        "报销单",
+        "报销"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "expense_id",
+          "description": "报销单编号",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": "((?:BX|EX)?\\d{6,})",
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "query_expense_progress",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "query_expense_progress",
+        "enrich_boundary": {
+          "neighbors": [
+            "submit_expense",
+            "approve_request",
+            "query_payslip",
+            "apply_business_trip"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 10,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 1.0,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "query_payslip",
+      "description": "查询我的工资条/薪资明细;报销进度用 query_expense_progress,考勤用 query_attendance【边界】与query_expense_progress的区别:查工资薪资用本意图,查报销审批打款进度用对方;与submit_expense的区别:本意图只看工资条,填金额提交报销用对方;与query_attendance、apply_leave的区别:查打卡请假用对方",
+      "display_name": null,
+      "examples": [
+        "查工资条",
+        "看薪资明细",
+        "帮我瞅瞅这个月的工资条吧",
+        "我工资发了多少啊，调出来看一眼",
+        "麻烦把上个月的薪资明细给我看看呗",
+        "工资条帮我查一下呢",
+        "2024-06 的工资条发我看看",
+        "查一下 2025-03 的薪资明细",
+        "看下我上个月的薪支明细",
+        "这个月工资条出了吗，快点帮我查查"
+      ],
+      "keywords": [
+        "查工资条",
+        "看薪资明细",
+        "查薪资",
+        "工资明细",
+        "工资条",
+        "薪资明细",
+        "工资",
+        "资条"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "month",
+          "description": "查询月份,格式 YYYY-MM",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "query_payslip",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "query_payslip",
+        "enrich_boundary": {
+          "neighbors": [
+            "query_expense_progress",
+            "submit_expense",
+            "query_attendance",
+            "apply_leave"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 9,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 0.9,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "apply_business_trip",
+      "description": "提交出差申请(目的地/时间/事由送审批);出差费用报销用 submit_expense,请假用 apply_leave【边界】与approve_request的区别:自己提交出差单用本意图,审批他人的用对方;与submit_expense、query_expense_progress的区别:出差申请不是报账,报销及查进度用对方;与apply_leave的区别:请假用对方,出差走本意图",
+      "display_name": null,
+      "examples": [
+        "申请出差",
+        "出差申请",
+        "提个出差单",
+        "帮我提交个出差申请，下周一去上海",
+        "我要去趟杭州出差，走个流程吧",
+        "那个出差申请帮我提一下呗，事由写客户拜访",
+        "3月5号出发去广州出差，事由是参加展会，帮我提交申请",
+        "下周三到周五去北京出差，申请单帮我提交一下",
+        "帮我提个出差申清",
+        "我明天的出差申请还没提交，快点帮我弄一下"
+      ],
+      "keywords": [
+        "出差申请",
+        "申请出差",
+        "提交出差单",
+        "出差审批单",
+        "出差",
+        "出差事由",
+        "出差申"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "destination",
+          "description": "出差目的地城市",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供出差目的地城市"
+        },
+        {
+          "name": "start_date",
+          "description": "出发日期",
+          "display_name": null,
+          "required": true,
+          "type": "date",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": "请提供出发日期"
+        },
+        {
+          "name": "end_date",
+          "description": "返回日期",
+          "display_name": null,
+          "required": false,
+          "type": "date",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": null
+        },
+        {
+          "name": "purpose",
+          "description": "出差事由",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "high",
+      "tool": "apply_business_trip",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "apply_business_trip",
+        "enrich_boundary": {
+          "neighbors": [
+            "approve_request",
+            "query_expense_progress",
+            "submit_expense",
+            "apply_leave"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 9,
+          "total": 10,
+          "crossfire": 1,
+          "rate": 0.9,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "query_company_policy",
+      "description": "查询公司制度/规章(报销标准/考勤规则/福利政策等);查自己的假期余额用 query_leave_balance【边界】与query_announcement:查制度条文用本意图,查公告通知用对方;与query_attendance:查规则用本,查个人打卡记录用对方;与query_leave_balance:查规定用本,查个人假期余额用对方;与apply_leave:查规定用本,提交请假用对方",
+      "display_name": null,
+      "examples": [
+        "查制度",
+        "看报销规定",
+        "查福利政策",
+        "帮我查一下公司的报销标准呗",
+        "那个加班调休的政策在哪儿看啊",
+        "考勤规则麻烦给我找一下哈",
+        "咱公司年假到底怎么规定的来着",
+        "查一下公司关于出差补贴的制度",
+        "帮我看看加班费的规定是怎么写的",
+        "公司报销制渡在哪儿能查到啊"
+      ],
+      "keywords": [
+        "查制度",
+        "报销标准",
+        "考勤规则",
+        "福利政策",
+        "公司制度",
+        "制度"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "topic",
+          "description": "制度主题,如 报销标准/加班",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供制度主题,如 报销标准/加班"
+        }
+      ],
+      "risk": "low",
+      "tool": "query_company_policy",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "query_company_policy",
+        "enrich_boundary": {
+          "neighbors": [
+            "query_announcement",
+            "query_attendance",
+            "query_leave_balance",
+            "apply_leave"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 2,
+          "total": 10,
+          "crossfire": 7,
+          "rate": 0.2,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "search_contacts",
+      "description": "查找同事的联系方式/部门/工位;给同事发消息用 send_message,发邮件用 send_email【边界】与 send_message 的区别:查电话/部门/工位用本意图,发消息给对方用 send_message;与 send_email 的区别:查地址用本,发邮件用对方;与 create_group_chat 的区别:查人用本,建群拉人用对方;与 share_document 的区别:查同事信息用本,分享文档用对方",
+      "display_name": null,
+      "examples": [
+        "查同事电话",
+        "查联系方式",
+        "找下王倩的工位",
+        "帮我瞅一眼张伟的联系方式呗",
+        "那个，李娜是哪个部门的啊，帮我查下",
+        "麻烦查一下陈明的分机号是多少",
+        "我想找下刘洋，他在哪个工位呢",
+        "帮我查下赵敏敏的手机号和部门",
+        "周晓东在几楼哪个工位，查一下",
+        "查一下王倩的联系方试"
+      ],
+      "keywords": [
+        "查联系方式",
+        "查电话",
+        "找工位",
+        "查部门",
+        "联系方式",
+        "工位"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "name",
+          "description": "同事姓名",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供同事姓名"
+        }
+      ],
+      "risk": "low",
+      "tool": "search_contacts",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "search_contacts",
+        "enrich_boundary": {
+          "neighbors": [
+            "send_message",
+            "send_email",
+            "create_group_chat",
+            "share_document"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 5,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 0.5,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "send_message",
+      "description": "给同事发一条即时消息(IM/企业微信/钉钉);正式邮件用 send_email,拉群用 create_group_chat【边界】与create_group_chat的区别:给单人发消息用本意图,拉群用对方;与search_contacts的区别:发消息用本,查联系方式用对方;与send_email的区别:即时消息用本,邮件用对方;与share_document的区别:发消息用本,文档授权用对方",
+      "display_name": null,
+      "examples": [
+        "发消息",
+        "发条消息",
+        "帮我给张伟发个消息，说下午三点开会",
+        "那个，跟王强说一声明早的评审别迟到",
+        "消息帮我发给陈工，就说服务器重启好了",
+        "在钉钉上给孙丽发消息说流程批了",
+        "给李娜发消息",
+        "给赵敏发条消息，内容就写文件放你桌上了",
+        "发个消信给周杰",
+        "还没给张总发消息吗，快点帮我发一下"
+      ],
+      "keywords": [
+        "发消息",
+        "发个消息",
+        "发条消息",
+        "发即时消息",
+        "消息",
+        "私聊"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "recipient",
+          "description": "收消息的同事姓名",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供收消息的同事姓名"
+        },
+        {
+          "name": "content",
+          "description": "消息内容",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供消息内容"
+        }
+      ],
+      "risk": "high",
+      "tool": "send_message",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "send_message",
+        "enrich_boundary": {
+          "neighbors": [
+            "create_group_chat",
+            "search_contacts",
+            "send_email",
+            "share_document"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 8,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 0.8,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "create_group_chat",
+      "description": "新建一个群聊并拉人进群;给单个人发消息用 send_message【边界】与send_message的区别:单聊发消息用send_message,拉多人建群用本意图;与search_contacts的区别:查联系方式用search_contacts,拉人入群用本意图;与send_email的区别:发邮件用send_email;与reschedule_meeting的区别:改会议时间用对方",
+      "display_name": null,
+      "examples": [
+        "拉个群",
+        "建群",
+        "开个群聊",
+        "帮我把张伟和李娜拉个群吧",
+        "麻烦建个群聊,把项目组的人都拉进来",
+        "那个,新建一个群,名字就叫周会群",
+        "帮我组个群,把王芳和刘强都拉上",
+        "建个群叫「双十一大促作战群」,成员加上赵敏和周杰",
+        "拉个群取名产品评审群,把李明和陈静拉进去",
+        "新健一个群聊,把设计部几个同事加进来"
+      ],
+      "keywords": [
+        "建群",
+        "拉群",
+        "新建群聊",
+        "创建群组",
+        "拉人进群",
+        "群聊"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "group_name",
+          "description": "群名称",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供群名称"
+        },
+        {
+          "name": "members",
+          "description": "群成员姓名列表",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "high",
+      "tool": "create_group_chat",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "create_group_chat",
+        "enrich_boundary": {
+          "neighbors": [
+            "send_message",
+            "search_contacts",
+            "send_email",
+            "reschedule_meeting"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 6,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 0.6,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "schedule_reminder",
+      "description": "设置一个定时提醒(到点提醒我做某事);建日历会议用 create_calendar_event,建待办用 create_task",
+      "display_name": null,
+      "examples": [
+        "定个提醒",
+        "设闹钟提醒",
+        "提醒我一下",
+        "帮我定个提醒吧",
+        "那个明天早上九点提醒我开会啊",
+        "麻烦到点提醒我一声",
+        "提醒我三分钟后喝水",
+        "定个19:30的提醒,内容写交房租",
+        "设个提醒 2025-06-01 09:00 给妈打电话",
+        "到点提醒我拿快递了吗,别忘了"
+      ],
+      "keywords": [
+        "定提醒",
+        "设提醒",
+        "定时提醒",
+        "提醒我",
+        "到点提醒",
+        "提醒"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "title",
+          "description": "提醒内容",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供提醒内容"
+        },
+        {
+          "name": "remind_time",
+          "description": "提醒时间",
+          "display_name": null,
+          "required": true,
+          "type": "datetime",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": "请提供提醒时间"
+        }
+      ],
+      "risk": "low",
+      "tool": "schedule_reminder",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "schedule_reminder",
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 10,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 1.0,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "query_announcement",
+      "description": "查看公司公告/通知;查制度条文用 query_company_policy,查邮件用 search_email【边界】与query_company_policy的区别:看公司发布的公告通知用本意图,查制度条文用对方;与search_contacts的区别:查人联系方式用对方;与query_payslip的区别:查薪资明细用对方;与search_email的区别:搜邮件用对方",
+      "display_name": null,
+      "examples": [
+        "看公告",
+        "查通知",
+        "公司公告",
+        "帮我瞅瞅最近有啥新通知吧",
+        "那个公司公告在哪儿看啊",
+        "有没有新发的通知呢，我想看看",
+        "帮我查下'年度体检'那个公告",
+        "搜一下关键词是'放假安排'的通知",
+        "查一下公司公吿发了没",
+        "这周的公告出了没啊，赶紧帮我看下"
+      ],
+      "keywords": [
+        "看公告",
+        "查通知",
+        "查公告",
+        "看通知",
+        "公告",
+        "通知"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "keyword",
+          "description": "公告关键词",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "query_announcement",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "query_announcement",
+        "enrich_boundary": {
+          "neighbors": [
+            "query_company_policy",
+            "search_contacts",
+            "query_payslip",
+            "search_email"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 9,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 0.9,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "submit_weekly_report",
+      "description": "提交本周周报给上级;新建普通文档用 create_document【边界】与create_document的区别:提交写好的周报用本意图，新建空白文档用对方;与search_document的区别:交周报用本意图，查找文档用对方;与summarize_document的区别:提交用本意图，提炼要点用对方;与share_document的区别:交周报给上级用本意图，授权同事查看用对方",
+      "display_name": null,
+      "examples": [
+        "交周报",
+        "写周报",
+        "提交周报",
+        "帮我把这周的周报交了吧",
+        "周报我写好了，麻烦提交给老大一下",
+        "这周的周报帮我交上去呗",
+        "那个周报内容我填好了，你帮我提交一下",
+        "把 2026-W50 的周报提交了",
+        "这周的周报写完了，内容在文档里，提交上去吧",
+        "提缴周报"
+      ],
+      "keywords": [
+        "提交周报",
+        "交周报",
+        "上报周报",
+        "发周报",
+        "周报",
+        "本周周报",
+        "提交"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "content",
+          "description": "周报内容",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供周报内容"
+        },
+        {
+          "name": "week",
+          "description": "周报所属周,如 2026-W50",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "high",
+      "tool": "submit_weekly_report",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "submit_weekly_report",
+        "enrich_boundary": {
+          "neighbors": [
+            "create_document",
+            "search_document",
+            "summarize_document",
+            "share_document"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 10,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 1.0,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "request_it_support",
+      "description": "提交 IT 报修/技术支持工单(电脑/网络/账号故障);重置密码走 reset_password,申请系统权限用 apply_access_permission【边界】与reset_password:设备/网络/系统故障报修用本意图,忘密码重置走对方;与apply_access_permission:报故障用本意图,开通新权限走对方;与approve_request:自己报修用本意图,审批他人申请用对方;与apply_business_trip:IT故障用本意图,出差申请走对方",
+      "display_name": null,
+      "examples": [
+        "报修电脑",
+        "网络报障",
+        "提报修单",
+        "我这电脑开不了机了,帮我报个修吧",
+        "公司网络连不上啊,麻烦提个IT工单",
+        "那个系统一直转圈打不开,帮我瞅瞅呗",
+        "我的笔记本蓝屏了,挺急的,赶紧提个工单",
+        "打印机连不上电脑,帮我报修一下",
+        "电脑蓝屏了,帮我报休一下",
+        "系统崩了还没人管吗,快点帮我报个修啊"
+      ],
+      "keywords": [
+        "报修",
+        "提交工单",
+        "IT工单",
+        "电脑故障",
+        "网络故障",
+        "技术支持"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "issue",
+          "description": "故障描述",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供故障描述"
+        },
+        {
+          "name": "urgency",
+          "description": "紧急程度",
+          "display_name": null,
+          "required": false,
+          "type": "enum",
+          "pattern": null,
+          "choices": [
+            "low",
+            "normal",
+            "high"
+          ],
+          "free_text": false,
+          "prompt": null
+        }
+      ],
+      "risk": "medium",
+      "tool": "request_it_support",
+      "rule_fast_path": "guarded",
+      "metadata": {
+        "imported_from_tool": "request_it_support",
+        "enrich_boundary": {
+          "neighbors": [
+            "reset_password",
+            "apply_access_permission",
+            "approve_request",
+            "apply_business_trip"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 4,
+          "total": 10,
+          "crossfire": 2,
+          "rate": 0.4,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "reset_password",
+      "description": "重置我的账号密码(邮箱/VPN/系统登录密码);电脑故障报修用 request_it_support,申请新系统权限用 apply_access_permission【边界】与request_it_support的区别:忘密码/改密码用本意图,电脑网络故障报修用对方;与apply_access_permission的区别:已有账号重置密码用本意图,申请新系统权限用对方;与approve_request的区别:本意图是自己重置密码,审批他人申请用对方",
+      "display_name": null,
+      "examples": [
+        "重置密码",
+        "改密码",
+        "密码忘了，帮我重置一下邮箱密码吧",
+        "我VPN密码想不起来了，麻烦给重置下",
+        "那个系统登录密码不对了，能帮我重置不",
+        "帮我重设一下账号密码啊",
+        "把VPN的密码重置一下",
+        "邮箱密码帮我重置成新的吧",
+        "帮我重至一下邮箱密码",
+        "密码还没给我重置吗，急着登录呢"
+      ],
+      "keywords": [
+        "重置密码",
+        "改密码",
+        "密码重置",
+        "重设密码",
+        "密码",
+        "账号密码",
+        "重置"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "account",
+          "description": "要重置的账号,如 邮箱/VPN",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "high",
+      "tool": "reset_password",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "reset_password",
+        "enrich_boundary": {
+          "neighbors": [
+            "request_it_support",
+            "apply_access_permission",
+            "approve_request"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 10,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 1.0,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "apply_access_permission",
+      "description": "申请某个系统/数据的访问权限(送审批);已有账号忘密码用 reset_password【边界】与reset_password的区别:申请新系统/数据权限用本意图,已有账号忘密码用对方;与request_it_support的区别:开通权限走本意图,设备网络故障报修用对方;与apply_business_trip的区别:本意图申请系统权限,出差行程申请用对方",
+      "display_name": null,
+      "examples": [
+        "申请权限",
+        "开个权限",
+        "要个系统权限",
+        "帮我开一下财务系统的访问权限吧",
+        "我想申请 CRM 系统的账号权限，麻烦走个审批",
+        "那个数据平台的权限能给我开一个吗",
+        "帮我提个权限申请，要送审批的那种",
+        "申请 Jira 系统的访问权限，先开 30 天",
+        "帮我把数据仓库的访问权限申请一下，理由是项目要用，两周就行",
+        "帮我申请财务系统的访问全限"
+      ],
+      "keywords": [
+        "申请权限",
+        "开通权限",
+        "权限申请",
+        "申请系统权限",
+        "访问权限",
+        "权限",
+        "系统"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "system_name",
+          "description": "系统名称",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供系统名称"
+        },
+        {
+          "name": "reason",
+          "description": "申请理由",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        },
+        {
+          "name": "duration_days",
+          "description": "申请天数",
+          "display_name": null,
+          "required": false,
+          "type": "integer",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": null
+        }
+      ],
+      "risk": "medium",
+      "tool": "apply_access_permission",
+      "rule_fast_path": true,
+      "metadata": {
+        "imported_from_tool": "apply_access_permission",
+        "enrich_boundary": {
+          "neighbors": [
+            "reset_password",
+            "request_it_support",
+            "apply_business_trip"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 10,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 1.0,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    }
+  ]
+}
