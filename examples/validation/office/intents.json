@@ -77,6 +77,7 @@
       "risk": "high",
       "tool": "send_email",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "send_email",
         "enrich_boundary": {
@@ -152,6 +153,7 @@
       "risk": "high",
       "tool": "reply_email",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "reply_email",
         "enrich_boundary": {
@@ -214,6 +216,7 @@
       "risk": "low",
       "tool": "search_email",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "search_email",
         "enrich_boundary": {
@@ -287,6 +290,7 @@
       "risk": "high",
       "tool": "delete_email",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "delete_email",
         "enrich_boundary": {
@@ -362,6 +366,7 @@
       "risk": "medium",
       "tool": "archive_email",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "archive_email",
         "enrich_boundary": {
@@ -468,6 +473,7 @@
       "risk": "medium",
       "tool": "create_calendar_event",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "create_calendar_event",
         "enrich_boundary": {
@@ -530,6 +536,7 @@
       "risk": "low",
       "tool": "query_calendar",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "query_calendar",
         "enrich_boundary": {
@@ -604,6 +611,7 @@
       "risk": "high",
       "tool": "cancel_calendar_event",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "cancel_calendar_event",
         "enrich_boundary": {
@@ -687,6 +695,7 @@
       "risk": "medium",
       "tool": "reschedule_meeting",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "reschedule_meeting",
         "enrich_boundary": {
@@ -783,6 +792,7 @@
       "risk": "medium",
       "tool": "book_meeting_room",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "book_meeting_room",
         "enrich_boundary": {
@@ -858,6 +868,7 @@
       "risk": "low",
       "tool": "query_meeting_room_availability",
       "rule_fast_path": "exact",
+      "group": null,
       "metadata": {
         "imported_from_tool": "query_meeting_room_availability",
         "enrich_boundary": {
@@ -940,6 +951,7 @@
       "risk": "low",
       "tool": "create_task",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "create_task",
         "enrich_boundary": {
@@ -1000,6 +1012,28 @@
             "completed",
             "overdue"
           ],
+          "choice_aliases": {
+            "pending": [
+              "待处理",
+              "待办",
+              "未开始"
+            ],
+            "in_progress": [
+              "进行中",
+              "处理中",
+              "在做"
+            ],
+            "completed": [
+              "已完成",
+              "完成了",
+              "做完"
+            ],
+            "overdue": [
+              "已逾期",
+              "逾期",
+              "超期"
+            ]
+          },
           "free_text": false,
           "prompt": null
         }
@@ -1007,6 +1041,7 @@
       "risk": "low",
       "tool": "query_tasks",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "query_tasks",
         "enrich_boundary": {
@@ -1082,6 +1117,7 @@
       "risk": "low",
       "tool": "complete_task",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "complete_task",
         "enrich_boundary": {
@@ -1166,6 +1202,7 @@
       "risk": "high",
       "tool": "assign_task",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "assign_task",
         "enrich_boundary": {
@@ -1236,6 +1273,23 @@
             "sheet",
             "slides"
           ],
+          "choice_aliases": {
+            "doc": [
+              "文档",
+              "在线文档",
+              "文字文档"
+            ],
+            "sheet": [
+              "表格",
+              "电子表格",
+              "在线表格"
+            ],
+            "slides": [
+              "幻灯片",
+              "演示文稿",
+              "PPT"
+            ]
+          },
           "free_text": false,
           "prompt": null
         }
@@ -1243,6 +1297,7 @@
       "risk": "low",
       "tool": "create_document",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "create_document",
         "enrich_boundary": {
@@ -1305,6 +1360,7 @@
       "risk": "low",
       "tool": "search_document",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "search_document",
         "enrich_boundary": {
@@ -1386,6 +1442,18 @@
             "view",
             "edit"
           ],
+          "choice_aliases": {
+            "view": [
+              "只读",
+              "查看",
+              "可查看"
+            ],
+            "edit": [
+              "编辑",
+              "可编辑",
+              "编辑权限"
+            ]
+          },
           "free_text": false,
           "prompt": null
         },
@@ -1404,6 +1472,7 @@
       "risk": "high",
       "tool": "share_document",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "share_document",
         "enrich_boundary": {
@@ -1477,6 +1546,7 @@
       "risk": "high",
       "tool": "delete_document",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "delete_document",
         "enrich_boundary": {
@@ -1551,6 +1621,7 @@
       "risk": "low",
       "tool": "summarize_document",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "summarize_document",
         "enriched_by": "llm",
@@ -1617,6 +1688,7 @@
       "risk": "low",
       "tool": "translate_text",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "translate_text",
         "enrich_boundary": {
@@ -1679,6 +1751,7 @@
       "risk": "low",
       "tool": "query_attendance",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "query_attendance",
         "enrich_boundary": {
@@ -1741,6 +1814,28 @@
             "maternity",
             "compensatory"
           ],
+          "choice_aliases": {
+            "annual": [
+              "年假",
+              "年休假"
+            ],
+            "sick": [
+              "病假"
+            ],
+            "personal": [
+              "事假"
+            ],
+            "marriage": [
+              "婚假"
+            ],
+            "maternity": [
+              "产假"
+            ],
+            "compensatory": [
+              "调休",
+              "调休假"
+            ]
+          },
           "free_text": false,
           "prompt": "请提供假期类型"
         },
@@ -1781,6 +1876,7 @@
       "risk": "high",
       "tool": "apply_leave",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "apply_leave",
         "enrich_boundary": {
@@ -1843,6 +1939,28 @@
             "maternity",
             "compensatory"
           ],
+          "choice_aliases": {
+            "annual": [
+              "年假",
+              "年休假"
+            ],
+            "sick": [
+              "病假"
+            ],
+            "personal": [
+              "事假"
+            ],
+            "marriage": [
+              "婚假"
+            ],
+            "maternity": [
+              "产假"
+            ],
+            "compensatory": [
+              "调休",
+              "调休假"
+            ]
+          },
           "free_text": false,
           "prompt": null
         }
@@ -1850,6 +1968,7 @@
       "risk": "low",
       "tool": "query_leave_balance",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "query_leave_balance",
         "enriched_by": "llm",
@@ -1916,6 +2035,7 @@
       "risk": "high",
       "tool": "approve_request",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "approve_request",
         "enrich_boundary": {
@@ -1989,6 +2109,7 @@
       "risk": "high",
       "tool": "reject_request",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "reject_request",
         "enrich_boundary": {
@@ -2057,6 +2178,31 @@
             "office_supplies",
             "other"
           ],
+          "choice_aliases": {
+            "travel": [
+              "差旅费",
+              "出差",
+              "差旅"
+            ],
+            "meal": [
+              "餐费",
+              "餐饮",
+              "吃饭"
+            ],
+            "transport": [
+              "交通费",
+              "打车",
+              "交通"
+            ],
+            "office_supplies": [
+              "办公用品",
+              "办公耗材"
+            ],
+            "other": [
+              "其他",
+              "其它"
+            ]
+          },
           "free_text": false,
           "prompt": "请提供费用类型"
         },
@@ -2075,6 +2221,7 @@
       "risk": "high",
       "tool": "submit_expense",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "submit_expense",
         "enrich_boundary": {
@@ -2137,6 +2284,7 @@
       "risk": "low",
       "tool": "query_expense_progress",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "query_expense_progress",
         "enrich_boundary": {
@@ -2201,6 +2349,7 @@
       "risk": "low",
       "tool": "query_payslip",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "query_payslip",
         "enrich_boundary": {
@@ -2297,6 +2446,7 @@
       "risk": "high",
       "tool": "apply_business_trip",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "apply_business_trip",
         "enrich_boundary": {
@@ -2359,6 +2509,7 @@
       "risk": "low",
       "tool": "query_company_policy",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "query_company_policy",
         "enrich_boundary": {
@@ -2421,6 +2572,7 @@
       "risk": "low",
       "tool": "search_contacts",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "search_contacts",
         "enrich_boundary": {
@@ -2494,6 +2646,7 @@
       "risk": "high",
       "tool": "send_message",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "send_message",
         "enrich_boundary": {
@@ -2567,6 +2720,7 @@
       "risk": "high",
       "tool": "create_group_chat",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "create_group_chat",
         "enrich_boundary": {
@@ -2640,6 +2794,7 @@
       "risk": "low",
       "tool": "schedule_reminder",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "schedule_reminder",
         "enriched_by": "llm",
@@ -2694,6 +2849,7 @@
       "risk": "low",
       "tool": "query_announcement",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "query_announcement",
         "enrich_boundary": {
@@ -2768,6 +2924,7 @@
       "risk": "high",
       "tool": "submit_weekly_report",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "submit_weekly_report",
         "enrich_boundary": {
@@ -2838,6 +2995,23 @@
             "normal",
             "high"
           ],
+          "choice_aliases": {
+            "low": [
+              "不高",
+              "不急",
+              "低"
+            ],
+            "normal": [
+              "一般",
+              "正常",
+              "普通"
+            ],
+            "high": [
+              "紧急",
+              "加急",
+              "很急"
+            ]
+          },
           "free_text": false,
           "prompt": null
         }
@@ -2845,6 +3019,7 @@
       "risk": "medium",
       "tool": "request_it_support",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "request_it_support",
         "enrich_boundary": {
@@ -2908,6 +3083,7 @@
       "risk": "high",
       "tool": "reset_password",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "reset_password",
         "enrich_boundary": {
@@ -2992,6 +3168,7 @@
       "risk": "medium",
       "tool": "apply_access_permission",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "apply_access_permission",
         "enrich_boundary": {

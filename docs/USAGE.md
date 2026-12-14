@@ -90,9 +90,11 @@ flowchart TD
 
 ## 1. 安装
 
-> **PyPI 状态**：`intentkit` 包名已在 PyPI 占位，0.3.0 尚未正式发布
-> 到 PyPI（以仓库 README / CHANGELOG 为准）。现阶段请用源码安装；
-> 正式发布后 `pip install intentkit` 即可，API 不变。
+> **PyPI 状态**：PyPI 上的 `intentkit` 是**另一个项目**
+> （crestalnetwork 的 Agent 平台），不是本项目；本项目尚未发布
+> 到 PyPI，`pip install intentkit` 会装错包。现阶段请用
+> `pip install git+https://github.com/lgy1027/intentkit.git`
+> 或源码安装。包名核查记录见 `docs/PACKAGE-NAME.md`。
 
 源码安装（推荐，当前唯一可靠方式）：
 
@@ -355,6 +357,8 @@ taxonomy 不得并发修改（`register()` 与识别并发不支持，换 taxono
 | `now_fn` | callable | 本地当前时间 | 相对日期 / 时间规范化的参考时钟；评估时固定它保证可复现 |
 | `backend_timeout` | float | `None` | 异步路径主后端默认超时（秒）；同步版忽略 |
 | `multi_intent` | bool | `True` | 复合请求拆分 + 队列（§8）；严格单意图部署可关 |
+| `max_llm_calls` | int | `None` | 每轮 LLM 调用硬上限；`None` 按路由档派生（全量 3 / 两级 4），整句+片段+探针+pending 全计数，超限显式降级（trace + `metadata["llm_calls"]`），不静默花费 |
+| `segment_max_parallel` | int | `3` | 复合片段并行识别上限（保序；同步线程池 / 异步 gather） |
 | `residual_probe` | bool | `True` | 无连接词复合句残余探针（§8）；可关 |
 | `log_sink` | callable | `None` | 识别日志回调（§10.2）；默认关、零开销 |
 | `mask_fn` | callable | `None` | 日志脱敏函数，对原文与槽位字符串打码 |
@@ -544,7 +548,8 @@ MCP stdio server（见 [mcp-adapter.md](mcp-adapter.md)）。
 ## 7. state 存取
 
 - **不透明值**：`next_state` 唯一格式
-  `{"v": 1, "context": {...}, "queue": {...}?}`，空状态是 `{}`。
+  `{"v": 1, "ns": ..., "schema_hash": ..., "exp": ..., "nonce": ...,
+  "context": {...}, "queue": {...}?}`（信封 + 上下文），空状态是 `{}`。
   接入方只负责按会话存取、原样传回，**不要读、不要改、不要自己
   构造**。无 `v`、版本不识别、带未知顶层键的 state 一律整包丢弃
   并在 trace 说明——不猜、不升级（旧格式没有兼容层，0.3.0 起
@@ -568,6 +573,23 @@ engine = Engine(taxonomy, recognizer=LLMRecognizer(chat_fn),
   多轮流程重置一轮，用户重说一次即可，不会误执行；
 - 不设 secret 时默认调用方在服务端保管 state（库内嵌场景）；即便
   如此，待确认执行前也会复查意图在册、必填槽齐全、槽值合法。
+- **信封校验顺序固定**：①HMAC 验签 → ②`ns` 命名空间匹配
+  （`Engine(namespace=...)`，默认 `"default"`）——①②失败整包严格
+  拒绝（`metadata["state_rejected_reason"]`）；③`exp` 过期 →
+  ④`schema_hash` 漂移——③④平滑重置（清 pending/queue/实体、
+  按首轮处理，`metadata["state_reset_reason"]` 为
+  `expired`/`schema_drift`）；⑤高风险 confirm→execute 跃迁时
+  经 ReplayGuard 消费 `nonce`，同一 state 重放返回
+  `fallback` + `metadata["replay_blocked"]=True`。TTL 默认普通
+  1800s、待确认 300s（`state_ttl_seconds` /
+  `pending_confirm_ttl_seconds` 可配，`None` 关闭过期）。
+  `schema_hash` 只哈希结构契约（意图名+风险+槽名/类型/必填/枚举），
+  不含示例/描述——日志回流追加示例不会重置活跃会话。
+- **ReplayGuard**：默认进程内内存 LRU（`InMemoryReplayGuard`）；
+  多进程部署注入共享存储实现（接口 `consume(nonce, ttl)->bool`，
+  如 Redis SET NX + 过期）。`Engine(replay_guard=None)` 关闭防重放，
+  保护降级为仅 TTL 过期——被捕获的待确认 state 在过期前可重放，
+  生产慎用。只拦高危确认放行瞬间，无关话轮不提前消费 nonce。
 - state 被丢弃的排查见 §11。
 
 ## 8. 多意图队列处理
@@ -854,6 +876,32 @@ print(calibration_report(engine, load_dataset("dataset.jsonl")))
 给出预测的样本，`calibration_report` 的 `coverage` / `warnings`
 会写明收了多少、丢了多少；小标注集上拟合只是机制验证，真实校准
 要靠线上日志。
+
+## 10.4 v0.4：白名单 / namespace / 热更新 / 实体投影
+
+```python
+# allowed_intents:按角色/登录态/流程阶段裁剪本轮可用意图
+result = engine.recognize("把这单退了", state=state,
+                          allowed_intents=["query_order"])  # 退款不可达
+
+# namespace:多租户硬隔离,未注册抛 NamespaceNotFoundError
+engine.register_tools(tools_a, namespace="tenant-a")
+result = engine.recognize(text, state=state, namespace="tenant-a")
+
+# 原子热更新:旁路构建校验后替换快照,在飞请求不撕裂;
+# 门禁不过抛 ReloadError,旧快照继续;保留 5 版可回滚
+engine.reload(tools=new_tools, namespace="tenant-a")
+engine.rollback(namespace="tenant-a")
+
+# 结果实体投影:宿主把工具结果投影为极简结构,框架只读映射
+result = engine.recognize("把第一个取消", state=state, metadata={
+    "context_entities": [{"type": "order_id", "value": "AB123456",
+                          "display": "第一单 黑色羽绒服"}]})
+```
+
+state 信封（TTL/schema_hash/nonce）与 ReplayGuard 多副本注入
+见 README「state 安全」与 DESIGN §9.1；设计理由见
+DESIGN §6.1 与 ADR-6~11。
 
 ## 11. 常见问题
 

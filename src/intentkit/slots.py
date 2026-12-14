@@ -107,12 +107,33 @@ def extract_slots_detailed(
                 if value:
                     raw, span = value.strip(), m.span(group)
         if raw is None and slot.choices:
+            # Codes and their bilingual aliases are both surface
+            # forms; longest first so 经济舱 wins over a shorter
+            # overlapping alias. The stored value is always the
+            # canonical code, the raw fragment what the user said.
+            surfaces = []
             for choice in slot.choices:
-                idx = text.find(choice)
+                surfaces.append((choice, choice))
+                for alias in (slot.choice_aliases or {}).get(choice, []):
+                    surfaces.append((alias, choice))
+            surfaces.sort(key=lambda item: -len(item[0]))
+            lowered = text.lower()
+            for surface, code in surfaces:
+                idx = lowered.find(surface.lower())
                 if idx >= 0:
-                    raw, span = choice, (idx, idx + len(choice))
+                    found[slot.name] = (
+                        code, text[idx:idx + len(surface)],
+                        (idx, idx + len(surface)))
+                    raw = code
                     break
+            if raw is not None:
+                continue
         if raw is not None:
+            if slot.choices:
+                code = slot.canonical_choice(raw)
+                if code is not None:
+                    found[slot.name] = (code, raw, span)  # type: ignore[arg-type]
+                    continue
             normalized, ok = normalize_value(slot.type, raw, now)
             if ok:
                 found[slot.name] = (normalized, raw, span)  # type: ignore[arg-type]
@@ -149,6 +170,12 @@ def normalize_slots(
     failed: list[str] = []
     for name, value in slots.items():
         slot = declared.get(name)
+        if slot is not None and slot.choices:
+            code = slot.canonical_choice(value)
+            out[name] = code if code is not None else value
+            if code is not None and code != value:
+                raw_changed[name] = value
+            continue
         if slot is None or slot.type in ("string", "enum"):
             out[name] = value
             continue
@@ -163,19 +190,33 @@ def normalize_slots(
 
 def validate_slots(spec: IntentSpec, slots: dict[str, Any]) -> dict[str, Any]:
     """Drop slots that are not declared, not plain scalars, empty, or
-    outside allowed choices. (Pattern/grounding checks for backend-
-    supplied values live in ground_backend_slots below.)"""
+    outside allowed choices. Enum aliases normalize to their code
+    here (校验前归一), and schema defaults fill absent defaulted
+    slots. (Pattern/grounding checks for backend-supplied values
+    live in ground_backend_slots below.)"""
     declared = {s.name: s for s in spec.slots}
     clean: dict[str, Any] = {}
     if not isinstance(slots, dict):
-        return clean
+        slots = {}
     for name, value in slots.items():
         slot = declared.get(name)
         if slot is None or not is_scalar(value):
             continue
-        if slot.choices and str(value) not in slot.choices:
+        if slot.choices:
+            code = slot.canonical_choice(value)
+            if code is None:
+                continue
+            clean[name] = code
             continue
         clean[name] = value.strip() if isinstance(value, str) else value
+    for slot in spec.slots:
+        if slot.name not in clean and slot.default is not None:
+            if slot.choices:
+                code = slot.canonical_choice(slot.default)
+                if code is not None:
+                    clean[slot.name] = code
+            elif is_scalar(slot.default):
+                clean[slot.name] = slot.default
     return clean
 
 
@@ -222,7 +263,11 @@ def ground_backend_slots(
             continue
         raw = (backend_raw or {}).get(name)
         if raw is not None and in_text(raw):
-            if slot.type not in ("string", "enum"):
+            if slot.choices:
+                code = slot.canonical_choice(value) \
+                    or slot.canonical_choice(raw)
+                kept[name] = code if code is not None else value
+            elif slot.type not in ("string", "enum"):
                 normalized, ok = normalize_value(
                     slot.type, raw, now)
                 kept[name] = normalized if ok else value
@@ -231,7 +276,11 @@ def ground_backend_slots(
             kept_raw[name] = raw
             continue
         if isinstance(value, bool) or slot.choices:
-            kept[name] = value
+            if slot.choices:
+                code = slot.canonical_choice(value)
+                kept[name] = code if code is not None else value
+            else:
+                kept[name] = value
             continue
         if in_text(value):
             kept[name] = value

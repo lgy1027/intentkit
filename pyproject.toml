@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "intentkit"
-version = "0.3.0"
+version = "0.4.0"
 description = "Portable, pluggable intent recognition framework for agents: contract + intent-definition format + evaluation loop, zero-dependency core"
 readme = "README.md"
 requires-python = ">=3.10"

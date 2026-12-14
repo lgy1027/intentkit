@@ -180,6 +180,11 @@ engine = Engine(taxonomy, recognizer=LLMRecognizer(chat_fn),
 
 - `next_state` 是不透明值，调用方不要改内部结构；无 `v`、版本不识别
   或带未知顶层键的 state 一律整包丢弃并在 trace 说明，不猜、不升级。
+- state 信封（`ns`/`schema_hash`/`exp`/`nonce`，签名整体覆盖）：
+  验签与跨命名空间严格拒绝，过期与 schema 漂移平滑重置为首轮，
+  高风险确认放行消费 nonce 防重放（默认内存 LRU，可注入共享存储；
+  `replay_guard=None` 降级为仅 TTL）。TTL 普通 1800s、待确认 300s。
+  `schema_hash` 只含结构契约，追加示例不重置会话。详见 USAGE §7。
 - 话题切换探针默认只用规则，不唤醒主后端（等槽位不该每轮花一次
   模型调用）；`Engine(..., probe_with_backend=True)` 可开启，
   代价是等槽轮次也可能调模型。
@@ -584,7 +589,7 @@ python3 -m intentkit.adapters.mcp --taxonomy intents.json
   [mcp-adapter.md](mcp-adapter.md)。
 - 工具执行、回复生成、多步规划都在宿主那边，框架只出决策。
 
-## 八场景验证数字（0.3.0）
+## 八场景验证数字（0.4.0 基线）
 
 为验证「换工具不失效」，做了八个真实形态场景的端到端验证：
 电商客服、企业办公、智能家居/车载、金融理财、通用助理、医疗健康、
@@ -622,3 +627,120 @@ python3 -m intentkit.adapters.mcp --taxonomy intents.json
 - [MULTI-INTENT.md](MULTI-INTENT.md) — 多意图调研、选型与残余探针
 - [SLOT-NORMALIZATION.md](SLOT-NORMALIZATION.md) — 槽位类型与规范化诊断 / 设计
 - [mcp-adapter.md](mcp-adapter.md) — MCP stdio 适配器
+
+## Pending 四态裁决与结果实体（2026-12-14）
+
+- 启发式填槽快通道门禁：短输入（≤24 字）、无改口/取消/新动作
+  特征词、确定性抽中缺失槽、抽中值残余覆盖率 >60%，四条全过
+  才直接填槽；取消捷径要求剥离取消词后残余为 0（纯取消）。
+- 未过快通道且有 LLM 后端时升级四态裁决：
+  `FILL_OR_CORRECT`（合并原始说法 origin_text 与本轮回复补抽/
+  改口）/ `CANCEL` / `SWITCH_INTENT`（挂起 pending）/
+  `CANCEL_AND_SWITCH`。无后端时保守降级：特征句不整句吞为
+  自由文本槽值。同步/异步一致。
+- 结果实体入 state：宿主以 `metadata={"context_entities":
+  [{"type","value","display"}]}` 投影工具结果（只读标量投影，
+  不解析原始返回值）；已执行/待确认槽位自动成为实体。
+  `recent_entities` 定容 10 条 FIFO，喂指代消解（「把这个金额
+  还了」）与 LLM 上下文。
+
+## 枚举别名 / 必填分级 / allowed_intents（2026-12-14）
+
+- **枚举双语归一**：`SlotSpec.choice_aliases`（code → 中文说法，
+  如 `annual → 年假`）。Importer 从 schema 标签
+  （`x-enum-labels` / `enumDescriptions`）与描述配对
+  （`annual=年假`）解析；enrich 生成并校验合并
+  （`enrich_choice_aliases` 可对已 enrich 的 taxonomy 批量补，
+  一批一调用）。抽取、校验、后端 grounding 一律先归一到 code；
+  LLM prompt 以 `annual(年假)` 对照呈现并要求填 code。
+- **必填槽分级（导入期）**：`reason/remark/note` 类说明字段与
+  带 schema `default` 的字段导入为 `soft_required`，永不阻塞
+  execute/confirm，default 在槽位补全时填入；核心字段保持
+  hard-required，运行态 confirm 门控不绕过。
+- **allowed_intents 白名单**：`recognize(text,
+  allowed_intents=[...])`（异步同名；适配器可走
+  `metadata["allowed_intents"]`）。按角色/登录态/流程阶段裁剪：
+  两级路由分组与 prompt 拼装前过滤，规则/LLM/pending 裁决/
+  残余探针/队列全覆盖，引擎末端再兜底撤销；中途降权时
+  pending confirm、队列项显式降 fallback，永不执行。
+  未知意图名抛 `ValueError`，空列表 = 无意图可达。
+- **复合句共享实体继承**：队列推进时后项缺槽依次按同名、
+  槽名族（date/start_date、city/to_city 等方向敏感族，唯一值
+  才继承）、前段原话抽取补齐；补齐后高风险仍 confirm。
+
+## Namespace 隔离（2026-12-14）
+
+一个 Engine 托管多个硬隔离 namespace（多 Agent / 多业务线 /
+prod-canary 灰度），不传 namespace 落 `"default"`，旧 API 零破坏：
+
+```python
+engine.register_tools(shop_tools, namespace="shop")
+engine.load_namespace("bank-intents.json", namespace="bank")
+result = engine.recognize("我要退款", namespace="shop")
+engine.list_namespaces()          # ["default", "shop", "bank"]
+engine.drop_namespace("bank")
+```
+
+- **Engine 级共享**：主 recognizer（LLM 连接池 / Embedder 在其
+  内部）、规则快通道、policy、ReplayGuard、HMAC 密钥
+  （`register_tools(..., state_secret=...)` 可按 namespace 覆盖，
+  父级轮换密钥不覆盖已覆写的 namespace）。
+- **Namespace 级硬隔离**：注册表（同名工具不同契约互不干扰）、
+  `schema_hash`、规则/Enrich 产物（挂在各自 taxonomy 上）、
+  分组索引（按 taxonomy 身份键控）、日志回流（条目强制带
+  `namespace` 标签，`report_outcome(..., namespace=...)` 同步）。
+- **联动**：跨 namespace 的 state 严格拒绝
+  （`state_rejected_reason="namespace_mismatch"`）；单 namespace
+  重注册（热更新）只改自己的 `schema_hash`，在飞 state 平滑
+  重置，另一 namespace 不受影响；ReplayGuard 键为
+  `f"{namespace}:{nonce}"`，同 nonce 跨 namespace 不碰撞。
+- **显式报错**：未注册 namespace 调用 `recognize` /
+  `recognize_async` / `drop_namespace` 抛
+  `NamespaceNotFoundError`，绝不静默回退到别的租户注册表；
+  本 Engine 自身 namespace 不可 drop。
+
+## 原子热更新（2026-12-14，v0.4.0）
+
+单 namespace 注册表是不可变 `NamespaceSnapshot`（注册表 /
+编译规则 / 分组索引 / enrich 产物 / `schema_hash` /
+`registry_version`）：
+
+```python
+engine.reload(tools=new_tools, enrich_chat=chat_fn)  # 或 taxonomy= / 仅回灌
+engine.reload(feedback_examples={"apply_refund": ["退钱吧"]})
+engine.rollback()                 # 回到上一快照
+engine.snapshot().summary()       # 当前快照版本/哈希/规模
+engine.snapshot_history()         # 保留的最近 5 个快照
+```
+
+- **旁路构建、指针替换**：候选快照离线完成导入 → enrich →
+  回灌合并 → 全量校验/编译，成功才换引用；`recognize` 入口
+  取一次引用整请求钉住，在飞请求不撕裂，读路径无锁；
+  per-namespace 写锁串行化 reload/rollback，双 namespace
+  互不影响。
+- **版本与哈希解耦**：`registry_version` 每次安装递增
+  （含回滚，回滚内容用新版本号、永不复用）；`schema_hash`
+  只随结构契约变化——追加示例不重置 pending，契约变更让
+  旧 state 以 `schema_drift` 平滑重置。结果 `metadata` 带
+  `namespace` / `registry_version` 可观测。
+- **enrich 增量复用**：产物缓存键
+  `hash(tool_raw_schema + enrich_prompt_version)`，未变工具
+  不重付 LLM 调用；缓存未命中且给了 `enrich_chat` 才新
+  enrich，门禁不过抛 `ReloadError` 中止、旧快照继续服务。
+- **合并顺序固定**：基础 Schema → 复用/新 enrich 产物 →
+  叠加回灌示例（`feedback_examples`），回灌永远在最上层。
+- **迁移**：`engine.taxonomy` 为冻结快照，原地改 taxonomy
+  不再自动生效，变更一律走 `reload`（见 CHANGELOG 迁移说明）。
+
+## P95 延迟优化（2026-12-14，v0.4.0）
+
+尾延迟真凶是调用次数串行累加（带逗号长句被弱拆分试探出
+6–10 跳），不是单跳慢。整句优先（确有未覆盖残余才拆）+
+片段并行（并发上限 3）+ 收紧二次全量兜底 +
+`max_llm_calls` 硬上限（全量档 3、两级档 4，超限显式降级
+并在 `metadata["llm_calls"]` 记账）。验收：全量档 P95
+5.81s→2.88s、两级路由 11.16s→3.97s，严格准确率
+0.949/0.953 不降，高风险误执行 0，多轮整段升至 73.8%。
+诊断与验收表见 [P95-DIAGNOSIS.md](P95-DIAGNOSIS.md)，
+与原生 Function Calling 的公平对比见
+[BENCHMARK-FC.md](BENCHMARK-FC.md)。

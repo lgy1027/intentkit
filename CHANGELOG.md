@@ -3,6 +3,84 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循语义化版本。0.x 阶段 API 可能有破坏性变更，会在此标注。
 
+## [0.4.0] - 2026-12-14
+
+### 新增
+- **原子热更新**：单 namespace 注册表改为不可变
+  `NamespaceSnapshot`（注册表 / 编译规则 / 分组索引 / enrich
+  产物 / `schema_hash` / `registry_version`）。`engine.reload()`
+  旁路构建校验后指针替换，`recognize` 入口取一次引用无锁读，
+  在飞请求不撕裂；`registry_version` 每次安装递增、与
+  `schema_hash` 解耦（追加示例不重置 pending，契约变更
+  `schema_drift` 平滑重置）；enrich 增量复用缓存键
+  `hash(tool_raw_schema + enrich_prompt_version)`，门禁不过
+  中止且旧快照继续服务；保留最近 5 快照，`engine.rollback()`
+  O(1) 切回（版本号单调递增不复用）；per-namespace 写锁防
+  并发 reload/rollback；合并顺序固定为基础 Schema →
+  复用 enrich → 叠加回灌示例。结果 `metadata` 带
+  `namespace` / `registry_version`。
+- Namespace 隔离：`register_tools` / `load_namespace` /
+  `list_namespaces` / `drop_namespace`，`recognize` /
+  `recognize_async` / `report_outcome` 统一 `namespace` 可选参
+  （不传落 `"default"`，旧 API 零破坏）。Engine 级共享 recognizer、
+  ReplayGuard 与 HMAC 密钥（可按 namespace 覆盖）；注册表、
+  schema_hash、Enrich 产物、分组索引、日志标签按 namespace 硬隔离；
+  跨 namespace state 严格拒绝，未注册抛 `NamespaceNotFoundError`。
+- `allowed_intents` 白名单、枚举双语归一、必填槽导入期分级、
+  Pending 四态裁决器、结果实体投影入 state、复合句共享实体
+  继承（见 `docs/FEATURES.md`）。
+- State 信封：`next_state` 带 `ns` / `schema_hash` / `exp` /
+  `nonce`，校验顺序 HMAC → namespace → 过期 → schema 漂移 →
+  高风险确认 nonce 一次性消费（ReplayGuard）。
+- 公平基准（Strong Native FC 对比）与 P95 优化后复跑写入
+  README（全量档 P95 2.88s、两级路由 P95 3.97s；多轮整段
+  236/320 = 73.8%），详见 `docs/BENCHMARK-FC.md`、
+  `docs/P95-DIAGNOSIS.md`、`docs/MULTI-TURN-ATTRIBUTION.md`。
+
+### 迁移说明（0.3.0 → 0.4.0）
+- **State 信封**：`next_state` 仍是唯一 v1 形状并新增信封键
+  （`ns` / `schema_hash` / `exp` / `nonce`，签名时另带 `_sig`），
+  调用方继续当不透明值存取即可；旧版签发的无信封 state 可被
+  接受（无 `ns`/`exp`/`schema_hash` 时跳过对应检查），但跨
+  namespace 混用、过期、契约漂移的 state 会被整包丢弃并在
+  `metadata` 标 `state_rejected_reason` / `state_reset_reason`。
+  state 出服务端仍必须设 `state_secret`。具体升级路径:
+  v0.3 无信封 state 在未设密钥、或 v0.3 已用同一密钥签名时
+  平滑接受并续用;v0.4 新启用密钥时,旧的未签名 state 会被
+  明确拒绝(`metadata.state_rejected_reason="signature_invalid"`)
+  并重置为空会话,不抛异常——用户最多重说一轮。扁平旧格式/
+  畸形 state(未知版本、context 字段类型错误等)一律整包丢弃
+  重置,同样不抛异常。
+- **Namespace 默认兼容**：不传 `namespace` 的旧调用落
+  `"default"`（已注册时）或 Engine 自身空间，行为不变；
+  `register_tools` 重注册同一 namespace 现在是热更新（保留
+  快照历史与 enrich 缓存，可 rollback），不再重建 Engine。
+- **ReplayGuard 多副本注入**：默认 `InMemoryReplayGuard` 是
+  进程内 LRU，多进程/多副本部署必须注入共享存储实现
+  （如 Redis `SET NX` + 过期）：
+  `Engine(..., replay_guard=MyRedisGuard())`，接口只需
+  `consume(nonce, ttl) -> bool`；传 `replay_guard=None` 只剩
+  TTL 防护，捕获的确认 state 在过期前可重放，不推荐生产使用。
+- **密钥与防重放默认值收紧**:空/空白 `state_secret` 直接抛
+  `ValueError`(不再静默等于没签名),占位符密钥
+  (`secret`/`changeme` 等)强警告;wsgi/mcp 适配器拿不到
+  密钥时发 `UserWarning`。默认 `InMemoryReplayGuard` 是
+  进程内实现,多副本部署必须注入共享存储(见 README 醒目
+  提示与上一条)。
+- **顶层 API 收紧**:`intentkit.__all__` 不再暴露内部类/常量
+  (`NamespaceSnapshot`、`SessionState`、`schema_hash`、
+  `resolve_groups`、`enrich_cache_key`、`ENRICH_PROMPT_VERSION`、
+  多数 `META_*`、`RULE_FAST_PATH_LEVELS`);需要时从子模块
+  导入(`intentkit.state` / `intentkit.groups` /
+  `intentkit.snapshot` / `intentkit.models`)。
+- **PyPI 包名**:`intentkit` 与 `intentkit-py` 在 PyPI 均已被
+  他人占用,本项目未发布到 PyPI;安装走 GitHub/源码,文档已
+  修正,核查记录见 `docs/PACKAGE-NAME.md`。
+- **Taxonomy 变更走 reload**：`engine.taxonomy` 是冻结快照，
+  原地改 taxonomy 对象（追加 examples、改 slots）不再自动
+  生效；改完调用 `engine.reload(taxonomy=...)`，日志回灌示例
+  用 `engine.reload(feedback_examples={...})` 原子追加。
+
 ## [0.3.0] - 2026-12-14
 
 首个开源打包版本。

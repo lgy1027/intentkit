@@ -9,9 +9,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
+from intentkit.groups import resolve_groups
 from intentkit import (
     Engine, IntentSpec, LLMRecognizer, RuleRecognizer, Taxonomy,
-    import_tools, resolve_groups,
+    import_tools,
 )
 from intentkit.models import Action, RecognitionRequest, RecognitionResult
 from intentkit.tools import evaluate
@@ -64,7 +65,10 @@ class RecordingChat:
         return [c[0] for c in self.calls]
 
 
-def recognize(recognizer, taxonomy, text="做点事", state=None):
+def recognize(recognizer, taxonomy, text="请执行领域1的第2个动作",
+              state=None):
+    # Explicit-action text: D gate keeps full-prompt fallback for
+    # router/stage-2 doubt only when an action signal is present.
     return recognizer.recognize(
         RecognitionRequest(text=text, state=state or {}), taxonomy)
 

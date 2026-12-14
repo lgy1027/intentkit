@@ -65,6 +65,7 @@
       "risk": "low",
       "tool": "search_doctors",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "search_doctors",
         "enrich_boundary": {
@@ -149,6 +150,7 @@
       "risk": "low",
       "tool": "search_hospitals",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "search_hospitals",
         "enrich_boundary": {
@@ -253,6 +255,7 @@
       "risk": "high",
       "tool": "book_appointment",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "book_appointment",
         "enrich_boundary": {
@@ -338,6 +341,7 @@
       "risk": "high",
       "tool": "cancel_appointment",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "cancel_appointment",
         "enrich_boundary": {
@@ -396,6 +400,26 @@
             "cancelled",
             "all"
           ],
+          "choice_aliases": {
+            "upcoming": [
+              "待就诊",
+              "还没看",
+              "预约中"
+            ],
+            "completed": [
+              "已完成",
+              "已就诊",
+              "看完了"
+            ],
+            "cancelled": [
+              "已取消",
+              "取消的"
+            ],
+            "all": [
+              "全部",
+              "所有"
+            ]
+          },
           "free_text": false,
           "prompt": null
         }
@@ -403,6 +427,7 @@
       "risk": "low",
       "tool": "query_appointments",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "query_appointments",
         "enriched_by": "llm",
@@ -468,6 +493,7 @@
       "risk": "medium",
       "tool": "reschedule_appointment",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "reschedule_appointment",
         "enrich_boundary": {
@@ -548,6 +574,17 @@
             "text",
             "video"
           ],
+          "choice_aliases": {
+            "text": [
+              "文字",
+              "图文",
+              "打字"
+            ],
+            "video": [
+              "视频",
+              "视频问诊"
+            ]
+          },
           "free_text": false,
           "prompt": null
         }
@@ -555,6 +592,7 @@
       "risk": "medium",
       "tool": "start_online_consultation",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "start_online_consultation",
         "enriched_by": "llm",
@@ -620,6 +658,7 @@
       "risk": "low",
       "tool": "symptom_self_check",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "symptom_self_check",
         "enriched_by": "llm",
@@ -673,6 +712,7 @@
       "risk": "low",
       "tool": "explain_medical_term",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "explain_medical_term",
         "enrich_boundary": {
@@ -736,6 +776,7 @@
       "risk": "medium",
       "tool": "transfer_to_human",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "transfer_to_human",
         "enrich_boundary": {
@@ -797,6 +838,7 @@
       "risk": "high",
       "tool": "emergency_guidance",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "emergency_guidance",
         "enrich_boundary": {
@@ -869,6 +911,7 @@
       "risk": "low",
       "tool": "query_lab_reports",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "query_lab_reports",
         "enriched_by": "llm",
@@ -924,6 +967,7 @@
       "risk": "low",
       "tool": "explain_lab_report",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "explain_lab_report",
         "enriched_by": "llm",
@@ -991,6 +1035,7 @@
       "risk": "high",
       "tool": "book_health_checkup",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "book_health_checkup",
         "enriched_by": "llm",
@@ -1046,6 +1091,30 @@
             "men",
             "children"
           ],
+          "choice_aliases": {
+            "adult": [
+              "成人",
+              "成年人"
+            ],
+            "elderly": [
+              "老年",
+              "老人",
+              "老年人"
+            ],
+            "women": [
+              "女性",
+              "女士"
+            ],
+            "men": [
+              "男性",
+              "男士"
+            ],
+            "children": [
+              "儿童",
+              "小孩",
+              "孩子"
+            ]
+          },
           "free_text": false,
           "prompt": null
         },
@@ -1064,6 +1133,7 @@
       "risk": "low",
       "tool": "query_checkup_packages",
       "rule_fast_path": "exact",
+      "group": null,
       "metadata": {
         "imported_from_tool": "query_checkup_packages",
         "enrich_boundary": {
@@ -1138,6 +1208,7 @@
       "risk": "low",
       "tool": "query_medical_records",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "query_medical_records",
         "enriched_by": "llm",
@@ -1190,6 +1261,32 @@
             "prescription",
             "other"
           ],
+          "choice_aliases": {
+            "medical_record": [
+              "病历",
+              "病历本",
+              "病史"
+            ],
+            "lab_report": [
+              "化验单",
+              "检验报告",
+              "检查结果"
+            ],
+            "imaging": [
+              "影像",
+              "片子",
+              "影像报告"
+            ],
+            "prescription": [
+              "处方",
+              "处方单",
+              "药方"
+            ],
+            "other": [
+              "其他",
+              "其它"
+            ]
+          },
           "free_text": false,
           "prompt": "请提供资料类型"
         }
@@ -1197,6 +1294,7 @@
       "risk": "medium",
       "tool": "upload_medical_record",
       "rule_fast_path": "exact",
+      "group": null,
       "metadata": {
         "imported_from_tool": "upload_medical_record",
         "enrich_boundary": {
@@ -1259,6 +1357,7 @@
       "risk": "low",
       "tool": "search_medicine",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "search_medicine",
         "enriched_by": "llm",
@@ -1314,6 +1413,7 @@
       "risk": "low",
       "tool": "query_drug_instructions",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "query_drug_instructions",
         "enrich_boundary": {
@@ -1374,6 +1474,7 @@
       "risk": "low",
       "tool": "check_drug_interactions",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "check_drug_interactions",
         "enrich_boundary": {
@@ -1434,6 +1535,7 @@
       "risk": "high",
       "tool": "request_prescription_refill",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "request_prescription_refill",
         "enrich_boundary": {
@@ -1507,6 +1609,7 @@
       "risk": "high",
       "tool": "order_medicine",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "order_medicine",
         "enriched_by": "llm",
@@ -1573,6 +1676,7 @@
       "risk": "low",
       "tool": "find_nearby_pharmacy",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "find_nearby_pharmacy",
         "enrich_boundary": {
@@ -1632,6 +1736,28 @@
             "temperature",
             "blood_oxygen"
           ],
+          "choice_aliases": {
+            "blood_pressure": [
+              "血压"
+            ],
+            "blood_sugar": [
+              "血糖"
+            ],
+            "weight": [
+              "体重"
+            ],
+            "heart_rate": [
+              "心率",
+              "心跳"
+            ],
+            "temperature": [
+              "体温"
+            ],
+            "blood_oxygen": [
+              "血氧",
+              "血氧饱和度"
+            ]
+          },
           "free_text": false,
           "prompt": "请提供指标类型"
         },
@@ -1650,6 +1776,7 @@
       "risk": "low",
       "tool": "record_health_metric",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "record_health_metric",
         "enrich_boundary": {
@@ -1711,6 +1838,28 @@
             "temperature",
             "blood_oxygen"
           ],
+          "choice_aliases": {
+            "blood_pressure": [
+              "血压"
+            ],
+            "blood_sugar": [
+              "血糖"
+            ],
+            "weight": [
+              "体重"
+            ],
+            "heart_rate": [
+              "心率",
+              "心跳"
+            ],
+            "temperature": [
+              "体温"
+            ],
+            "blood_oxygen": [
+              "血氧",
+              "血氧饱和度"
+            ]
+          },
           "free_text": false,
           "prompt": "请提供指标类型"
         },
@@ -1727,6 +1876,24 @@
             "this_month",
             "last_month"
           ],
+          "choice_aliases": {
+            "today": [
+              "今天",
+              "今日"
+            ],
+            "this_week": [
+              "本周",
+              "这周"
+            ],
+            "this_month": [
+              "本月",
+              "这个月"
+            ],
+            "last_month": [
+              "上个月",
+              "上月"
+            ]
+          },
           "free_text": false,
           "prompt": null
         }
@@ -1734,6 +1901,7 @@
       "risk": "low",
       "tool": "query_health_metrics",
       "rule_fast_path": "exact",
+      "group": null,
       "metadata": {
         "imported_from_tool": "query_health_metrics",
         "enrich_boundary": {
@@ -1816,6 +1984,28 @@
             "three_times_daily",
             "weekly"
           ],
+          "choice_aliases": {
+            "once_daily": [
+              "一天一次",
+              "每天一次",
+              "一日一次"
+            ],
+            "twice_daily": [
+              "一天两次",
+              "每天两次",
+              "早晚各一次"
+            ],
+            "three_times_daily": [
+              "一天三次",
+              "每天三次",
+              "一日三次"
+            ],
+            "weekly": [
+              "每周一次",
+              "一周一次",
+              "每周"
+            ]
+          },
           "free_text": false,
           "prompt": null
         }
@@ -1823,6 +2013,7 @@
       "risk": "low",
       "tool": "set_medication_reminder",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "set_medication_reminder",
         "enrich_boundary": {
@@ -1876,6 +2067,7 @@
       "risk": "low",
       "tool": "list_medication_reminders",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "list_medication_reminders",
         "enrich_boundary": {
@@ -1937,6 +2129,7 @@
       "risk": "high",
       "tool": "delete_medication_reminder",
       "rule_fast_path": "exact",
+      "group": null,
       "metadata": {
         "imported_from_tool": "delete_medication_reminder",
         "enrich_boundary": {
@@ -2001,6 +2194,7 @@
       "risk": "low",
       "tool": "query_vaccination_records",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "query_vaccination_records",
         "enrich_boundary": {
@@ -2076,6 +2270,7 @@
       "risk": "medium",
       "tool": "book_vaccination",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "book_vaccination",
         "enriched_by": "llm",
@@ -2119,6 +2314,7 @@
       "risk": "low",
       "tool": "query_insurance_balance",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "query_insurance_balance",
         "enrich_boundary": {
@@ -2177,6 +2373,22 @@
             "paid",
             "all"
           ],
+          "choice_aliases": {
+            "unpaid": [
+              "未缴费",
+              "待缴费",
+              "没交费"
+            ],
+            "paid": [
+              "已缴费",
+              "已付款",
+              "交过了"
+            ],
+            "all": [
+              "全部",
+              "所有"
+            ]
+          },
           "free_text": false,
           "prompt": null
         }
@@ -2184,6 +2396,7 @@
       "risk": "low",
       "tool": "query_medical_bills",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "query_medical_bills",
         "enrich_boundary": {
@@ -2256,6 +2469,7 @@
       "risk": "high",
       "tool": "pay_medical_bill",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "pay_medical_bill",
         "enrich_boundary": {
@@ -2315,6 +2529,21 @@
             "inpatient",
             "pharmacy"
           ],
+          "choice_aliases": {
+            "outpatient": [
+              "门诊",
+              "门诊报销"
+            ],
+            "inpatient": [
+              "住院",
+              "住院报销"
+            ],
+            "pharmacy": [
+              "药店",
+              "买药",
+              "药房"
+            ]
+          },
           "free_text": false,
           "prompt": "请提供理赔类型"
         },
@@ -2333,6 +2562,7 @@
       "risk": "high",
       "tool": "submit_insurance_claim",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "submit_insurance_claim",
         "enrich_boundary": {
@@ -2395,6 +2625,7 @@
       "risk": "low",
       "tool": "query_claim_status",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "query_claim_status",
         "enriched_by": "llm",
@@ -2460,6 +2691,7 @@
       "risk": "medium",
       "tool": "add_family_member",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "add_family_member",
         "enrich_boundary": {
@@ -2534,6 +2766,7 @@
       "risk": "medium",
       "tool": "record_allergy",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "record_allergy",
         "enrich_boundary": {
@@ -2596,6 +2829,7 @@
       "risk": "low",
       "tool": "query_allergies",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "query_allergies",
         "enrich_boundary": {
@@ -2659,6 +2893,7 @@
       "risk": "low",
       "tool": "create_health_plan",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "create_health_plan",
         "enrich_boundary": {
@@ -2705,6 +2940,7 @@
       "risk": "low",
       "tool": "query_consultation_history",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "query_consultation_history",
         "enrich_boundary": {
@@ -2765,6 +3001,25 @@
             "lab_report",
             "other"
           ],
+          "choice_aliases": {
+            "metric": [
+              "健康指标",
+              "指标记录",
+              "体征数据"
+            ],
+            "medical_record": [
+              "病历",
+              "病历记录"
+            ],
+            "lab_report": [
+              "化验单",
+              "检验报告"
+            ],
+            "other": [
+              "其他",
+              "其它"
+            ]
+          },
           "free_text": false,
           "prompt": "请提供要删除的记录类型"
         }
@@ -2772,6 +3027,7 @@
       "risk": "high",
       "tool": "delete_health_record",
       "rule_fast_path": "exact",
+      "group": null,
       "metadata": {
         "imported_from_tool": "delete_health_record",
         "enrich_boundary": {

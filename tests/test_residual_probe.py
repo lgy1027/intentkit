@@ -52,7 +52,7 @@ class TestSixMisses(unittest.TestCase):
         self.assertEqual(r.intents[0].action, Action.EXECUTE)
         self.assertEqual(r.intents[1].action, Action.CONFIRM)
         self.assertEqual(r.intents[1].slots.get("order_id"), "AB123456")
-        self.assertIn("申请退款", r.clarify_question)
+        self.assertIn("申请退款", r.intents[1].clarify_question)
 
     def test_refund_confirm_affirm_and_deny(self):
         eng = engine("vertical-service")
@@ -74,7 +74,7 @@ class TestSixMisses(unittest.TestCase):
         self.assertEqual([s.intent for s in r.intents],
                          ["product_consult", "apply_refund"])
         self.assertEqual(r.intents[1].action, Action.CLARIFY)
-        self.assertIn("是不是还想申请退款", r.clarify_question)
+        self.assertIn("是不是还想申请退款", r.intents[1].clarify_question)
 
 
 class TestCounterexamples(unittest.TestCase):

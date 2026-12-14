@@ -53,9 +53,13 @@ def fake_payload(intent="play_music", confidence=0.9, slots=None):
 
 
 def summary(result):
+    # Envelope nonce/exp/_sig are per-issuance randoms; parity is
+    # about the conversational content they wrap.
+    state = {k: v for k, v in result.next_state.items()
+             if k not in ("nonce", "exp", "_sig")}
     return (
         result.intent, result.action, result.slots,
-        result.missing_slots, result.next_state,
+        result.missing_slots, state,
     )
 
 

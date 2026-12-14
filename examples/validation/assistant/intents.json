@@ -63,6 +63,23 @@
             "weekly",
             "monthly"
           ],
+          "choice_aliases": {
+            "none": [
+              "不重复",
+              "只一次"
+            ],
+            "daily": [
+              "每天",
+              "每日"
+            ],
+            "weekly": [
+              "每周",
+              "每星期"
+            ],
+            "monthly": [
+              "每月"
+            ]
+          },
           "free_text": false,
           "prompt": null
         }
@@ -70,6 +87,7 @@
       "risk": "low",
       "tool": "create_reminder",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "create_reminder",
         "enrich_boundary": {
@@ -132,6 +150,7 @@
       "risk": "low",
       "tool": "list_reminders",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "list_reminders",
         "enrich_boundary": {
@@ -206,6 +225,7 @@
       "risk": "high",
       "tool": "delete_reminder",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "delete_reminder",
         "enrich_boundary": {
@@ -312,6 +332,7 @@
       "risk": "medium",
       "tool": "create_calendar_event",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "create_calendar_event",
         "enrich_boundary": {
@@ -384,6 +405,7 @@
       "risk": "low",
       "tool": "query_calendar",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "query_calendar",
         "enrich_boundary": {
@@ -457,6 +479,7 @@
       "risk": "medium",
       "tool": "reschedule_calendar_event",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "reschedule_calendar_event",
         "enrich_boundary": {
@@ -531,6 +554,7 @@
       "risk": "high",
       "tool": "delete_calendar_event",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "delete_calendar_event",
         "enrich_boundary": {
@@ -615,6 +639,7 @@
       "risk": "medium",
       "tool": "send_email",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "send_email",
         "enrich_boundary": {
@@ -700,6 +725,7 @@
       "risk": "low",
       "tool": "draft_email",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "draft_email",
         "enrich_boundary": {
@@ -773,6 +799,7 @@
       "risk": "low",
       "tool": "search_email",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "search_email",
         "enrich_boundary": {
@@ -844,6 +871,7 @@
       "risk": "medium",
       "tool": "send_message",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "send_message",
         "enrich_boundary": {
@@ -905,6 +933,7 @@
       "risk": "low",
       "tool": "search_contacts",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "search_contacts",
         "enrich_boundary": {
@@ -987,6 +1016,7 @@
       "risk": "medium",
       "tool": "add_contact",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "add_contact",
         "enrich_boundary": {
@@ -1068,6 +1098,22 @@
             "normal",
             "high"
           ],
+          "choice_aliases": {
+            "low": [
+              "低",
+              "低优先级"
+            ],
+            "normal": [
+              "普通",
+              "一般",
+              "中"
+            ],
+            "high": [
+              "高",
+              "紧急",
+              "高优先级"
+            ]
+          },
           "free_text": false,
           "prompt": null
         }
@@ -1075,6 +1121,7 @@
       "risk": "low",
       "tool": "create_todo",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "create_todo",
         "enrich_boundary": {
@@ -1134,6 +1181,20 @@
             "completed",
             "all"
           ],
+          "choice_aliases": {
+            "pending": [
+              "待办",
+              "未完成"
+            ],
+            "completed": [
+              "已完成",
+              "完成了"
+            ],
+            "all": [
+              "全部",
+              "所有"
+            ]
+          },
           "free_text": false,
           "prompt": null
         },
@@ -1152,6 +1213,7 @@
       "risk": "low",
       "tool": "list_todos",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "list_todos",
         "enrich_boundary": {
@@ -1214,6 +1276,7 @@
       "risk": "low",
       "tool": "complete_todo",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "complete_todo",
         "enrich_boundary": {
@@ -1276,6 +1339,7 @@
       "risk": "high",
       "tool": "delete_todo",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "delete_todo",
         "enriched_by": "llm",
@@ -1341,6 +1405,7 @@
       "risk": "low",
       "tool": "create_note",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "create_note",
         "enrich_boundary": {
@@ -1404,6 +1469,7 @@
       "risk": "low",
       "tool": "search_notes",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "search_notes",
         "enrich_boundary": {
@@ -1466,6 +1532,7 @@
       "risk": "high",
       "tool": "delete_note",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "delete_note",
         "enrich_boundary": {
@@ -1529,6 +1596,7 @@
       "risk": "low",
       "tool": "web_search",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "web_search",
         "enrich_boundary": {
@@ -1602,6 +1670,7 @@
       "risk": "low",
       "tool": "get_weather",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "get_weather",
         "enrich_boundary": {
@@ -1672,6 +1741,25 @@
             "sports",
             "entertainment"
           ],
+          "choice_aliases": {
+            "top": [
+              "头条",
+              "要闻"
+            ],
+            "tech": [
+              "科技"
+            ],
+            "finance": [
+              "财经",
+              "金融"
+            ],
+            "sports": [
+              "体育"
+            ],
+            "entertainment": [
+              "娱乐"
+            ]
+          },
           "free_text": false,
           "prompt": null
         }
@@ -1679,6 +1767,7 @@
       "risk": "low",
       "tool": "get_news",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "get_news",
         "enrich_boundary": {
@@ -1751,6 +1840,36 @@
             "de",
             "es"
           ],
+          "choice_aliases": {
+            "en": [
+              "英文",
+              "英语"
+            ],
+            "zh": [
+              "中文",
+              "汉语"
+            ],
+            "ja": [
+              "日语",
+              "日文"
+            ],
+            "ko": [
+              "韩语",
+              "韩文"
+            ],
+            "fr": [
+              "法语",
+              "法文"
+            ],
+            "de": [
+              "德语",
+              "德文"
+            ],
+            "es": [
+              "西班牙语",
+              "西语"
+            ]
+          },
           "free_text": false,
           "prompt": "请提供目标语言代码"
         }
@@ -1758,6 +1877,7 @@
       "risk": "low",
       "tool": "translate_text",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "translate_text",
         "enrich_boundary": {
@@ -1818,6 +1938,7 @@
       "risk": "low",
       "tool": "summarize_text",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "summarize_text",
         "enrich_boundary": {
@@ -1897,6 +2018,20 @@
             "medium",
             "long"
           ],
+          "choice_aliases": {
+            "short": [
+              "短",
+              "简短"
+            ],
+            "medium": [
+              "中等",
+              "中"
+            ],
+            "long": [
+              "长",
+              "详细"
+            ]
+          },
           "free_text": false,
           "prompt": null
         }
@@ -1904,6 +2039,7 @@
       "risk": "low",
       "tool": "write_text",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "write_text",
         "enrich_boundary": {
@@ -1988,6 +2124,7 @@
       "risk": "low",
       "tool": "search_flights",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "search_flights",
         "enrich_boundary": {
@@ -2083,6 +2220,7 @@
       "risk": "high",
       "tool": "book_flight",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "book_flight",
         "enrich_boundary": {
@@ -2167,6 +2305,7 @@
       "risk": "low",
       "tool": "search_hotels",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "search_hotels",
         "enrich_boundary": {
@@ -2251,6 +2390,7 @@
       "risk": "high",
       "tool": "book_hotel",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "book_hotel",
         "enrich_boundary": {
@@ -2335,6 +2475,7 @@
       "risk": "low",
       "tool": "query_train",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "query_train",
         "enrich_boundary": {
@@ -2407,6 +2548,7 @@
       "risk": "high",
       "tool": "hail_ride",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "hail_ride",
         "enrich_boundary": {
@@ -2475,6 +2617,25 @@
             "transit",
             "cycling"
           ],
+          "choice_aliases": {
+            "driving": [
+              "开车",
+              "驾车"
+            ],
+            "walking": [
+              "步行",
+              "走路"
+            ],
+            "transit": [
+              "公交",
+              "坐公交",
+              "公共交通"
+            ],
+            "cycling": [
+              "骑行",
+              "骑车"
+            ]
+          },
           "free_text": false,
           "prompt": null
         }
@@ -2482,6 +2643,7 @@
       "risk": "low",
       "tool": "navigate_to",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "navigate_to",
         "enrich_boundary": {
@@ -2563,6 +2725,7 @@
       "risk": "low",
       "tool": "search_restaurants",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "search_restaurants",
         "enrich_boundary": {
@@ -2647,6 +2810,7 @@
       "risk": "medium",
       "tool": "book_restaurant",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "book_restaurant",
         "enrich_boundary": {
@@ -2718,6 +2882,7 @@
       "risk": "high",
       "tool": "order_food",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "order_food",
         "enrich_boundary": {
@@ -2791,6 +2956,33 @@
             "entertainment",
             "other"
           ],
+          "choice_aliases": {
+            "food": [
+              "餐饮",
+              "吃饭",
+              "美食"
+            ],
+            "transport": [
+              "交通",
+              "出行"
+            ],
+            "shopping": [
+              "购物",
+              "买东西"
+            ],
+            "housing": [
+              "住房",
+              "房租"
+            ],
+            "entertainment": [
+              "娱乐",
+              "休闲"
+            ],
+            "other": [
+              "其他",
+              "其它"
+            ]
+          },
           "free_text": false,
           "prompt": null
         },
@@ -2809,6 +3001,7 @@
       "risk": "low",
       "tool": "record_expense",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "record_expense",
         "enrich_boundary": {
@@ -2867,6 +3060,24 @@
             "this_month",
             "last_month"
           ],
+          "choice_aliases": {
+            "today": [
+              "今天",
+              "今日"
+            ],
+            "this_week": [
+              "这周",
+              "本周"
+            ],
+            "this_month": [
+              "这个月",
+              "本月"
+            ],
+            "last_month": [
+              "上个月",
+              "上月"
+            ]
+          },
           "free_text": false,
           "prompt": null
         },
@@ -2885,6 +3096,33 @@
             "entertainment",
             "other"
           ],
+          "choice_aliases": {
+            "food": [
+              "餐饮",
+              "吃饭",
+              "美食"
+            ],
+            "transport": [
+              "交通",
+              "出行"
+            ],
+            "shopping": [
+              "购物",
+              "买东西"
+            ],
+            "housing": [
+              "住房",
+              "房租"
+            ],
+            "entertainment": [
+              "娱乐",
+              "休闲"
+            ],
+            "other": [
+              "其他",
+              "其它"
+            ]
+          },
           "free_text": false,
           "prompt": null
         }
@@ -2892,6 +3130,7 @@
       "risk": "low",
       "tool": "query_expenses",
       "rule_fast_path": "guarded",
+      "group": null,
       "metadata": {
         "imported_from_tool": "query_expenses",
         "enrich_boundary": {
@@ -2952,6 +3191,30 @@
             "phone",
             "credit_card"
           ],
+          "choice_aliases": {
+            "water": [
+              "水费"
+            ],
+            "electricity": [
+              "电费"
+            ],
+            "gas": [
+              "燃气费",
+              "煤气费"
+            ],
+            "internet": [
+              "网费",
+              "宽带费"
+            ],
+            "phone": [
+              "话费",
+              "手机费"
+            ],
+            "credit_card": [
+              "信用卡",
+              "还信用卡"
+            ]
+          },
           "free_text": false,
           "prompt": "请提供账单类型"
         },
@@ -2970,6 +3233,7 @@
       "risk": "high",
       "tool": "pay_bill",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "pay_bill",
         "enrich_boundary": {
@@ -3043,6 +3307,7 @@
       "risk": "low",
       "tool": "play_music",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "play_music",
         "enrich_boundary": {
@@ -3101,6 +3366,24 @@
             "curtain",
             "water_heater"
           ],
+          "choice_aliases": {
+            "light": [
+              "灯",
+              "灯光"
+            ],
+            "air_conditioner": [
+              "空调"
+            ],
+            "tv": [
+              "电视"
+            ],
+            "curtain": [
+              "窗帘"
+            ],
+            "water_heater": [
+              "热水器"
+            ]
+          },
           "free_text": false,
           "prompt": "请提供设备类型"
         },
@@ -3118,6 +3401,26 @@
             "open",
             "close"
           ],
+          "choice_aliases": {
+            "turn_on": [
+              "打开",
+              "开"
+            ],
+            "turn_off": [
+              "关闭",
+              "关"
+            ],
+            "set_temperature": [
+              "调温度",
+              "设置温度"
+            ],
+            "open": [
+              "拉开"
+            ],
+            "close": [
+              "拉上"
+            ]
+          },
           "free_text": false,
           "prompt": "请提供控制动作"
         },
@@ -3136,6 +3439,7 @@
       "risk": "medium",
       "tool": "control_smart_home",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "control_smart_home",
         "enrich_boundary": {
@@ -3204,6 +3508,23 @@
             "weekdays",
             "weekends"
           ],
+          "choice_aliases": {
+            "none": [
+              "不重复",
+              "只一次"
+            ],
+            "daily": [
+              "每天",
+              "每日"
+            ],
+            "weekdays": [
+              "工作日",
+              "周一到周五"
+            ],
+            "weekends": [
+              "周末"
+            ]
+          },
           "free_text": false,
           "prompt": null
         }
@@ -3211,6 +3532,7 @@
       "risk": "low",
       "tool": "set_alarm",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "set_alarm",
         "enrich_boundary": {
@@ -3286,6 +3608,7 @@
       "risk": "low",
       "tool": "start_timer",
       "rule_fast_path": true,
+      "group": null,
       "metadata": {
         "imported_from_tool": "start_timer",
         "enrich_boundary": {

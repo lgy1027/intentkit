@@ -131,3 +131,21 @@ intent/slots/action），指标：子意图召回率、精确率（多重集匹�
   fallback 时的无连接词第二请求仍可能漏检——此时用户已被追问，
   不是静默执行，属已知边界。词干信号要求唯一映射，多意图共享
   同一动词首字时不靠词干猜。
+
+## 队头独立门控（2026-12-14，Gemini 对齐）
+
+- 顶层 `intent/action/slots/missing_slots/clarify_question` 只看
+  `queue[0]`：队头可 execute 时，即使队尾待 confirm/clarify，
+  顶层也是 execute，队尾的确认/追问只挂在它自己的子意图上，
+  不再污染队头（旧行为顶层取第一个阻塞项的 action）。
+- 子意图带 `status`：`pending` / `in_flight`（已交付 execute、
+  未收到完成信号）/ `completed` / `fallback`（明示未履行）。
+- 队列深度封顶 3：超出项降级为明示 `fallback` 子意图并记
+  `metadata["queue_overflow"]`，永不静默丢弃。
+- `next_state["queue"]` 暴露 `remaining`（待处理长度）、
+  `in_flight`（id 列表）、`depth`；`metadata` 同步
+  `queue_remaining/queue_in_flight/queue_completed/unfulfilled`。
+- 推进信号：宿主执行完后以空文本 + `metadata={"queue_done":
+  [sub_id...]}` 或 `{"queue_advance": true}` 回报完成；用户说
+  「看完了/接下来/继续」等推进语时，in_flight 项记 completed
+  并推进到下一项。

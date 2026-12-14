@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import os
+import warnings
 from typing import Callable
 
 from ..engine import Engine
@@ -25,6 +26,13 @@ def make_wsgi_app(engine: Engine) -> Callable:
         secret = os.environ.get("INTENTKIT_STATE_SECRET", "")
         if secret:
             engine.set_state_secret(secret)
+        else:
+            warnings.warn(
+                "intentkit adapter serving WITHOUT a state secret: "
+                "client-supplied state is trusted as-is and can be "
+                "forged. Set INTENTKIT_STATE_SECRET (long random "
+                "value) in production.",
+                UserWarning, stacklevel=2)
     def app(environ, start_response):
         path = environ.get("PATH_INFO", "/")
         method = environ.get("REQUEST_METHOD", "GET")

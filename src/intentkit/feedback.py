@@ -146,12 +146,16 @@ def build_log_entry(
     result: RecognitionResult,
     latency_ms: float,
     mask_fn: Optional[MaskFn] = None,
+    namespace: Optional[str] = None,
 ) -> dict[str, Any]:
     """One recognition log entry (JSON-ready). ``id`` is what the
     caller passes back to ``Engine.report_outcome``; the Engine also
     stamps it into ``result.metadata["log_id"]``."""
     entry: dict[str, Any] = {
         "kind": LOG_KIND_RECOGNITION,
+        # Forced namespace tag: log-feedback streams of different
+        # namespaces must never mix (enrich backfill is per-space).
+        "namespace": namespace or "default",
         "id": uuid.uuid4().hex,
         "ts": _now_iso(),
         "text": _mask_value(text, mask_fn),
@@ -211,6 +215,7 @@ def build_feedback_entry(
     outcome: Outcome,
     correct_intent: Optional[str] = None,
     note: Optional[str] = None,
+    namespace: Optional[str] = None,
 ) -> dict[str, Any]:
     entry: dict[str, Any] = {
         "kind": LOG_KIND_FEEDBACK,
@@ -218,6 +223,7 @@ def build_feedback_entry(
         "log_id": log_id,
         "ts": _now_iso(),
         "outcome": outcome.value,
+        "namespace": namespace or "default",
     }
     if correct_intent is not None:
         entry["correct_intent"] = correct_intent

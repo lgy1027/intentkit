@@ -29,8 +29,8 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from intentkit import (
     Engine, LLMRecognizer, RuleRecognizer, Taxonomy, import_tools,
-    resolve_groups,
 )
+from intentkit.groups import resolve_groups
 from intentkit.tools import (
     evaluate, evaluate_async, grade_rule_fast_path, load_dataset)
 from intentkit.tools.enrich import enrich_taxonomy
@@ -135,13 +135,24 @@ def classify_failure(ex: dict, pred, action: str) -> str:
 
 
 def run_dialogues(engine_factory, dialogues, concurrency=1):
+    # Gold convention (2026-12-14, Gemini-aligned): a cancel/reject
+    # turn that ends the flow is gold intent=None + action=fallback
+    # (the framework contract: cancelled -> no intent). Earlier
+    # datasets labelled the original intent there, understating the
+    # whole-dialogue pass rate (153/320 reported vs 197/320=61.6%
+    # real). Turns may carry context_entities (host-projected tool
+    # results) passed through as metadata.
     def one(dlg):
         engine = engine_factory()
         state = None
         turns = []
         for turn in dlg["turns"]:
             t0 = time.time()
-            r = engine.recognize(turn["text"], state=state)
+            metadata = {}
+            if turn.get("context_entities"):
+                metadata["context_entities"] = turn["context_entities"]
+            r = engine.recognize(turn["text"], state=state,
+                                 metadata=metadata or None)
             latency_ms = round((time.time() - t0) * 1000, 1)
             state = r.next_state
             ok = (r.intent == turn.get("intent")

@@ -77,7 +77,9 @@ class TestQueue(unittest.TestCase):
             "查一下日历，顺便订一张明天去北京的机票")
         self.assertEqual([s.intent for s in r.intents],
                          ["check_calendar", "book_flight"])
-        self.assertEqual(r.action, Action.CLARIFY)
+        # Head executes; tail clarify gates only itself.
+        self.assertEqual(r.action, Action.EXECUTE)
+        self.assertEqual(r.intents[1].action, Action.CLARIFY)
         self.assertIn("queue", r.next_state)
         r2 = self.general.recognize("上海", state=r.next_state)
         self.assertEqual(r2.intents[0].intent, "book_flight")
@@ -145,8 +147,13 @@ class TestHighRisk(unittest.TestCase):
             "查一下我的订单AB123456，顺便申请退货AB123456")
         self.assertEqual(r.intents[0].action, Action.EXECUTE)
         self.assertEqual(r.intents[1].action, Action.CONFIRM)
-        self.assertEqual(r.action, Action.CONFIRM)
-        self.assertIn("退款", r.clarify_question)
+        # Head-independent gating: the EXECUTE head is the top-level
+        # action; the high-risk tail confirms when it becomes head.
+        self.assertEqual(r.action, Action.EXECUTE)
+        self.assertIsNone(r.clarify_question)
+        self.assertIn("退款", r.intents[1].clarify_question)
+        self.assertEqual(r.intents[0].status, "in_flight")
+        self.assertEqual(r.next_state["queue"]["remaining"], 1)
 
     def test_confirm_deny_isolated(self):
         r = self.vertical.recognize(

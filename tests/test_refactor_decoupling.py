@@ -135,8 +135,10 @@ class StateVersionTest(unittest.TestCase):
         state = result.next_state
         self.assertEqual(state["v"], 1)
         self.assertEqual(state["context"]["awaiting_slot"], "song")
-        # No flat mirror: only v/context(/queue/_sig) at top level.
-        self.assertEqual(set(state), {"v", "context"})
+        # No flat mirror: envelope + context(/queue/_sig) only.
+        self.assertEqual(
+            set(state),
+            {"v", "ns", "schema_hash", "exp", "nonce", "context"})
 
     def test_empty_state_stays_empty(self):
         engine = Engine(voice_taxonomy())

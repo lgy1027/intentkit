@@ -10,13 +10,14 @@ from .base import (
     Recognizer,
     StageResult,
 )
-from .llm import AsyncChatFn, ChatFn, LLMRecognizer
+from .llm import AsyncChatFn, CallBudgetExceeded, ChatFn, LLMRecognizer
 from .rule import RuleRecognizer
 
 __all__ = [
     "AsyncChatFn",
     "AsyncRecognizer",
     "Calibrator",
+    "CallBudgetExceeded",
     "ChatFn",
     "FastPathRecognizer",
     "LLMRecognizer",

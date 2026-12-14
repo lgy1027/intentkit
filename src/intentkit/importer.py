@@ -61,6 +61,67 @@ def normalize_intent_name(tool_name: str) -> str:
 
 _FORMAT_TYPES = {"date": "date", "date-time": "datetime", "time": "time"}
 
+# Declared-required fields that are explanatory rather than
+# action-defining: imported as soft_required (never block
+# execute/confirm). Import-time tiering only -- the runtime
+# confirm gate is never bypassed for hard-required slots.
+_SOFT_REQUIRED_NAMES = frozenset({
+    "reason", "remark", "remarks", "note", "notes", "comment",
+    "comments", "memo", "explanation",
+})
+_SOFT_REQUIRED_SUFFIXES = ("_reason", "_remark", "_note", "_comment")
+
+
+def _is_soft_required(param: str) -> bool:
+    name = param.lower()
+    return name in _SOFT_REQUIRED_NAMES or name.endswith(
+        _SOFT_REQUIRED_SUFFIXES)
+
+
+def _choice_aliases(prop: dict, enum, description: str) -> dict:
+    """Enum code -> surface aliases from schema labels or
+    description pairs (annual=年假 / annual（年假）/ 年假(annual)).
+    Generated aliases from enrich merge on top of these."""
+    if not enum:
+        return {}
+    choices = [str(c) for c in enum]
+    aliases: dict[str, list[str]] = {}
+
+    def add(code: str, surface: object) -> None:
+        if code not in choices or not isinstance(surface, str):
+            return
+        surface = surface.strip(" \t，,、;；/()（）")
+        if surface and surface != code \
+                and surface not in aliases.setdefault(code, []):
+            aliases[code].append(surface)
+
+    for key in ("choice_aliases", "x-enum-labels", "enum_labels",
+                "enumLabels"):
+        labels = prop.get(key)
+        if isinstance(labels, dict):
+            for code, surface in labels.items():
+                if isinstance(surface, (list, tuple)):
+                    for item in surface:
+                        add(str(code), item)
+                else:
+                    add(str(code), surface)
+    descriptions = prop.get("enumDescriptions") or prop.get(
+        "enum_descriptions")
+    if isinstance(descriptions, (list, tuple)):
+        for code, surface in zip(choices, descriptions):
+            add(code, surface)
+    if description:
+        for code in choices:
+            esc = re.escape(code)
+            for pattern in (
+                    rf"{esc}\s*[=：:]\s*([^\s，,、;；/()（）]+)",
+                    rf"{esc}\s*[（(]([^)）]+)[)）]",
+                    rf"([^\s，,、;；/()（）]+)\s*[（(]{esc}[)）]"):
+                for match in re.finditer(pattern, description):
+                    add(code, match.group(1))
+    return {code: surfaces for code, surfaces in aliases.items()
+            if surfaces}
+
 
 def _infer_slot_type(prop: dict, enum) -> str:
     """JSON Schema type/format -> slot type. Unknown shapes stay
@@ -148,17 +209,33 @@ def tool_to_intent(tool: dict) -> IntentSpec:
             warnings.append(f"parameter {param!r}: enum is not a list; ignored")
             enum = None
         slot_type = _infer_slot_type(prop, enum)
+        default = prop.get("default")
+        if default is not None and not isinstance(
+                default, (str, int, float, bool)):
+            warnings.append(
+                f"parameter {param!r}: non-scalar default ignored")
+            default = None
+        declared_required = param in required
+        # Required tiering at import: defaulted and explanatory
+        # fields are soft (non-blocking); everything else declared
+        # required stays hard and keeps full clarify/confirm gating.
+        soft = declared_required and (
+            default is not None or _is_soft_required(param))
         slots.append(SlotSpec(
             name=param,
             description=param_desc,
-            required=param in required,
+            required=declared_required,
+            soft_required=soft,
+            default=default,
             type=slot_type,
             choices=[str(c) for c in enum] if enum else None,
+            choice_aliases=_choice_aliases(prop, enum, param_desc),
             # Free-text string params can be filled by a whole reply when
             # the engine is explicitly waiting for them (multi-turn).
             # Typed params fill via the type extractor / normalization.
             free_text=slot_type == "string",
-            prompt=f"请提供{param_desc or param}" if param in required else None,
+            prompt=f"请提供{param_desc or param}"
+            if declared_required and not soft else None,
         ))
 
     # Required parameters absent from properties must not vanish
@@ -186,8 +263,8 @@ def tool_to_intent(tool: dict) -> IntentSpec:
         )
         group = None
 
-    # Required slots first: they drive the clarify order.
-    slots.sort(key=lambda s: not s.required)
+    # Hard-required slots first: they drive the clarify order.
+    slots.sort(key=lambda s: (not s.blocking, not s.required))
     metadata: dict[str, Any] = {META_IMPORTED_FROM_TOOL: name}
     if warnings:
         metadata[META_IMPORT_WARNINGS] = warnings

@@ -51,7 +51,7 @@ class ResidualProbe:
     def applies(self, text, result) -> bool:
         if len(text.strip()) < 6 or not result.intent:
             return False
-        if result.action == Action.EXECUTE:
+        if result.action in (Action.EXECUTE, Action.CONFIRM):
             return True
         if result.action == Action.CLARIFY \
                 and self.policy.is_ambiguous(result.candidates):
@@ -111,13 +111,42 @@ class ResidualProbe:
         primary_start = min((s for s, _e in match_spans), default=None)
         return covered, primary_start
 
-    def signals(self, text, result) -> list[ResidualSignal]:
+    def signals(self, text, result, allowed=None) -> list[ResidualSignal]:
+        """Tightened trigger (P95 B): a confident execute/confirm
+        only probes on strong signals (example/pattern/verb keyword
+        /stem, strength>=2) -- a lone noun keyword in the residual
+        is usually the primary request's object, and trialling it
+        cost a full segment recognition. Weak signals still probe
+        an ambiguous clarify, where the "ambiguity" may really be
+        two requests. Signals are deduped by split point."""
         if not self.applies(text, result):
             return []
         covered, primary_start = self._covered_spans(text, result)
-        return find_residual_signals(
-            text, self.taxonomy.all(), result.intent, covered,
-            primary_start)
+        specs = self.taxonomy.all()
+        if allowed is not None:
+            specs = [spec for spec in specs if spec.name in allowed]
+        found = find_residual_signals(
+            text, specs, result.intent, covered, primary_start)
+        if result.action in (Action.EXECUTE, Action.CONFIRM):
+            found = [s for s in found if s.strong]
+        best: dict[int, ResidualSignal] = {}
+        for sig in found:
+            left = text[:sig.split_at].strip(" ，,。；;")
+            right = text[sig.split_at:].strip(" ，,。；;")
+            if len(left) < 2 or len(right) < 3:
+                continue
+            residual = right if sig.side == "after" else left
+            if sig.kind not in ("example", "stem") and not \
+                    self._residual_request_like(residual, sig):
+                # Slot fragment / noun mention ("订单CD223344"):
+                # trialling it spent a segment recognition only to
+                # reject it in validation (P95 tail).
+                continue
+            if sig.split_at not in best or \
+                    sig.strength > best[sig.split_at].strength:
+                best[sig.split_at] = sig
+        return sorted(best.values(),
+                      key=lambda s: (-s.strength, s.split_at))
 
     def _residual_request_like(self, segment, signal) -> bool:
         return self._segment_request_like(segment, signal.intent)
@@ -239,23 +268,43 @@ class ResidualProbe:
             if right.intent == result.intent else (part, result)
         return [synthetic, primary_entry]
 
-    def expand_gen(self, part, result, probe, depth, notes):
+    def expand_gen(self, part, result, probe, depth, notes, allowed=None):
         """Generator: yields segment text to recognize, receives the
         single-intent result. Sync/async drivers in the Engine fulfil
-        the yields, so one implementation serves both paths."""
+        the yields, so one implementation serves both paths.
+
+        Whole-first (P95 B): ``result`` already recognized the whole
+        utterance, so only the uncovered segment is recognized --
+        the residual segment when the whole picked the primary
+        intent, or the primary segment when the whole picked the
+        signal intent. At most two signals are trialled."""
         if not probe or depth >= 2:
             return [(part, result)]
-        signals = self.signals(part, result)
+        signals = self.signals(part, result, allowed)
         if not signals:
             return [(part, result)]
         downgrade = None
-        for signal in signals[:4]:
+        for signal in signals[:2]:
             left_text = part[:signal.split_at].strip(" ，,。；;")
             right_text = part[signal.split_at:].strip(" ，,。；;")
             if len(left_text) < 2 or len(right_text) < 2:
                 continue
-            left = yield left_text
-            right = yield right_text
+            residual_is_right = signal.side == "after"
+            if result.intent == signal.intent:
+                # Whole picked the signal intent; its slots belong
+                # to whichever side it matched (for a same-intent
+                # compound, the primary side). Recognize the
+                # residual segment and assign the whole result to
+                # the primary side; validation still requires the
+                # residual to confirm the signal intent.
+                segment_result = yield right_text
+                left, right = (result, segment_result) \
+                    if residual_is_right else (result, segment_result)
+            else:
+                uncovered = right_text if residual_is_right else left_text
+                segment_result = yield uncovered
+                left, right = (result, segment_result) \
+                    if residual_is_right else (segment_result, result)
             if self._accept_split(
                     signal, left_text, right_text, left, right,
                     result.intent):
@@ -263,12 +312,17 @@ class ResidualProbe:
                     "signal_intent": signal.intent,
                     "evidence": signal.evidence, "kind": signal.kind,
                     "split_at": signal.split_at, "outcome": "split"})
-                left_entries = yield from self.expand_gen(
-                    left_text, left, probe, depth + 1, notes)
+                # Only the freshly recognized segment may hide a
+                # further request; the whole-mapped side re-probing
+                # re-fires the same signal (duplicate trial).
+                if segment_result is left:
+                    left_entries = yield from self.expand_gen(
+                        left_text, left, probe, depth + 1, notes, allowed)
+                    return left_entries + [(right_text, right)]
                 right_entries = yield from self.expand_gen(
-                    right_text, right, probe, depth + 1, notes)
-                return left_entries + right_entries
-            if downgrade is None:
+                    right_text, right, probe, depth + 1, notes, allowed)
+                return [(left_text, left)] + right_entries
+            if downgrade is None and result.intent != signal.intent:
                 downgrade = (signal, left_text, right_text, left, right)
         if downgrade is not None:
             entries = self._downgrade_entries(

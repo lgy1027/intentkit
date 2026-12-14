@@ -53,7 +53,10 @@ two are not one-to-one.
 ## Quick start
 
 ```bash
-pip install intentkit        # or from source: pip install .
+# NOTE: "intentkit" on PyPI is a different project (see
+# docs/PACKAGE-NAME.md); this project is not on PyPI yet.
+pip install git+https://github.com/lgy1027/intentkit.git
+# or from a clone: pip install .
 ```
 
 Minimal example (rule backend, zero dependencies):

@@ -106,12 +106,15 @@ SYSTEM_PROMPT = """你为意图识别框架生成规则匹配素材。给定一�
   不要通用词(帮我/请/一下/我要),不要跨领域泛词(东西/事情/问题);
 - slot_patterns:仅当槽位是编号/邮箱/电话/日期等结构化值时,给该槽位
   一个正则(一个捕获组),否则给空对象。正则不要过拟合到某条示例;
+- choice_aliases:槽位带英文枚举可选值时,给每个 code 1-3 个用户
+  口语里会说的中文说法(如 annual->年假, economy->经济舱),
+  格式 {"槽位名":{"code":["中文说法"]}};没有枚举槽位给空对象;
 - boundary:若给了"近义意图"列表,写一句与每个近义意图的区分边界,
   格式"与<意图名>的区别:<什么情况用本意图,什么情况用对方>",
   多个用分号隔开,总长不超过 120 字;没有近义意图时给空字符串。
 严格避开"其它意图"列表里意图的说法和关键词,不要生成会与它们混淆的素材。
 只输出 JSON,不要解释。格式:
-{"examples":["..."],"keywords":["..."],"slot_patterns":{"槽位名":"正则"},"boundary":"..."}"""
+"{"examples":["..."],"keywords":["..."],"slot_patterns":{"槽位名":"正则"},"choice_aliases":{"槽位名":{"code":["中文"]}},"boundary":"..."}"""
 
 # Marker for the generated near-synonym boundary clause appended to
 # IntentSpec.description. Re-enrichment replaces the marked segment
@@ -178,6 +181,7 @@ class IntentEnrichReport:
     examples_added: int = 0
     keywords_added: int = 0
     slot_patterns_added: int = 0
+    choice_aliases_added: int = 0
     keywords_mined: int = 0
     boundary_added: bool = False
     dropped: list[str] = field(default_factory=list)
@@ -327,9 +331,12 @@ def _build_prompt(
     if spec.slots:
         lines.append("槽位:")
         for s in spec.slots:
-            req = "必填" if s.required else "可选"
+            req = "必填" if s.blocking else "可选"
+            choices = (" 可选值:" + "/".join(s.choices[:10])
+                       if s.choices else "")
             lines.append(
-                f"- {s.name}({req}, 类型:{s.type}) {s.description}")
+                f"- {s.name}({req}, 类型:{s.type}) "
+                f"{s.description}{choices}")
     neighbors = near_synonyms(spec, taxonomy)
     if neighbors:
         lines.append(
@@ -385,7 +392,7 @@ def _filter_examples(
         if not (2 <= len(ex) <= max_len):
             report.dropped.append(f"example:{ex!r} (length {len(ex)})")
             continue
-        if _norm(ex) in {_norm(e) for e in spec.examples + kept}:
+        if _norm(ex) in {_norm(e) for e in (*spec.examples, *kept)}:
             report.dropped.append(f"example:{ex!r} (duplicate)")
             continue
         clash = next(
@@ -507,6 +514,117 @@ def _filter_slot_patterns(
     return kept
 
 
+def _apply_choice_aliases(
+    raw: object, spec: IntentSpec, report: IntentEnrichReport,
+) -> int:
+    """Merge LLM-generated bilingual enum aliases into the spec.
+    Validated like everything generated: known slot, known code,
+    short surface form, no collision with another code or an
+    alias of a different code. Returns aliases added."""
+    if not isinstance(raw, dict):
+        if raw:
+            report.warnings.append("choice_aliases is not an object; ignored")
+        return 0
+    slots = {s.name: s for s in spec.slots}
+    added = 0
+    for name, mapping in raw.items():
+        slot = slots.get(name) if isinstance(name, str) else None
+        if slot is None or not slot.choices \
+                or not isinstance(mapping, dict):
+            report.dropped.append(
+                f"choice_aliases:{name!r} (unknown/enum-less slot)")
+            continue
+        taken = {}
+        for code, surfaces in (slot.choice_aliases or {}).items():
+            for surface in surfaces:
+                taken[surface.lower()] = code
+        for code, surfaces in mapping.items():
+            if code not in slot.choices:
+                report.dropped.append(
+                    f"choice_alias:{name}.{code!r} (unknown code)")
+                continue
+            if isinstance(surfaces, str):
+                surfaces = [surfaces]
+            if not isinstance(surfaces, (list, tuple)):
+                continue
+            for surface in surfaces[:3]:
+                if not isinstance(surface, str):
+                    continue
+                surface = surface.strip()
+                if not surface or len(surface) > 12 \
+                        or surface == code \
+                        or (surface in slot.choices
+                            and surface != code):
+                    report.dropped.append(
+                        f"choice_alias:{name}.{code}={surface!r} (shape)")
+                    continue
+                owner = taken.get(surface.lower())
+                if owner is not None and owner != code:
+                    report.dropped.append(
+                        f"choice_alias:{name}.{code}={surface!r} "
+                        f"(already alias of {owner})")
+                    continue
+                existing = slot.choice_aliases.setdefault(code, [])
+                if surface not in existing:
+                    existing.append(surface)
+                    taken[surface.lower()] = code
+                    added += 1
+    report.choice_aliases_added += added
+    return added
+
+
+_ALIAS_SYSTEM_PROMPT = """你为意图识别框架生成枚举槽位的中文别名。给定若干槽位
+(意图名.槽位名,槽位说明,可选 code 列表),给每个 code 1-3 个
+用户口语里会说的中文说法(如 annual->年假, economy->经济舱,
+pending_payment->待付款)。说法要短、是用户原话里会出现的词,
+不要解释句。code 本身已是中文时给空数组。
+只输出 JSON:{"意图名.槽位名":{"code":["中文说法"]}}"""
+
+
+def enrich_choice_aliases(
+    taxonomy: Taxonomy, chat: ChatFn, *, batch_size: int = 24,
+) -> dict:
+    """Batch-generate bilingual aliases for every enum slot that
+    lacks them (one LLM call per batch, not per intent) -- the
+    upgrade path for an already-enriched taxonomy whose slots
+    predate alias support. Mutates in place; returns counts."""
+    targets = []
+    for spec in taxonomy.all():
+        for slot in spec.slots:
+            if slot.choices and any(
+                    not (slot.choice_aliases or {}).get(code)
+                    for code in slot.choices):
+                targets.append((spec, slot))
+    added = dropped = calls = 0
+    for start in range(0, len(targets), max(1, batch_size)):
+        batch = targets[start:start + max(1, batch_size)]
+        lines = [
+            f"- {spec.name}.{slot.name}({slot.description}): "
+            + "/".join(slot.choices or [])
+            for spec, slot in batch]
+        try:
+            raw = chat(_ALIAS_SYSTEM_PROMPT, "\n".join(lines))
+            calls += 1
+        except Exception:
+            continue
+        data = _parse(raw)
+        by_key = {f"{spec.name}.{slot.name}": spec
+                  for spec, slot in batch}
+        for key, mapping in data.items():
+            spec = by_key.get(key)
+            if spec is None:
+                continue
+            slot_name = key.rsplit(".", 1)[-1]
+            report = IntentEnrichReport(intent=spec.name)
+            added += _apply_choice_aliases(
+                {slot_name: mapping}, spec, report)
+            dropped += len(report.dropped)
+    if targets:
+        taxonomy.touch()
+    return {"slots": len(targets), "aliases_added": added,
+            "dropped": dropped, "calls": calls}
+
+
 def _apply_generated(
     spec: IntentSpec, taxonomy: Taxonomy, data: dict,
     report: IntentEnrichReport, *,
@@ -531,6 +649,7 @@ def _apply_generated(
         if slot.name in patterns:
             slot.pattern = patterns[slot.name]
             report.slot_patterns_added += 1
+    _apply_choice_aliases(data.get("choice_aliases"), spec, report)
     _apply_boundary(data.get("boundary"), spec, taxonomy, report)
 
 
@@ -1086,6 +1205,15 @@ def _sync_structure(
                 slot.pattern = old.pattern
                 slot.prompt = old.prompt or slot.prompt
                 slot.display_name = old.display_name
+                # Enrich-generated aliases survive a schema refresh;
+                # importer-parsed aliases from the new schema win
+                # on overlap (both merge, deduped).
+                for code, surfaces in (old.choice_aliases or {}).items():
+                    if slot.choices and code in slot.choices:
+                        merged = slot.choice_aliases.setdefault(code, [])
+                        for surface in surfaces:
+                            if surface not in merged:
+                                merged.append(surface)
         # Compare boundary-stripped: a generated boundary clause in
         # the stored description is not a tool-definition change.
         if (strip_boundary(existing.description) != spec.description
