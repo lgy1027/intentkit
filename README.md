@@ -15,20 +15,31 @@
 意图定义在框架里,工具定义在外面,中间一层薄映射——意图是用户想干
 什么,工具是系统怎么干,两者不是一一对应的。
 
-![intentkit v0.4 架构](docs/architecture.png)
+![intentkit 架构](docs/architecture.png)
 
 整体架构核心未变(契约 + 意图定义 + 评估闭环、工具外置、框架
-无状态);v0.4 演进的是生产级边界层:安全(state 信封 /
-allowed_intents / 防重放)、namespace 隔离、原子热更新、P95
-性能。设计理由与 ADR 见 [docs/DESIGN.md](docs/DESIGN.md)。
+无状态)。当前为六步级联流水线:会话短路 → 精确规则 →
+粗筛 Top-K(SetFit / embedding / BM25 / 决策模型可插拔)→
+分层抽参 → LLM 只看 Top-K 兜底 → 状态机执行门,LLM 只兜底、
+前置逐级缩小工具范围。SetFit 前置插件(ONNX)以产物包形式
+随工具集发布,manifest 含 toolset_hash 绑定、hash 漂移自动
+降 gray,router_mode off/shadow/active 三档(默认 shadow);
+每轮 router_decision 日志回流,shadow 分歧样本标注后重训。
+GLiNER 灰区消歧实测淘汰(CPU 延迟约 7s、增量内存约 734MB,
+数量级超标),灰区走 Jev / LLM。设计理由与 ADR 见
+[docs/DESIGN.md](docs/DESIGN.md),流水线定稿与实测见
+[docs/PIPELINE.md](docs/PIPELINE.md)。
 
 ## 特性
 
 - **契约先行**:输入话语 + 上下文状态,输出结构化决策;框架无状态,
   调用方存 `next_state`,可做库、做服务、嵌入任何 Agent;
-- **双后端**:规则快通道(确定性指令,毫秒级)+ LLM 主后端
-  (任意聊天模型包一层 `chat_fn`,框架不 import 任何模型 SDK);
-  embedding / 决策模型 / 级联为可选插件,后端走协议可替换;
+- **级联流水线,LLM 只兜底**:会话短路 → 精确规则 → 粗筛
+  Top-K → 分层抽参 → LLM 只看 Top-K 兜底 → 执行门;
+  SetFit(ONNX,增量内存约 121MB)/ embedding / BM25 /
+  决策模型为 Step 2 可插拔插件,三态结论归插件、阈值自带,
+  引擎只许单向降级;任意聊天模型包一层 `chat_fn`,
+  框架不 import 任何模型 SDK;
 - **多轮上下文**:补槽、改口继承、指代、取消优先、话题切换、
   确认拒绝,状态可 HMAC 签名防伪造;
 - **多意图**:复合请求拆分 + 队列,残余扫描探针保证无连接词
@@ -721,18 +732,26 @@ deprecated 名字:新项目,当前名字与格式就是唯一名字与格式。
   旧形状、frozen 插件。当前格式为唯一格式;
 - **日志回流**:log_sink 记录 + outcome 回传 + 疑似错误筛选/
   标注合并/enrich 回灌闭环(见「日志回流闭环」节);
-- **v0.4.0(当前,生产级边界层)**:Pending 四态裁决、队头独立
+- **v0.4.0(生产级边界层)**:Pending 四态裁决、队头独立
   门控、allowed_intents 白名单、state 信封(TTL/schema_hash/
   ReplayGuard)、namespace 硬隔离、原子热更新快照、枚举双语
-  归一、必填分级、结果实体投影、P95 优化(整句优先/片段
-  并行/max_llm_calls)、公平 FC 基准。多轮整段 73.8%;
-- **后续(v0.5)**:真实数据接入优先,其次 PyPI 发布(包名待定,
-  见 docs/PACKAGE-NAME.md);embedding 外部复用按规模触发,
-  话术模板化做内核外可选渲染器。
+  归一、必填分级、结果实体投影、P95 优化、公平 FC 基准;
+- **v0.5.0(级联流水线)**:架构翻转为前置级联、LLM 只兜底,
+  Step 2 粗筛可插拔,分层抽参,热更新版本 pin,参数来源
+  与硬校验,clarify 直通填槽;
+- **v0.6.0(当前,SetFit 前置路由)**:真 SetFit 实测
+  top1 0.855 / direct 53.5%@精度 0.956,插件 + 产物包
+  (toolset_hash 绑定、router_mode 三档、默认 shadow)+
+  router_decision 日志回流;GLiNER 灰区实测淘汰,组合锁定
+  SetFit 前置 + 灰区 Jev/LLM + 真实日志回流。469 测试;
+- **后续**:真实流量 shadow 对比后切 active 并重标阈值,
+  真实数据接入优先;PyPI 发布(包名待定,
+  见 docs/PACKAGE-NAME.md)。
 
 ## 文档索引
 
 - [docs/DESIGN.md](docs/DESIGN.md) — 设计文档:定位、契约、定义格式、状态机、安全边界、ADR
+- [docs/PIPELINE.md](docs/PIPELINE.md) — 六步级联流水线定稿、SetFit/GLiNER 实测与落地验收
 - [docs/FEATURES.md](docs/FEATURES.md) — 新特性:双后端、两级路由、多轮、多意图、enrich、回流、校准、异步、适配器
 - [docs/INTEGRATION.md](docs/INTEGRATION.md) — 对接说明:映射表、四种集成形态、Hermes/OpenClaw、生产清单
 - [docs/DESIGN-v1.md](docs/DESIGN-v1.md) — 设计 v1:契约、定义格式、流程、里程碑
