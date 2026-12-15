@@ -16,3 +16,5 @@ logs.jsonl
 annotation.jsonl
 .venv-bge/
 models/
+.venv-setfit/
+models-hf/

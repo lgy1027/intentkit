@@ -18,7 +18,10 @@ signature (``_sig``) is never logged.
 from __future__ import annotations
 
 import json
+import queue
+import threading
 import uuid
+from pathlib import Path
 from datetime import datetime, timezone
 from enum import Enum
 from typing import Any, Callable, Optional, Protocol, runtime_checkable
@@ -29,6 +32,7 @@ from .models import RecognitionResult
 # joined offline on ``id`` / ``log_id``.
 LOG_KIND_RECOGNITION = "recognition"
 LOG_KIND_FEEDBACK = "feedback"
+LOG_KIND_ROUTER = "router_decision"
 
 
 class Outcome(str, Enum):
@@ -230,3 +234,141 @@ def build_feedback_entry(
     if note is not None:
         entry["note"] = note
     return entry
+
+
+def build_router_log_entry(
+    *,
+    text: str,
+    decision: str,
+    candidates: list[dict[str, Any]],
+    router_mode: str,
+    model_version: Optional[str] = None,
+    toolset_hash: Optional[str] = None,
+    manifest_toolset_hash: Optional[str] = None,
+    hash_match: Optional[bool] = None,
+    status: str = "ok",
+    latency_ms: float = 0.0,
+    namespace: Optional[str] = None,
+    session_id: Optional[str] = None,
+    mask_fn: Optional[MaskFn] = None,
+    error: Optional[str] = None,
+) -> dict[str, Any]:
+    """One Step 2 router decision for the real-log reflux loop
+    (Step 4 定稿). Offline, join on ``id`` with the recognition /
+    feedback entries to label gray-zone and false-direct samples:
+    ``final_intent`` / ``outcome`` are filled by that join, never
+    guessed here. Raw text is masked when ``mask_fn`` is set."""
+    top = candidates[0] if candidates else None
+    second = candidates[1] if len(candidates) > 1 else None
+    entry: dict[str, Any] = {
+        "kind": LOG_KIND_ROUTER,
+        "id": uuid.uuid4().hex,
+        "ts": _now_iso(),
+        "namespace": namespace or "default",
+        "text": _mask_value(text, mask_fn),
+        "router_mode": router_mode,
+        "model_version": model_version,
+        "toolset_hash": toolset_hash,
+        "manifest_toolset_hash": manifest_toolset_hash,
+        "hash_match": hash_match,
+        "status": status,
+        "decision": decision,
+        "candidates": [
+            {"intent": c.get("intent"),
+             "confidence": c.get("confidence")} for c in candidates],
+        "top1": top.get("intent") if top else None,
+        "top1_confidence": top.get("confidence") if top else None,
+        "margin": (round(top["confidence"] - second["confidence"], 6)
+                   if top and second else None),
+        "latency_ms": round(float(latency_ms), 3),
+        "final_intent": None,
+        "outcome": None,
+    }
+    if session_id is not None:
+        entry["session_id"] = str(session_id)
+    if error:
+        entry["error"] = error
+    return entry
+
+
+class AsyncJsonlLogSink:
+    """Non-blocking JSONL sink for the reflux hook (Step 4 定稿).
+
+    ``__call__`` only enqueues (bounded queue; overflow drops and
+    counts in ``dropped`` -- telemetry must never stall or OOM the
+    recognition path); a daemon writer thread appends lines and
+    flushes per batch. ``close()`` drains. No fsync: this is
+    training telemetry, not a ledger. Contains raw text unless the
+    producer masked it -- same retention warning as JsonlLogSink.
+    """
+
+    def __init__(self, path, max_queue: int = 10000):
+        self.path = Path(path)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self._queue: "queue.Queue[Optional[str]]" = queue.Queue(
+            maxsize=max(1, int(max_queue)))
+        self.dropped = 0
+        self._lock = threading.Lock()
+        self._closed = False
+        self._thread = threading.Thread(
+            target=self._writer, name="intentkit-log-sink",
+            daemon=True)
+        self._thread.start()
+
+    def __call__(self, entry: dict[str, Any]) -> None:
+        try:
+            line = json.dumps(entry, ensure_ascii=False)
+        except (TypeError, ValueError):
+            line = json.dumps(_json_safe(entry), ensure_ascii=False)
+        with self._lock:
+            if self._closed:
+                self.dropped += 1
+                return
+        try:
+            self._queue.put_nowait(line)
+        except queue.Full:
+            with self._lock:
+                self.dropped += 1
+
+    def _writer(self) -> None:
+        with open(self.path, "a", encoding="utf-8") as fh:
+            while True:
+                line = self._queue.get()
+                if line is None:
+                    self._queue.task_done()
+                    break
+                fh.write(line + "\n")
+                # Drain whatever is already queued, one flush.
+                stop = False
+                while True:
+                    try:
+                        nxt = self._queue.get_nowait()
+                    except queue.Empty:
+                        break
+                    if nxt is None:
+                        stop = True
+                        self._queue.task_done()
+                        break
+                    fh.write(nxt + "\n")
+                    self._queue.task_done()
+                fh.flush()
+                self._queue.task_done()
+                if stop:
+                    break
+
+    def close(self, timeout: float = 5.0) -> None:
+        with self._lock:
+            if self._closed:
+                return
+            self._closed = True
+        try:
+            self._queue.put(None, timeout=timeout)
+        except queue.Full:
+            return
+        self._thread.join(timeout=timeout)
+
+    def __enter__(self) -> "AsyncJsonlLogSink":
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self.close()

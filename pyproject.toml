@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "intentkit"
-version = "0.5.0"
+version = "0.6.0"
 description = "Portable, pluggable intent recognition framework for agents: contract + intent-definition format + evaluation loop, zero-dependency core"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -29,6 +29,9 @@ dependencies = []
 
 [project.optional-dependencies]
 dev = ["pytest>=7", "build>=1"]
+# SetFit Step 2 plugin runtime (ONNX encoder); training deps
+# (torch/transformers) stay offline and are never a runtime extra.
+setfit = ["onnxruntime>=1.17"]
 
 [project.urls]
 Homepage = "https://github.com/lgy1027/intentkit"

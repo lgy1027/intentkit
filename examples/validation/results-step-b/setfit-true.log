@@ -1,0 +1,116 @@
+Loading weights:   0%|          | 0/71 [00:00<?, ?it/s]Loading weights: 100%|██████████| 71/71 [00:00<00:00, 3176.38it/s]
+    epoch 1/3 loss=1.2102 peakRSS=1134MB
+    epoch 2/3 loss=1.1347 peakRSS=1138MB
+    epoch 3/3 loss=0.7559 peakRSS=1138MB
+/home/hatch/workspace/intentkit/examples/calibrate_setfit_true.py:139: UserWarning: # 'dynamic_axes' is not recommended when dynamo=True, and may lead to 'torch._dynamo.exc.UserError: Constraints violated.' Supply the 'dynamic_shapes' argument instead if export is unsuccessful.
+  torch.onnx.export(
+W1215 13:34:08.599000 1745 torch/onnx/_internal/exporter/_compat.py:133] Setting ONNX exporter to use operator set version 18 because the requested opset_version 17 is a lower version than we have implementations for. Automatic version conversion will be performed, which may not be successful at converting to the requested version. If version conversion is unsuccessful, the opset version of the exported model will be kept at 18. Please consider setting opset_version >=18 to leverage latest ONNX features
+W1215 13:34:09.365000 1745 torch/onnx/_internal/exporter/_registration.py:107] torchvision is not installed. Skipping torchvision::nms
+W1215 13:34:09.367000 1745 torch/onnx/_internal/exporter/_registration.py:107] torchvision is not installed. Skipping torchvision::roi_align
+W1215 13:34:09.367000 1745 torch/onnx/_internal/exporter/_registration.py:107] torchvision is not installed. Skipping torchvision::roi_pool
+W1215 13:34:09.367000 1745 torch/onnx/_internal/exporter/_registration.py:107] torchvision is not installed. Skipping torchvision::deform_conv2d
+The model version conversion is not supported by the onnxscript version converter and fallback is enabled. The model will be converted using the onnx C API (target version: 17).
+Failed to convert the model to the target version 17 using the ONNX C API. The model was not modified
+Traceback (most recent call last):
+  File "/home/hatch/workspace/intentkit/.venv-setfit/lib/python3.12/site-packages/onnxscript/version_converter/__init__.py", line 137, in call
+    converted_proto = _c_api_utils.call_onnx_api(
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/hatch/workspace/intentkit/.venv-setfit/lib/python3.12/site-packages/onnxscript/version_converter/_c_api_utils.py", line 65, in call_onnx_api
+    result = func(proto)
+             ^^^^^^^^^^^
+  File "/home/hatch/workspace/intentkit/.venv-setfit/lib/python3.12/site-packages/onnxscript/version_converter/__init__.py", line 132, in _partial_convert_version
+    return onnx.version_converter.convert_version(
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/hatch/workspace/intentkit/.venv-setfit/lib/python3.12/site-packages/onnx/version_converter.py", line 39, in convert_version
+    converted_model_str = C.convert_version(model_str, target_version)
+                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+RuntimeError: /project/onnx/version_converter/adapters/axes_input_to_attribute.h:55: adapt: Assertion `node->hasAttribute(kaxes)` failed: No initializer or constant input to node found
+/home/hatch/workspace/intentkit/.venv-setfit/lib/python3.12/site-packages/torch/onnx/_internal/exporter/_onnx_program.py:486: UserWarning: # The axis name: t will not be used, since it shares the same shape constraints with another axis: t.
+  rename_mapping = _dynamic_shapes.create_rename_mapping(
+[torch.onnx] Obtain model graph for `Encoder([...]` with `torch.export.export(..., strict=False)`...
+[torch.onnx] Obtain model graph for `Encoder([...]` with `torch.export.export(..., strict=False)`... ✅
+[torch.onnx] Run decompositions...
+[torch.onnx] Run decompositions... ✅
+[torch.onnx] Translate the graph into ONNX...
+[torch.onnx] Translate the graph into ONNX... ✅
+[torch.onnx] Optimize the ONNX graph...
+[torch.onnx] Optimize the ONNX graph... ✅
+  exported ONNX /home/hatch/workspace/intentkit/models-hf/setfit-encoder.onnx 1MB
+[ecommerce] seeds=419 train=163s top1=0.884 peakRSS=1138MB
+Loading weights:   0%|          | 0/71 [00:00<?, ?it/s]Loading weights: 100%|██████████| 71/71 [00:00<00:00, 1388.84it/s]
+    epoch 1/3 loss=1.3424 peakRSS=1435MB
+    epoch 2/3 loss=1.1168 peakRSS=1435MB
+    epoch 3/3 loss=1.3627 peakRSS=1435MB
+[office] seeds=400 train=164s top1=0.888 peakRSS=1435MB
+Loading weights:   0%|          | 0/71 [00:00<?, ?it/s]Loading weights:  30%|██▉       | 21/71 [00:00<00:00, 169.65it/s]Loading weights: 100%|██████████| 71/71 [00:00<00:00, 491.42it/s]
+    epoch 1/3 loss=0.9081 peakRSS=1435MB
+    epoch 2/3 loss=0.9419 peakRSS=1435MB
+    epoch 3/3 loss=1.0245 peakRSS=1435MB
+[smart_home] seeds=385 train=139s top1=0.868 peakRSS=1435MB
+Loading weights:   0%|          | 0/71 [00:00<?, ?it/s]Loading weights:  76%|███████▌  | 54/71 [00:00<00:00, 522.53it/s]Loading weights: 100%|██████████| 71/71 [00:00<00:00, 646.35it/s]
+    epoch 1/3 loss=1.2575 peakRSS=1435MB
+    epoch 2/3 loss=0.8944 peakRSS=1435MB
+    epoch 3/3 loss=1.1396 peakRSS=1435MB
+[finance] seeds=409 train=140s top1=0.890 peakRSS=1435MB
+Loading weights:   0%|          | 0/71 [00:00<?, ?it/s]Loading weights:  75%|███████▍  | 53/71 [00:00<00:00, 466.00it/s]Loading weights: 100%|██████████| 71/71 [00:00<00:00, 594.58it/s]
+    epoch 1/3 loss=1.3647 peakRSS=1435MB
+    epoch 2/3 loss=0.9764 peakRSS=1435MB
+    epoch 3/3 loss=0.9137 peakRSS=1435MB
+[assistant] seeds=429 train=175s top1=0.857 peakRSS=1435MB
+Loading weights:   0%|          | 0/71 [00:00<?, ?it/s]Loading weights:  62%|██████▏   | 44/71 [00:00<00:00, 439.95it/s]Loading weights: 100%|██████████| 71/71 [00:00<00:00, 648.16it/s]
+    epoch 1/3 loss=1.6544 peakRSS=1435MB
+    epoch 2/3 loss=0.9604 peakRSS=1435MB
+    epoch 3/3 loss=1.3529 peakRSS=1435MB
+[medical] seeds=409 train=159s top1=0.845 peakRSS=1435MB
+Loading weights:   0%|          | 0/71 [00:00<?, ?it/s]Loading weights: 100%|██████████| 71/71 [00:00<00:00, 3035.63it/s]
+    epoch 1/3 loss=1.7204 peakRSS=1435MB
+    epoch 2/3 loss=1.1983 peakRSS=1435MB
+    epoch 3/3 loss=1.2615 peakRSS=1435MB
+[travel] seeds=399 train=148s top1=0.852 peakRSS=1435MB
+Loading weights:   0%|          | 0/71 [00:00<?, ?it/s]Loading weights:  48%|████▊     | 34/71 [00:00<00:00, 314.40it/s]Loading weights: 100%|██████████| 71/71 [00:00<00:00, 529.76it/s]
+    epoch 1/3 loss=1.5071 peakRSS=1435MB
+    epoch 2/3 loss=1.6681 peakRSS=1435MB
+    epoch 3/3 loss=1.0564 peakRSS=1435MB
+[devops] seeds=410 train=149s top1=0.804 peakRSS=1435MB
+Loading weights:   0%|          | 0/71 [00:00<?, ?it/s]Loading weights:  48%|████▊     | 34/71 [00:00<00:00, 275.38it/s]Loading weights: 100%|██████████| 71/71 [00:00<00:00, 564.09it/s]
+    epoch 1/3 loss=1.0893 peakRSS=1449MB
+    epoch 2/3 loss=0.8070 peakRSS=1458MB
+    epoch 3/3 loss=0.7549 peakRSS=1458MB
+[gemini-park-blind] seeds=399 train=181s top1=0.644 peakRSS=1458MB
+
+== true SetFit (contrastive bge + logreg, epochs=3 lr=1e-05): n=2168 known=1884 top1=0.855 top5_recall=0.982 P99=77.26ms
+  direct>=0.6 margin>=0.03: share=0.038 precision=0.988 (unknown direct=0)
+  direct>=0.65 margin>=0.03: share=0.021 precision=0.978 (unknown direct=0)
+  direct>=0.7 margin>=0.05: share=0.008 precision=1.000 (unknown direct=0)
+  direct>=0.72 margin>=0.05: share=0.005 precision=1.000 (unknown direct=0)
+  direct>=0.75 margin>=0.05: share=0.001 precision=1.000 (unknown direct=0)
+  direct>=0.8 margin>=0.05: share=0.000 precision=1.000 (unknown direct=0)
+  [assistant] top1=0.857 top5=0.996
+  [devops] top1=0.804 top5=0.960
+  [ecommerce] top1=0.884 top5=0.996
+  [finance] top1=0.890 top5=0.992
+  [gemini-park-blind] top1=0.644 top5=0.864
+  [medical] top1=0.845 top5=0.986
+  [office] top1=0.888 top5=0.991
+  [smart_home] top1=0.868 top5=0.979
+  [travel] top1=0.852 top5=0.986
+  direct>=0.15 margin>=0.03: share=0.732 precision=0.924 (unknown direct=52)
+  direct>=0.15 margin>=0.05: share=0.706 precision=0.937 (unknown direct=44)
+  direct>=0.15 margin>=0.1: share=0.618 precision=0.959 (unknown direct=32)
+  direct>=0.2 margin>=0.03: share=0.646 precision=0.936 (unknown direct=33)
+  direct>=0.2 margin>=0.05: share=0.633 precision=0.945 (unknown direct=31)
+  direct>=0.2 margin>=0.1: share=0.594 precision=0.959 (unknown direct=26)
+  direct>=0.25 margin>=0.03: share=0.539 precision=0.954 (unknown direct=20)
+  direct>=0.25 margin>=0.05: share=0.535 precision=0.956 (unknown direct=20)
+  direct>=0.25 margin>=0.1: share=0.524 precision=0.963 (unknown direct=20)
+  direct>=0.3 margin>=0.03: share=0.434 precision=0.968 (unknown direct=11)
+  direct>=0.3 margin>=0.05: share=0.434 precision=0.968 (unknown direct=11)
+  direct>=0.3 margin>=0.1: share=0.430 precision=0.971 (unknown direct=11)
+  direct>=0.4 margin>=0.03: share=0.261 precision=0.984 (unknown direct=5)
+  direct>=0.4 margin>=0.05: share=0.261 precision=0.984 (unknown direct=5)
+  direct>=0.4 margin>=0.1: share=0.261 precision=0.984 (unknown direct=5)
+  direct>=0.5 margin>=0.03: share=0.115 precision=0.984 (unknown direct=0)
+  direct>=0.5 margin>=0.05: share=0.115 precision=0.984 (unknown direct=0)
+  direct>=0.5 margin>=0.1: share=0.115 precision=0.984 (unknown direct=0)
+latency P50=11.5ms P99=77.3ms (single, torch CPU)
+peak RSS=1458MB

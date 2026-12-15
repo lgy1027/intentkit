@@ -202,3 +202,49 @@ P0 验收（`examples/validation/results-p0/`，bge 真口径，
 schema default 未带 `allow_default`（已按工具 schema 来源
 补标 17 处）；肯定答复（确认，就这样）被直通误填自由槽
 （已加 affirm 门禁）。
+
+## Step 4 落地（2026-12-16，未发版，等批准 0.6.0）
+
+计划第 1–3 步结论：真 SetFit top1 0.855 / direct 53.5%@0.956
+（盲测 0.644 零提升，Gemini 判定数据分布瓶颈、不刷超参）；
+GLiNER 灰区归因实体可消歧 26% 触发实测，但 FP16 ONNX
+P50 7.0s、增量 RSS ~734MB、direct 14.6%，三项数量级超标
+淘汰。组合定稿：SetFit 前置 + Jev/LLM 灰区 + 真实日志回流。
+
+落地（`recognizers/plugins/setfit.py`，默认包仍零依赖，
+onnxruntime 为 `intentkit[setfit]` 可选 extra、懒加载）：
+
+- **插件**：ONNX 编码器 + 纯 Python WordPiece 分词（大小写
+  敏感，与 bge 训练口径一致，200 条种子与 HF 分词 0 差异）
+  + float32 二进制逻辑回归头。direct/gray/low 三态阈值在
+  manifest（默认 direct ≥0.25 / margin ≥0.05 / gray ≥0.10，
+  Step 1 标定点）；作用域裁剪在 Top-K 截断前；任何加载/
+  推理异常降级 gray_zone（引擎再降为全集 LLM 复核），
+  不打断识别轮次。单线程推理（内存优先）。
+- **产物包**：`manifest.json`（schema_version / model_version /
+  toolset_hash / ordered_tool_ids / thresholds / router_mode /
+  files / metrics）+ encoder ONNX（保留源文件名，外部权重
+  引用内嵌）+ vocab.txt + head.bin。toolset_hash = SHA-256
+  （排序后的工具 id + 描述 + 参数名；示例/关键词不入 hash）。
+  启动/每轮校验 live hash：漂移禁 direct、压 gray 交 LLM，
+  已删工具标签在截断前掩掉。`router_mode` 三档回滚：
+  off 不加载模型返回 low（= 无插件行为）；shadow 只算只记
+  返回 low（路由零影响）；active 才路由。默认 shadow。
+- **日志回流钩子**：每轮一条 `router_decision` JSONL
+  （id/ts/namespace/text（可脱敏）/router_mode/model_version/
+  双 hash/hash_match/status/decision/candidates/top1/margin/
+  latency/final_intent/outcome（离线 join 回填））；
+  `AsyncJsonlLogSink` 有界队列 + 后台线程非阻塞写，溢出
+  丢弃计数，绝不拖慢识别。灰区与误 direct 样本由此回流
+  重训（2–3 分钟/场景）。
+
+验收（`examples/validation/run_setfit_acceptance.py`，
+ecommerce 真产物，逐项落盘 `results-step4/`）：四场景全过
+（hash 匹配 direct / 低置信 gray·low / hash 漂移 gray /
+模型损坏 gray）；干净进程增量 RSS 121MB（≤200MB）、
+P50 11.6ms（≤25ms，共享 VM 1.5 核；Step 1 独占测 4.1ms）；
+shadow 与无插件路由逐条一致；469 测试全过（453+16 新增）。
+**三套 LLM 验收未重跑**（无 chat helper 且约 900 次调用
+成本）：不退化证据为 shadow/off 路由恒等（构造保证）+
+Step 1 direct 精度 0.956；切 active 前应先 shadow 跑真实
+流量、用回流日志重标阈值，再决定是否跑三套验收。
