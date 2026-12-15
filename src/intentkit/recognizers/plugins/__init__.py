@@ -8,11 +8,13 @@ Embedding / decision-model / cascade backends live here until evaluation
 data from a reference scenario shows the core (rule + LLM) is not enough
 (DESIGN-v1 §4).
 """
+from .bm25 import BM25Recognizer
 from .cascade import CascadeRecognizer, Stage
 from .decision import DecisionModelRecognizer, make_http_decision_client
 from .embedding import EmbeddingRecognizer
 
 __all__ = [
+    "BM25Recognizer",
     "CascadeRecognizer",
     "Stage",
     "DecisionModelRecognizer",

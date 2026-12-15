@@ -24,7 +24,8 @@ from typing import Any, Callable, Optional
 
 from ...models import Candidate, RecognitionRequest
 from ...taxonomy import UNKNOWN, Taxonomy
-from ..base import StageResult
+from ..base import LOW_CONFIDENCE, StageResult
+from .common import scoped_specs, three_state
 
 DecisionClient = Callable[[Any, dict], dict]
 
@@ -67,21 +68,33 @@ class DecisionModelRecognizer:
         client: DecisionClient,
         extra_questions: Optional[dict] = None,
         include_history: bool = True,
+        top_k: int = 5,
+        direct_threshold: float = 0.85,
+        gray_threshold: float = 0.40,
+        direct_margin: float = 0.15,
     ):
         self._client = client
         self.extra_questions = extra_questions or {}
         self.include_history = include_history
-        # Answers to extra questions from the last call (complexity etc.),
-        # for the caller/policy to inspect.
-        self.last_answers: dict = {}
+        self.top_k = max(1, int(top_k))
+        self.direct_threshold = direct_threshold
+        self.gray_threshold = gray_threshold
+        self.direct_margin = direct_margin
+        # No last_answers on self (Step B): per-call answers travel
+        # in StageResult.answers, so concurrent calls cannot cross.
 
     def recognize(
         self, request: RecognitionRequest, taxonomy: Taxonomy
     ) -> StageResult:
+        # Scope cropped BEFORE the choice question is built: never
+        # pay to judge tools the caller already disallowed.
+        scoped = scoped_specs(request, taxonomy)
+        if not scoped:
+            return StageResult(decision=LOW_CONFIDENCE)
         criteria = {
             spec.name: (spec.description or spec.name)
             + (f" 示例:{'/'.join(spec.examples[:2])}" if spec.examples else "")
-            for spec in taxonomy.all()
+            for spec in scoped
         }
         criteria[UNKNOWN] = "不属于以上任何意图,或无法判断"
         questions = {
@@ -101,12 +114,13 @@ class DecisionModelRecognizer:
             }
 
         answers = self._client(state, questions) or {}
-        self.last_answers = answers
         intent_answer = answers.get("intent") or {}
         probabilities = intent_answer.get("probabilities") or {}
 
         candidates: list[Candidate] = []
         for name, prob in probabilities.items():
+            if name != UNKNOWN and not request.allows(name):
+                continue
             if name != UNKNOWN and name not in taxonomy:
                 continue
             try:
@@ -119,10 +133,26 @@ class DecisionModelRecognizer:
             )
         if not candidates and intent_answer.get("choice"):
             choice = intent_answer["choice"]
-            if choice == UNKNOWN or choice in taxonomy:
+            if choice == UNKNOWN or (choice in taxonomy
+                                     and request.allows(choice)):
+                try:
+                    conf = float(intent_answer.get("confidence", 0.5))
+                except (TypeError, ValueError):
+                    conf = 0.5
                 candidates.append(
-                    Candidate(choice, float(intent_answer.get("confidence", 0.5)),
+                    Candidate(choice, max(0.0, min(1.0, conf)),
                               self.name, "decision model choice")
                 )
         candidates.sort(key=lambda c: c.confidence, reverse=True)
-        return StageResult(candidates=candidates)
+        ranked = [c for c in candidates if c.intent != UNKNOWN]
+        top = ranked[0].confidence if ranked else 0.0
+        second = ranked[1].confidence if len(ranked) > 1 else 0.0
+        unknown_p = max((c.confidence for c in candidates
+                         if c.intent == UNKNOWN), default=0.0)
+        decision = three_state(
+            top, max(second, unknown_p),
+            direct_threshold=self.direct_threshold,
+            gray_threshold=self.gray_threshold,
+            direct_margin=self.direct_margin)
+        return StageResult(candidates=candidates[: self.top_k],
+                           decision=decision, answers=answers)

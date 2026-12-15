@@ -138,7 +138,8 @@ class StateVersionTest(unittest.TestCase):
         # No flat mirror: envelope + context(/queue/_sig) only.
         self.assertEqual(
             set(state),
-            {"v", "ns", "schema_hash", "exp", "nonce", "context"})
+            {"v", "ns", "schema_hash", "exp", "nonce",
+             "snapshot_id", "context"})
 
     def test_empty_state_stays_empty(self):
         engine = Engine(voice_taxonomy())

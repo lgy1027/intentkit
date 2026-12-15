@@ -49,7 +49,7 @@ class ResidualProbe:
         self.now_fn = now_fn
 
     def applies(self, text, result) -> bool:
-        if len(text.strip()) < 6 or not result.intent:
+        if len(text.strip()) < 5 or not result.intent:
             return False
         if result.action in (Action.EXECUTE, Action.CONFIRM):
             return True

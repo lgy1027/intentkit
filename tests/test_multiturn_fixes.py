@@ -475,5 +475,16 @@ class TestLlmContextAndDispatch(unittest.TestCase):
         self.assertEqual(calls, ["fallback", "fallback"])
 
 
+class TestDefaultFilledSlotMixedFill(unittest.TestCase):
+    def test_default_enum_slot_does_not_crash_mixed_fill(self):
+        # Blind-test regression (gemini-park d05): validate_slots
+        # default-fills delivery_method, which has no span in the
+        # reply; _mixed_fills/_value_dominates must not KeyError.
+        from intentkit.context import ContextHandler
+        self.assertTrue(ContextHandler._value_dominates(
+            "E1024", {"employee_id": ("E1024", (0, 5))},
+            {"employee_id": "E1024", "delivery_method": "self_pickup"}))
+
+
 if __name__ == "__main__":
     unittest.main()

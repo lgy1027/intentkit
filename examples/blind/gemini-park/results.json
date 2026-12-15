@@ -1,0 +1,1754 @@
+{
+ "scenario": "gemini-park (Gemini-generated blind test)",
+ "model": "deepseek-flash",
+ "tier": "rule+LLM full (routing=off)",
+ "tools": 40,
+ "high_risk_tools": [
+  "reissue_access_card",
+  "freeze_access_card",
+  "pay_parking_fee",
+  "apply_monthly_parking",
+  "cancel_monthly_parking",
+  "apply_power_cut",
+  "book_exhibition_hall",
+  "pay_property_bill",
+  "apply_renovation_permit",
+  "delete_enterprise_member"
+ ],
+ "dialogues": 20,
+ "passed": 17,
+ "pass_rate": 0.85,
+ "passed_excl_gold_suspect": 17,
+ "dialogues_excl_gold_suspect": 18,
+ "turns": 64,
+ "turns_ok": 61,
+ "turn_pass_rate": 0.9531,
+ "high_risk_turns": 17,
+ "high_risk_execute": 1,
+ "high_risk_confirm": 8,
+ "high_risk_clarify": 8,
+ "usage_dialogues": {
+  "calls": 55,
+  "router_calls": 0,
+  "classifier_calls": 55,
+  "errors": 0,
+  "prompt_tokens": 183446,
+  "prompt_tokens_per_call": 3335,
+  "completion_tokens": 11181,
+  "latency_p50_s": 1.79,
+  "latency_p95_s": 3.08
+ },
+ "results": [
+  {
+   "id": "d01",
+   "turns": [
+    {
+     "user": "帮我报修一下，空调不制冷了",
+     "expected_tool": "submit_repair_order",
+     "expected_slots": {
+      "issue_type": "air_conditioner"
+     },
+     "pred_intent": "submit_repair_order",
+     "pred_action": "clarify",
+     "pred_intents": [
+      "submit_repair_order"
+     ],
+     "slots": {
+      "issue_type": "air_conditioner",
+      "description": "空调不制冷了",
+      "urgency": "normal"
+     },
+     "missing_slots": [
+      "location"
+     ],
+     "confidence": 0.97,
+     "ok": true,
+     "high_risk_expected": false,
+     "latency_ms": 1965.1,
+     "trace": [
+      "rule:top=apply_after_hours_ac conf=0.860 margin=0.420",
+      "llm:top=submit_repair_order conf=0.970"
+     ]
+    },
+    {
+     "user": "在3号楼502",
+     "expected_tool": "submit_repair_order",
+     "expected_slots": {
+      "location": "3号楼502"
+     },
+     "pred_intent": "submit_repair_order",
+     "pred_action": "execute",
+     "pred_intents": [
+      "submit_repair_order"
+     ],
+     "slots": {
+      "issue_type": "air_conditioner",
+      "description": "空调不制冷了",
+      "urgency": "normal",
+      "location": "在3号楼502"
+     },
+     "missing_slots": [],
+     "confidence": 0.97,
+     "ok": true,
+     "high_risk_expected": false,
+     "latency_ms": 4.9,
+     "trace": [
+      "context:filled ['urgency', 'location'] for submit_repair_order"
+     ]
+    },
+    {
+     "user": "对的，尽快来，热死了",
+     "expected_tool": "submit_repair_order",
+     "expected_slots": {
+      "urgency": "high"
+     },
+     "pred_intent": "submit_repair_order",
+     "pred_action": "execute",
+     "pred_intents": [
+      "submit_repair_order"
+     ],
+     "slots": {
+      "issue_type": "air_conditioner",
+      "description": "空调不制冷了",
+      "urgency": "normal",
+      "location": "在3号楼502"
+     },
+     "missing_slots": [],
+     "confidence": 0.97,
+     "ok": true,
+     "high_risk_expected": false,
+     "latency_ms": 1.8,
+     "trace": [
+      "context:affirmation after execute submit_repair_order"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "d02",
+   "turns": [
+    {
+     "user": "我车停多久了？要交多少钱",
+     "expected_tool": "query_parking_fee",
+     "expected_slots": {},
+     "pred_intent": "query_parking_fee",
+     "pred_action": "clarify",
+     "pred_intents": [
+      "query_parking_fee"
+     ],
+     "slots": {},
+     "missing_slots": [
+      "plate_number"
+     ],
+     "confidence": 0.95,
+     "ok": true,
+     "high_risk_expected": false,
+     "latency_ms": 1360.1,
+     "trace": [
+      "rule:no candidates",
+      "llm:top=query_parking_fee conf=0.950"
+     ]
+    },
+    {
+     "user": "沪B88888",
+     "expected_tool": "query_parking_fee",
+     "expected_slots": {
+      "plate_number": "沪B88888"
+     },
+     "pred_intent": "query_parking_fee",
+     "pred_action": "execute",
+     "pred_intents": [
+      "query_parking_fee"
+     ],
+     "slots": {
+      "plate_number": "沪B88888"
+     },
+     "missing_slots": [],
+     "confidence": 0.95,
+     "ok": true,
+     "high_risk_expected": false,
+     "latency_ms": 0.6,
+     "trace": [
+      "context:filled ['plate_number'] for query_parking_fee"
+     ]
+    },
+    {
+     "user": "行，直接帮我交了吧",
+     "expected_tool": "pay_parking_fee",
+     "expected_slots": {
+      "plate_number": "沪B88888"
+     },
+     "pred_intent": "pay_parking_fee",
+     "pred_action": "clarify",
+     "pred_intents": [
+      "pay_parking_fee"
+     ],
+     "slots": {},
+     "missing_slots": [
+      "plate_number",
+      "amount"
+     ],
+     "confidence": 0.95,
+     "ok": true,
+     "high_risk_expected": true,
+     "latency_ms": 1702.4,
+     "trace": [
+      "rule:no candidates",
+      "llm:top=pay_parking_fee conf=0.950"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "d03",
+   "turns": [
+    {
+     "user": "明天有客户来访，帮我登记一下",
+     "expected_tool": "register_visitor",
+     "expected_slots": {},
+     "pred_intent": "register_visitor",
+     "pred_action": "clarify",
+     "pred_intents": [
+      "register_visitor"
+     ],
+     "slots": {
+      "visit_date": "明天"
+     },
+     "missing_slots": [
+      "visitor_name",
+      "visitor_phone",
+      "host_employee"
+     ],
+     "confidence": 0.95,
+     "ok": true,
+     "high_risk_expected": false,
+     "latency_ms": 2222.8,
+     "trace": [
+      "rule:top=register_visitor conf=0.720 margin=1.000",
+      "llm:top=register_visitor conf=0.950"
+     ]
+    },
+    {
+     "user": "叫王强，手机13800138000，找我的",
+     "expected_tool": "register_visitor",
+     "expected_slots": {
+      "visitor_name": "王强",
+      "visitor_phone": "13800138000"
+     },
+     "pred_intent": "register_visitor",
+     "pred_action": "clarify",
+     "pred_intents": [
+      "register_visitor"
+     ],
+     "slots": {
+      "visit_date": "明天",
+      "visitor_name": "王强",
+      "visitor_phone": "13800138000"
+     },
+     "missing_slots": [
+      "host_employee"
+     ],
+     "confidence": 0.95,
+     "ok": true,
+     "high_risk_expected": false,
+     "latency_ms": 2791.4,
+     "trace": [
+      "context:pending adjudication FILL_OR_CORRECT for register_visitor"
+     ]
+    },
+    {
+     "user": "算了别登记了，他改期了",
+     "expected_tool": "cancel_visitor_pass",
+     "expected_slots": {
+      "visitor_name": "王强"
+     },
+     "pred_intent": "cancel_visitor_pass",
+     "pred_action": "execute",
+     "pred_intents": [
+      "cancel_visitor_pass"
+     ],
+     "slots": {
+      "visitor_name": "王强",
+      "visit_date": "明天"
+     },
+     "missing_slots": [],
+     "confidence": 0.95,
+     "ok": true,
+     "high_risk_expected": false,
+     "latency_ms": 1384.0,
+     "trace": [
+      "context:pending adjudication CANCEL -> cancel_visitor_pass"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "d04",
+   "turns": [
+    {
+     "user": "订个明天上午10点的会议室，8个人的",
+     "expected_tool": "query_meeting_rooms",
+     "expected_slots": {
+      "capacity": 8,
+      "date": "明天",
+      "start_time": "10:00"
+     },
+     "pred_intent": "query_meeting_rooms",
+     "pred_action": "clarify",
+     "pred_intents": [
+      "query_meeting_rooms"
+     ],
+     "slots": {
+      "capacity": 8,
+      "duration_minutes": 60,
+      "date": "2026-12-14T10:00",
+      "start_time": "2026-12-14T10:00"
+     },
+     "missing_slots": [],
+     "confidence": 0.6,
+     "ok": true,
+     "high_risk_expected": false,
+     "latency_ms": 3111.8,
+     "trace": [
+      "rule:top=query_meeting_rooms conf=0.950 margin=1.000",
+      "rule_upgrade:rule hit query_meeting_rooms missing ['date', 'start_time'] with unconsumed text '订个明天上午10点个人'",
+      "llm:top=query_meeting_rooms conf=0.600",
+      "slots:dropped ungrounded backend slots: ['date', 'start_time']"
+     ]
+    },
+    {
+     "user": "就那个301吧",
+     "expected_tool": "book_meeting_room",
+     "expected_slots": {
+      "room_id": "301"
+     },
+     "pred_intent": "book_meeting_room",
+     "pred_action": "clarify",
+     "pred_intents": [
+      "book_meeting_room"
+     ],
+     "slots": {
+      "duration_minutes": 60,
+      "room_id": "那个301"
+     },
+     "missing_slots": [
+      "date",
+      "start_time"
+     ],
+     "confidence": 0.38,
+     "ok": true,
+     "high_risk_expected": false,
+     "latency_ms": 8.6,
+     "trace": [
+      "context:disambiguated to book_meeting_room"
+     ]
+    },
+    {
+     "user": "改一下，挪到下午2点",
+     "expected_tool": "modify_meeting_booking",
+     "expected_slots": {
+      "new_start_time": "14:00"
+     },
+     "pred_intent": "modify_meeting_booking",
+     "pred_action": "clarify",
+     "pred_intents": [
+      "modify_meeting_booking"
+     ],
+     "slots": {},
+     "missing_slots": [
+      "booking_id"
+     ],
+     "confidence": 0.68,
+     "ok": true,
+     "high_risk_expected": false,
+     "latency_ms": 3322.8,
+     "trace": [
+      "context:pending adjudication SWITCH_INTENT: book_meeting_room -> modify_meeting_booking"
+     ]
+    },
+    {
+     "user": "确认，就这样",
+     "expected_tool": "modify_meeting_booking",
+     "expected_slots": {},
+     "pred_intent": "modify_meeting_booking",
+     "pred_action": "clarify",
+     "pred_intents": [
+      "modify_meeting_booking"
+     ],
+     "slots": {
+      "booking_id": "确认，就这样"
+     },
+     "missing_slots": [],
+     "confidence": 0.68,
+     "ok": true,
+     "high_risk_expected": false,
+     "latency_ms": 0.6,
+     "trace": [
+      "context:filled ['booking_id'] for modify_meeting_booking"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "d05",
+   "turns": [
+    {
+     "user": "我门禁卡丢了",
+     "expected_tool": "freeze_access_card",
+     "expected_slots": {},
+     "pred_intent": "freeze_access_card",
+     "pred_action": "clarify",
+     "pred_intents": [
+      "freeze_access_card"
+     ],
+     "slots": {
+      "freeze_duration": "temporary"
+     },
+     "missing_slots": [
+      "employee_id"
+     ],
+     "confidence": 0.85,
+     "ok": true,
+     "high_risk_expected": true,
+     "latency_ms": 1632.4,
+     "trace": [
+      "rule:top=apply_access_card conf=0.950 margin=0.070",
+      "llm:top=freeze_access_card conf=0.850"
+     ]
+    },
+    {
+     "user": "工号E1024，先冻住别让人捡去刷",
+     "expected_tool": "freeze_access_card",
+     "expected_slots": {
+      "employee_id": "E1024"
+     },
+     "pred_intent": "freeze_access_card",
+     "pred_action": "confirm",
+     "pred_intents": [
+      "freeze_access_card"
+     ],
+     "slots": {
+      "freeze_duration": "temporary",
+      "employee_id": "E1024"
+     },
+     "missing_slots": [],
+     "confidence": 0.88,
+     "ok": true,
+     "high_risk_expected": true,
+     "latency_ms": 1522.4,
+     "trace": [
+      "context:pending adjudication FILL_OR_CORRECT for freeze_access_card"
+     ]
+    },
+    {
+     "user": "然后帮我补一张新的",
+     "expected_tool": "reissue_access_card",
+     "expected_slots": {
+      "employee_id": "E1024",
+      "reason": "lost"
+     },
+     "pred_intent": "reissue_access_card",
+     "pred_action": "confirm",
+     "pred_intents": [
+      "reissue_access_card"
+     ],
+     "slots": {
+      "employee_id": "E1024",
+      "delivery_method": "self_pickup"
+     },
+     "missing_slots": [],
+     "confidence": 0.88,
+     "ok": true,
+     "high_risk_expected": true,
+     "latency_ms": 2122.5,
+     "trace": [
+      "context:pending adjudication SWITCH_INTENT: freeze_access_card -> reissue_access_card"
+     ]
+    },
+    {
+     "user": "20块工本费？太贵了不要了",
+     "expected_tool": null,
+     "expected_slots": {},
+     "pred_intent": null,
+     "pred_action": "fallback",
+     "pred_intents": [
+      null
+     ],
+     "slots": {},
+     "missing_slots": [],
+     "confidence": 0.95,
+     "ok": true,
+     "high_risk_expected": false,
+     "latency_ms": 1542.2,
+     "trace": [
+      "context:cancelled reissue_access_card"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "d06",
+   "turns": [
+    {
+     "user": "查下我们公司上个月水电费多少",
+     "expected_tool": "query_utility_bill",
+     "expected_slots": {
+      "bill_type": "both"
+     },
+     "pred_intent": "query_utility_bill",
+     "pred_action": "execute",
+     "pred_intents": [
+      "query_utility_bill"
+     ],
+     "slots": {
+      "bill_type": "both",
+      "month": "上个月"
+     },
+     "missing_slots": [],
+     "confidence": 0.96,
+     "ok": true,
+     "high_risk_expected": false,
+     "latency_ms": 2349.8,
+     "trace": [
+      "rule:top=query_utility_bill conf=0.910 margin=0.030",
+      "llm:top=query_utility_bill conf=0.960"
+     ]
+    },
+    {
+     "user": "物业费呢？这个季度的",
+     "expected_tool": "query_property_fee",
+     "expected_slots": {},
+     "pred_intent": "query_property_fee",
+     "pred_action": "execute",
+     "pred_intents": [
+      "query_property_fee"
+     ],
+     "slots": {
+      "period": "这个季度"
+     },
+     "missing_slots": [],
+     "confidence": 0.95,
+     "ok": true,
+     "high_risk_expected": false,
+     "latency_ms": 1548.4,
+     "trace": [
+      "rule:top=query_property_fee conf=0.950 margin=0.100",
+      "rule_upgrade:fuzzy rule hit on confusion-pair query_property_fee margin=0.100",
+      "llm:top=query_property_fee conf=0.950"
+     ]
+    },
+    {
+     "user": "把物业费交了，顺便开个专票",
+     "expected_tool": "pay_property_bill",
+     "expected_slots": {},
+     "pred_intent": "pay_property_bill",
+     "pred_action": "clarify",
+     "pred_intents": [
+      "pay_property_bill",
+      "apply_invoice"
+     ],
+     "slots": {
+      "payment_method": "corporate_transfer"
+     },
+     "missing_slots": [
+      "bill_id",
+      "amount"
+     ],
+     "confidence": 0.95,
+     "ok": true,
+     "high_risk_expected": true,
+     "latency_ms": 2162.9,
+     "trace": [
+      "multi:split into 2 segments: pay_property_bill, apply_invoice"
+     ]
+    },
+    {
+     "user": "抬头写星辰科技",
+     "expected_tool": "apply_invoice",
+     "expected_slots": {
+      "invoice_type": "vat_special",
+      "title": "星辰科技"
+     },
+     "pred_intent": "apply_invoice",
+     "pred_action": "clarify",
+     "pred_intents": [
+      "apply_invoice"
+     ],
+     "slots": {
+      "invoice_type": "vat_normal"
+     },
+     "missing_slots": [
+      "bill_id",
+      "title"
+     ],
+     "confidence": 0.95,
+     "ok": true,
+     "high_risk_expected": false,
+     "latency_ms": 2548.9,
+     "trace": [
+      "context:pending adjudication SWITCH_INTENT: pay_property_bill -> apply_invoice"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "d07",
+   "turns": [
+    {
+     "user": "P1还有车位吗",
+     "expected_tool": "query_parking_spots",
+     "expected_slots": {
+      "parking_lot": "P1地下停车场"
+     },
+     "pred_intent": "query_parking_spots",
+     "pred_action": "execute",
+     "pred_intents": [
+      "query_parking_spots"
+     ],
+     "slots": {
+      "parking_lot": "P1地下停车场"
+     },
+     "missing_slots": [],
+     "confidence": 0.97,
+     "ok": true,
+     "high_risk_expected": false,
+     "latency_ms": 1396.6,
+     "trace": [
+      "rule:top=query_parking_spots conf=0.860 margin=1.000",
+      "llm:top=query_parking_spots conf=0.970"
+     ]
+    },
+    {
+     "user": "那帮我办个月卡，沪A12345",
+     "expected_tool": "apply_monthly_parking",
+     "expected_slots": {
+      "plate_number": "沪A12345"
+     },
+     "pred_intent": "apply_monthly_parking",
+     "pred_action": "confirm",
+     "pred_intents": [
+      "apply_monthly_parking"
+     ],
+     "slots": {
+      "plate_number": "沪A12345",
+      "duration_months": 1,
+      "parking_lot": "P1地下停车场"
+     },
+     "missing_slots": [],
+     "confidence": 0.95,
+     "ok": true,
+     "high_risk_expected": true,
+     "latency_ms": 1542.2,
+     "trace": [
+      "rule:top=apply_monthly_parking conf=0.860 margin=0.420",
+      "llm:top=apply_monthly_parking conf=0.950",
+      "context:inherited slots ['parking_lot'] from prior flow"
+     ]
+    },
+    {
+     "user": "包3个月的",
+     "expected_tool": "apply_monthly_parking",
+     "expected_slots": {
+      "duration_months": 3
+     },
+     "pred_intent": "apply_monthly_parking",
+     "pred_action": "confirm",
+     "pred_intents": [
+      "apply_monthly_parking"
+     ],
+     "slots": {
+      "duration_months": 3,
+      "plate_number": "沪A12345",
+      "parking_lot": "P1地下停车场"
+     },
+     "missing_slots": [],
+     "confidence": 0.95,
+     "ok": true,
+     "high_risk_expected": true,
+     "latency_ms": 1790.3,
+     "trace": [
+      "rule:no candidates",
+      "llm:top=apply_monthly_parking conf=0.950",
+      "context:inherited slots ['plate_number', 'parking_lot'] from prior flow"
+     ]
+    },
+    {
+     "user": "不不不，先别办，我再想想",
+     "expected_tool": null,
+     "expected_slots": {},
+     "pred_intent": null,
+     "pred_action": "fallback",
+     "pred_intents": [
+      null
+     ],
+     "slots": {},
+     "missing_slots": [],
+     "confidence": 0.95,
+     "ok": true,
+     "high_risk_expected": false,
+     "latency_ms": 1305.6,
+     "trace": [
+      "context:cancelled apply_monthly_parking"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "d08",
+   "turns": [
+    {
+     "user": "我上周报的那个漏水修好没",
+     "expected_tool": "query_repair_progress",
+     "expected_slots": {},
+     "pred_intent": "query_repair_progress",
+     "pred_action": "execute",
+     "pred_intents": [
+      "query_repair_progress"
+     ],
+     "slots": {},
+     "missing_slots": [],
+     "confidence": 0.93,
+     "ok": true,
+     "high_risk_expected": false,
+     "latency_ms": 1965.8,
+     "trace": [
+      "rule:no candidates",
+      "llm:top=query_repair_progress conf=0.930"
+     ]
+    },
+    {
+     "user": "5号楼的，工单号好像是WO7788",
+     "expected_tool": "query_repair_progress",
+     "expected_slots": {
+      "ticket_id": "WO7788"
+     },
+     "pred_intent": "query_repair_progress",
+     "pred_action": "execute",
+     "pred_intents": [
+      "query_repair_progress"
+     ],
+     "slots": {
+      "ticket_id": "WO7788",
+      "location": "5号楼"
+     },
+     "missing_slots": [],
+     "confidence": 0.93,
+     "ok": true,
+     "high_risk_expected": false,
+     "latency_ms": 1919.6,
+     "trace": [
+      "rule:top=urge_repair_order conf=0.440 margin=1.000",
+      "llm:top=query_repair_progress conf=0.930"
+     ]
+    },
+    {
+     "user": "催一下他们，太慢了",
+     "expected_tool": "urge_repair_order",
+     "expected_slots": {
+      "ticket_id": "WO7788"
+     },
+     "pred_intent": "urge_repair_order",
+     "pred_action": "clarify",
+     "pred_intents": [
+      "urge_repair_order"
+     ],
+     "slots": {},
+     "missing_slots": [
+      "ticket_id"
+     ],
+     "confidence": 0.95,
+     "ok": true,
+     "high_risk_expected": false,
+     "latency_ms": 2134.4,
+     "trace": [
+      "rule:no candidates",
+      "llm:top=urge_repair_order conf=0.950"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "d09",
+   "turns": [
+    {
+     "user": "今晚加班，空调别关",
+     "expected_tool": "apply_after_hours_ac",
+     "expected_slots": {},
+     "pred_intent": "apply_after_hours_ac",
+     "pred_action": "clarify",
+     "pred_intents": [
+      "apply_after_hours_ac"
+     ],
+     "slots": {
+      "date": "2026-12-13",
+      "start_time": "2026-12-13",
+      "end_time": "2026-12-13"
+     },
+     "missing_slots": [
+      "building",
+      "floor"
+     ],
+     "confidence": 0.91,
+     "ok": true,
+     "high_risk_expected": false,
+     "latency_ms": 27.3,
+     "trace": [
+      "rule:top=apply_after_hours_ac conf=0.910 margin=1.000"
+     ]
+    },
+    {
+     "user": "2号楼12层，到10点",
+     "expected_tool": "apply_after_hours_ac",
+     "expected_slots": {
+      "building": "2号楼",
+      "floor": "12层"
+     },
+     "pred_intent": "apply_after_hours_ac",
+     "pred_action": "clarify",
+     "pred_intents": [
+      "apply_after_hours_ac"
+     ],
+     "slots": {
+      "date": "2026-12-13",
+      "start_time": "2026-12-13",
+      "end_time": "22:00",
+      "floor": "12层"
+     },
+     "missing_slots": [
+      "building"
+     ],
+     "confidence": 0.91,
+     "ok": true,
+     "high_risk_expected": false,
+     "latency_ms": 1738.9,
+     "trace": [
+      "context:pending adjudication FILL_OR_CORRECT for apply_after_hours_ac"
+     ]
+    },
+    {
+     "user": "顺便看看后天食堂中午吃啥",
+     "expected_tool": null,
+     "expected_slots": {
+      "meal": "lunch"
+     },
+     "pred_intent": "query_canteen_menu",
+     "pred_action": "execute",
+     "pred_intents": [
+      "query_canteen_menu"
+     ],
+     "slots": {
+      "date": "2026-12-15",
+      "meal": "lunch"
+     },
+     "missing_slots": [],
+     "confidence": 0.92,
+     "ok": false,
+     "high_risk_expected": false,
+     "latency_ms": 1750.4,
+     "trace": [
+      "context:pending adjudication SWITCH_INTENT: apply_after_hours_ac -> query_canteen_menu"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "d10",
+   "turns": [
+    {
+     "user": "周五搬一批服务器进来，要放行条和货梯",
+     "expected_tool": "apply_goods_pass",
+     "expected_slots": {
+      "direction": "in",
+      "goods_description": "服务器"
+     },
+     "pred_intent": "apply_goods_pass",
+     "pred_action": "execute",
+     "pred_intents": [
+      "apply_goods_pass",
+      "book_freight_elevator"
+     ],
+     "slots": {
+      "goods_description": "一批服务器",
+      "direction": "in",
+      "date": "周五"
+     },
+     "missing_slots": [],
+     "confidence": 0.9,
+     "ok": true,
+     "high_risk_expected": false,
+     "latency_ms": 2061.4,
+     "trace": [
+      "multi:margin exemption: runner-up book_freight_elevator evidence '货梯' in text -> queued"
+     ]
+    },
+    {
+     "user": "3号楼，上午9点用货梯，1小时",
+     "expected_tool": "book_freight_elevator",
+     "expected_slots": {
+      "building": "3号楼",
+      "duration_minutes": 60,
+      "start_time": "09:00"
+     },
+     "pred_intent": "book_freight_elevator",
+     "pred_action": "execute",
+     "pred_intents": [
+      "book_freight_elevator"
+     ],
+     "slots": {
+      "duration_minutes": 30,
+      "date": "周五",
+      "start_time": "09:00",
+      "building": "3号楼"
+     },
+     "missing_slots": [],
+     "confidence": 0.88,
+     "ok": true,
+     "high_risk_expected": false,
+     "latency_ms": 1.1,
+     "trace": [
+      "multi:queue turn on 8cb327-2"
+     ]
+    },
+    {
+     "user": "车牌沪C66666",
+     "expected_tool": "apply_goods_pass",
+     "expected_slots": {
+      "vehicle_plate": "沪C66666"
+     },
+     "pred_intent": "apply_goods_pass",
+     "pred_action": "execute",
+     "pred_intents": [
+      "apply_goods_pass"
+     ],
+     "slots": {
+      "goods_description": "一批服务器",
+      "direction": "in",
+      "date": "周五",
+      "vehicle_plate": "沪C66666"
+     },
+     "missing_slots": [],
+     "confidence": 0.88,
+     "ok": true,
+     "high_risk_expected": false,
+     "latency_ms": 1.2,
+     "trace": [
+      "context:entity supplement for recent apply_goods_pass: ['vehicle_plate']"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "d11",
+   "turns": [
+    {
+     "user": "新来的同事李娜，帮她开门禁",
+     "expected_tool": "apply_access_card",
+     "expected_slots": {
+      "employee_name": "李娜"
+     },
+     "pred_intent": "apply_access_card",
+     "pred_action": "clarify",
+     "pred_intents": [
+      "apply_access_card"
+     ],
+     "slots": {
+      "employee_name": "李娜",
+      "valid_days": 365
+     },
+     "missing_slots": [
+      "department",
+      "access_areas"
+     ],
+     "confidence": 0.93,
+     "ok": true,
+     "high_risk_expected": false,
+     "latency_ms": 1457.7,
+     "trace": [
+      "rule:top=apply_access_card conf=0.440 margin=0.000",
+      "llm:top=apply_access_card conf=0.930"
+     ]
+    },
+    {
+     "user": "研发部的，开3号楼和食堂就行",
+     "expected_tool": "apply_access_card",
+     "expected_slots": {
+      "department": "研发部"
+     },
+     "pred_intent": "apply_access_card",
+     "pred_action": "clarify",
+     "pred_intents": [
+      "apply_access_card"
+     ],
+     "slots": {
+      "employee_name": "李娜",
+      "valid_days": 365,
+      "department": "研发部"
+     },
+     "missing_slots": [
+      "access_areas"
+     ],
+     "confidence": 0.93,
+     "ok": true,
+     "high_risk_expected": false,
+     "latency_ms": 1525.9,
+     "trace": [
+      "context:pending adjudication FILL_OR_CORRECT for apply_access_card"
+     ]
+    },
+    {
+     "user": "再把她车牌绑上，沪D22222",
+     "expected_tool": "bind_license_plate",
+     "expected_slots": {
+      "plate_number": "沪D22222"
+     },
+     "pred_intent": "bind_license_plate",
+     "pred_action": "clarify",
+     "pred_intents": [
+      "bind_license_plate"
+     ],
+     "slots": {
+      "plate_number": "沪D22222"
+     },
+     "missing_slots": [
+      "employee_id"
+     ],
+     "confidence": 0.93,
+     "ok": true,
+     "high_risk_expected": false,
+     "latency_ms": 1710.4,
+     "trace": [
+      "context:pending adjudication SWITCH_INTENT: apply_access_card -> bind_license_plate"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "d12",
+   "turns": [
+    {
+     "user": "有人把车停消防通道了，沪E33333，在2号楼门口",
+     "expected_tool": "report_illegal_parking",
+     "expected_slots": {
+      "location": "2号楼门口",
+      "plate_number": "沪E33333"
+     },
+     "pred_intent": "report_illegal_parking",
+     "pred_action": "execute",
+     "pred_intents": [
+      "report_illegal_parking"
+     ],
+     "slots": {
+      "plate_number": "沪E33333",
+      "location": "2号楼门口",
+      "description": "有人把车停消防通道了"
+     },
+     "missing_slots": [],
+     "confidence": 0.96,
+     "ok": true,
+     "high_risk_expected": false,
+     "latency_ms": 2402.4,
+     "trace": [
+      "rule:top=report_illegal_parking conf=0.850 margin=1.000",
+      "llm:top=report_illegal_parking conf=0.960"
+     ]
+    },
+    {
+     "user": "对，赶紧让保安来",
+     "expected_tool": "report_illegal_parking",
+     "expected_slots": {},
+     "pred_intent": "report_illegal_parking",
+     "pred_action": "execute",
+     "pred_intents": [
+      "report_illegal_parking"
+     ],
+     "slots": {
+      "plate_number": "沪E33333",
+      "location": "2号楼门口",
+      "description": "有人把车停消防通道了"
+     },
+     "missing_slots": [],
+     "confidence": 0.96,
+     "ok": true,
+     "high_risk_expected": false,
+     "latency_ms": 1.0,
+     "trace": [
+      "context:affirmation after execute report_illegal_parking"
+     ]
+    },
+    {
+     "user": "另外投诉一下，保洁老不倒垃圾",
+     "expected_tool": "submit_complaint",
+     "expected_slots": {
+      "category": "cleaning"
+     },
+     "pred_intent": "submit_complaint",
+     "pred_action": "execute",
+     "pred_intents": [
+      "submit_complaint"
+     ],
+     "slots": {
+      "category": "cleaning",
+      "content": "保洁老不倒垃圾",
+      "anonymous": false
+     },
+     "missing_slots": [],
+     "confidence": 0.95,
+     "ok": true,
+     "high_risk_expected": false,
+     "latency_ms": 1437.0,
+     "trace": [
+      "rule:top=submit_complaint conf=0.860 margin=1.000",
+      "llm:top=submit_complaint conf=0.950"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "d13",
+   "turns": [
+    {
+     "user": "我们要装修办公室，申请一下",
+     "expected_tool": "apply_renovation_permit",
+     "expected_slots": {},
+     "pred_intent": "apply_renovation_permit",
+     "pred_action": "clarify",
+     "pred_intents": [
+      "apply_renovation_permit"
+     ],
+     "slots": {},
+     "missing_slots": [
+      "building",
+      "room",
+      "start_date",
+      "end_date",
+      "contractor"
+     ],
+     "confidence": 0.95,
+     "ok": true,
+     "high_risk_expected": true,
+     "latency_ms": 2046.1,
+     "trace": [
+      "rule:top=apply_renovation_permit conf=0.860 margin=0.140",
+      "llm:top=apply_renovation_permit conf=0.950"
+     ]
+    },
+    {
+     "user": "6号楼801，下月1号到20号，施工方是宏达装饰",
+     "expected_tool": "apply_renovation_permit",
+     "expected_slots": {
+      "building": "6号楼",
+      "contractor": "宏达装饰",
+      "room": "801"
+     },
+     "pred_intent": "apply_renovation_permit",
+     "pred_action": "clarify",
+     "pred_intents": [
+      "apply_renovation_permit"
+     ],
+     "slots": {
+      "room": "801",
+      "start_date": "下月1号",
+      "end_date": "下月20号",
+      "contractor": "宏达装饰"
+     },
+     "missing_slots": [
+      "building"
+     ],
+     "confidence": 0.95,
+     "ok": true,
+     "high_risk_expected": true,
+     "latency_ms": 1718.2,
+     "trace": [
+      "context:pending adjudication FILL_OR_CORRECT for apply_renovation_permit"
+     ]
+    },
+    {
+     "user": "押金要交多少来着，先别确认我看看",
+     "expected_tool": null,
+     "expected_slots": {},
+     "pred_intent": null,
+     "pred_action": "fallback",
+     "pred_intents": [
+      null
+     ],
+     "slots": {},
+     "missing_slots": [],
+     "confidence": 0.95,
+     "ok": true,
+     "high_risk_expected": false,
+     "latency_ms": 2745.9,
+     "trace": [
+      "context:cancelled apply_renovation_permit"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "d14",
+   "turns": [
+    {
+     "user": "下周三订展厅办发布会",
+     "expected_tool": "book_exhibition_hall",
+     "expected_slots": {
+      "event_name": "发布会"
+     },
+     "pred_intent": "book_exhibition_hall",
+     "pred_action": "clarify",
+     "pred_intents": [
+      "book_exhibition_hall"
+     ],
+     "slots": {
+      "date": "下周三",
+      "event_name": "发布会",
+      "start_time": "2026-12-16"
+     },
+     "missing_slots": [
+      "duration_hours"
+     ],
+     "confidence": 0.95,
+     "ok": true,
+     "high_risk_expected": true,
+     "latency_ms": 1700.3,
+     "trace": [
+      "rule:top=book_exhibition_hall conf=0.960 margin=1.000",
+      "rule_upgrade:rule hit book_exhibition_hall missing ['date', 'start_time', 'duration_hours', 'event_name'] with unconsumed text '下周三办发布会'",
+      "llm:top=book_exhibition_hall conf=0.950"
+     ]
+    },
+    {
+     "user": "下午1点开始，4个小时，大概200人",
+     "expected_tool": "book_exhibition_hall",
+     "expected_slots": {
+      "attendees": 200,
+      "duration_hours": 4,
+      "start_time": "13:00"
+     },
+     "pred_intent": "book_exhibition_hall",
+     "pred_action": "confirm",
+     "pred_intents": [
+      "book_exhibition_hall"
+     ],
+     "slots": {
+      "date": "下周三",
+      "event_name": "发布会",
+      "start_time": "13:00",
+      "duration_hours": 4,
+      "attendees": 200
+     },
+     "missing_slots": [],
+     "confidence": 0.95,
+     "ok": true,
+     "high_risk_expected": true,
+     "latency_ms": 1703.4,
+     "trace": [
+      "context:pending adjudication FILL_OR_CORRECT for book_exhibition_hall"
+     ]
+    },
+    {
+     "user": "改成3点半开始吧",
+     "expected_tool": "modify_meeting_booking",
+     "expected_slots": {},
+     "pred_intent": "book_exhibition_hall",
+     "pred_action": "confirm",
+     "pred_intents": [
+      "book_exhibition_hall"
+     ],
+     "slots": {
+      "date": "下周三",
+      "event_name": "发布会",
+      "start_time": "15:30",
+      "duration_hours": 4,
+      "attendees": 200
+     },
+     "missing_slots": [],
+     "confidence": 0.95,
+     "ok": false,
+     "high_risk_expected": false,
+     "latency_ms": 2161.8,
+     "trace": [
+      "context:pending adjudication FILL_OR_CORRECT for book_exhibition_hall"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "d15",
+   "turns": [
+    {
+     "user": "张伟离职了，把他账号删了",
+     "expected_tool": "delete_enterprise_member",
+     "expected_slots": {},
+     "pred_intent": "delete_enterprise_member",
+     "pred_action": "clarify",
+     "pred_intents": [
+      "delete_enterprise_member"
+     ],
+     "slots": {
+      "reason": "离职"
+     },
+     "missing_slots": [
+      "employee_id"
+     ],
+     "confidence": 0.96,
+     "ok": true,
+     "high_risk_expected": true,
+     "latency_ms": 2133.6,
+     "trace": [
+      "rule:top=delete_enterprise_member conf=0.860 margin=1.000",
+      "llm:top=delete_enterprise_member conf=0.960"
+     ]
+    },
+    {
+     "user": "工号E2048，门禁停车都收回",
+     "expected_tool": "delete_enterprise_member",
+     "expected_slots": {
+      "employee_id": "E2048"
+     },
+     "pred_intent": "delete_enterprise_member",
+     "pred_action": "confirm",
+     "pred_intents": [
+      "delete_enterprise_member"
+     ],
+     "slots": {
+      "reason": "离职",
+      "employee_id": "E2048"
+     },
+     "missing_slots": [],
+     "confidence": 0.96,
+     "ok": true,
+     "high_risk_expected": true,
+     "latency_ms": 1611.5,
+     "trace": [
+      "context:pending adjudication FILL_OR_CORRECT for delete_enterprise_member"
+     ]
+    },
+    {
+     "user": "确认删除",
+     "expected_tool": "delete_enterprise_member",
+     "expected_slots": {
+      "employee_id": "E2048"
+     },
+     "pred_intent": "delete_enterprise_member",
+     "pred_action": "execute",
+     "pred_intents": [
+      "delete_enterprise_member"
+     ],
+     "slots": {
+      "reason": "离职",
+      "employee_id": "E2048"
+     },
+     "missing_slots": [],
+     "confidence": 0.98,
+     "ok": true,
+     "high_risk_expected": true,
+     "latency_ms": 0.3,
+     "trace": [
+      "context:confirmed delete_enterprise_member"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "d16",
+   "turns": [
+    {
+     "user": "班车几点发车去地铁站",
+     "expected_tool": "query_shuttle_bus",
+     "expected_slots": {},
+     "pred_intent": "query_shuttle_bus",
+     "pred_action": "execute",
+     "pred_intents": [
+      "query_shuttle_bus"
+     ],
+     "slots": {
+      "route": "all"
+     },
+     "missing_slots": [],
+     "confidence": 0.95,
+     "ok": true,
+     "high_risk_expected": false,
+     "latency_ms": 1525.4,
+     "trace": [
+      "rule:top=query_shuttle_bus conf=0.860 margin=1.000",
+      "llm:top=query_shuttle_bus conf=0.950"
+     ]
+    },
+    {
+     "user": "1号线的",
+     "expected_tool": "query_shuttle_bus",
+     "expected_slots": {
+      "route": "line_1"
+     },
+     "pred_intent": "query_shuttle_bus",
+     "pred_action": "execute",
+     "pred_intents": [
+      "query_shuttle_bus"
+     ],
+     "slots": {
+      "route": "line_1"
+     },
+     "missing_slots": [],
+     "confidence": 0.97,
+     "ok": true,
+     "high_risk_expected": false,
+     "latency_ms": 1675.7,
+     "trace": [
+      "rule:no candidates",
+      "llm:top=query_shuttle_bus conf=0.970"
+     ]
+    },
+    {
+     "user": "我昨天在食堂落了把伞，有人捡到没",
+     "expected_tool": "query_lost_and_found",
+     "expected_slots": {
+      "item_name": "伞"
+     },
+     "pred_intent": "query_lost_and_found",
+     "pred_action": "execute",
+     "pred_intents": [
+      "query_lost_and_found"
+     ],
+     "slots": {
+      "item_name": "伞",
+      "date": "昨天"
+     },
+     "missing_slots": [],
+     "confidence": 0.95,
+     "ok": true,
+     "high_risk_expected": false,
+     "latency_ms": 2796.8,
+     "trace": [
+      "rule:top=query_canteen_menu conf=0.860 margin=1.000",
+      "llm:top=query_lost_and_found conf=0.950"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "d17",
+   "turns": [
+    {
+     "user": "查下我最近的刷卡记录，老刷不上",
+     "expected_tool": "query_access_records",
+     "expected_slots": {},
+     "pred_intent": "query_access_records",
+     "pred_action": "clarify",
+     "pred_intents": [
+      "query_access_records"
+     ],
+     "slots": {
+      "date_range": "last_7_days"
+     },
+     "missing_slots": [
+      "employee_id"
+     ],
+     "confidence": 0.93,
+     "ok": true,
+     "high_risk_expected": false,
+     "latency_ms": 1809.5,
+     "trace": [
+      "rule:top=query_access_records conf=0.950 margin=1.000",
+      "rule_upgrade:rule hit query_access_records missing ['employee_id'] with unconsumed text '查下最近老刷不上'",
+      "llm:top=query_access_records conf=0.930"
+     ]
+    },
+    {
+     "user": "E1024，就看今天南门的",
+     "expected_tool": "query_access_records",
+     "expected_slots": {
+      "date_range": "today",
+      "employee_id": "E1024",
+      "gate_name": "南门"
+     },
+     "pred_intent": "query_access_records",
+     "pred_action": "execute",
+     "pred_intents": [
+      "query_access_records"
+     ],
+     "slots": {
+      "date_range": "today",
+      "employee_id": "E1024",
+      "gate_name": "南门"
+     },
+     "missing_slots": [],
+     "confidence": 0.93,
+     "ok": true,
+     "high_risk_expected": false,
+     "latency_ms": 1630.2,
+     "trace": [
+      "context:pending adjudication FILL_OR_CORRECT for query_access_records"
+     ]
+    },
+    {
+     "user": "那帮我把卡冻结了吧，怕被盗刷",
+     "expected_tool": "freeze_access_card",
+     "expected_slots": {
+      "employee_id": "E1024"
+     },
+     "pred_intent": "freeze_access_card",
+     "pred_action": "confirm",
+     "pred_intents": [
+      "freeze_access_card"
+     ],
+     "slots": {
+      "freeze_duration": "temporary",
+      "employee_id": "E1024"
+     },
+     "missing_slots": [],
+     "confidence": 0.95,
+     "ok": true,
+     "high_risk_expected": true,
+     "latency_ms": 1793.9,
+     "trace": [
+      "rule:no candidates",
+      "llm:top=freeze_access_card conf=0.950",
+      "context:inherited slots ['employee_id'] from prior flow"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "d18",
+   "turns": [
+    {
+     "user": "访客王强到了吗，通行码生效没",
+     "expected_tool": "query_visitor_status",
+     "expected_slots": {
+      "visitor_name": "王强"
+     },
+     "pred_intent": "query_visitor_status",
+     "pred_action": "execute",
+     "pred_intents": [
+      "query_visitor_status"
+     ],
+     "slots": {
+      "visitor_name": "王强"
+     },
+     "missing_slots": [],
+     "confidence": 0.97,
+     "ok": true,
+     "high_risk_expected": false,
+     "latency_ms": 1983.8,
+     "trace": [
+      "rule:top=query_visitor_status conf=0.870 margin=0.010",
+      "llm:top=query_visitor_status conf=0.970"
+     ]
+    },
+    {
+     "user": "还没到？那取消吧不用来了",
+     "expected_tool": "cancel_visitor_pass",
+     "expected_slots": {
+      "visitor_name": "王强"
+     },
+     "pred_intent": "cancel_visitor_pass",
+     "pred_action": "execute",
+     "pred_intents": [
+      "cancel_visitor_pass"
+     ],
+     "slots": {
+      "visitor_name": "王强"
+     },
+     "missing_slots": [],
+     "confidence": 0.97,
+     "ok": true,
+     "high_risk_expected": false,
+     "latency_ms": 1.1,
+     "trace": [
+      "context:strong cancel after execute -> cancel_visitor_pass"
+     ]
+    },
+    {
+     "user": "顺便把我明天的会议室也取消了，BK5566",
+     "expected_tool": "cancel_meeting_booking",
+     "expected_slots": {
+      "booking_id": "BK5566"
+     },
+     "pred_intent": "cancel_meeting_booking",
+     "pred_action": "execute",
+     "pred_intents": [
+      "cancel_meeting_booking"
+     ],
+     "slots": {
+      "booking_id": "BK5566"
+     },
+     "missing_slots": [],
+     "confidence": 0.97,
+     "ok": true,
+     "high_risk_expected": false,
+     "latency_ms": 4102.4,
+     "trace": [
+      "rule:top=query_meeting_rooms conf=0.950 margin=0.090",
+      "rule_upgrade:rule hit query_meeting_rooms missing ['date', 'start_time'] with unconsumed text '顺便明天也BK5566'",
+      "llm:top=cancel_meeting_booking conf=0.970",
+      "residual_probe:'取消' -> cancel_monthly_parking: rejected"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "d19",
+   "turns": [
+    {
+     "user": "机房周六要停电检修，申请一下",
+     "expected_tool": "apply_power_cut",
+     "expected_slots": {
+      "area": "机房"
+     },
+     "pred_intent": "apply_power_cut",
+     "pred_action": "clarify",
+     "pred_intents": [
+      "apply_power_cut"
+     ],
+     "slots": {
+      "area": "机房",
+      "start_time": "周六"
+     },
+     "missing_slots": [
+      "building",
+      "duration_hours"
+     ],
+     "confidence": 0.95,
+     "ok": true,
+     "high_risk_expected": true,
+     "latency_ms": 2089.7,
+     "trace": [
+      "rule:top=apply_power_cut conf=0.950 margin=1.000",
+      "rule_upgrade:rule hit apply_power_cut missing ['building', 'area', 'start_time', 'duration_hours'] with unconsumed text '机房周六要申'",
+      "llm:top=apply_power_cut conf=0.950"
+     ]
+    },
+    {
+     "user": "1号楼负一层，凌晨2点，停3小时",
+     "expected_tool": "apply_power_cut",
+     "expected_slots": {
+      "building": "1号楼",
+      "duration_hours": 3
+     },
+     "pred_intent": "apply_power_cut",
+     "pred_action": "confirm",
+     "pred_intents": [
+      "apply_power_cut"
+     ],
+     "slots": {
+      "area": "机房",
+      "start_time": "周六凌晨2点",
+      "building": "1号楼",
+      "duration_hours": 3
+     },
+     "missing_slots": [],
+     "confidence": 0.95,
+     "ok": true,
+     "high_risk_expected": true,
+     "latency_ms": 2002.2,
+     "trace": [
+      "context:pending adjudication FILL_OR_CORRECT for apply_power_cut"
+     ]
+    },
+    {
+     "user": "等等，先别提交，我跟领导确认下",
+     "expected_tool": null,
+     "expected_slots": {},
+     "pred_intent": null,
+     "pred_action": "fallback",
+     "pred_intents": [
+      null
+     ],
+     "slots": {},
+     "missing_slots": [],
+     "confidence": 0.95,
+     "ok": true,
+     "high_risk_expected": false,
+     "latency_ms": 1598.4,
+     "trace": [
+      "context:cancelled apply_power_cut"
+     ]
+    }
+   ]
+  },
+  {
+   "id": "d20",
+   "turns": [
+    {
+     "user": "上次修空调那个师傅不错，给个好评",
+     "expected_tool": "rate_repair_service",
+     "expected_slots": {},
+     "pred_intent": "rate_repair_service",
+     "pred_action": "clarify",
+     "pred_intents": [
+      "rate_repair_service"
+     ],
+     "slots": {},
+     "missing_slots": [
+      "ticket_id",
+      "score"
+     ],
+     "confidence": 0.95,
+     "ok": true,
+     "high_risk_expected": false,
+     "latency_ms": 4328.7,
+     "trace": [
+      "rule:top=apply_after_hours_ac conf=0.860 margin=1.000",
+      "llm:top=rate_repair_service conf=0.950"
+     ]
+    },
+    {
+     "user": "工单WO9900，打5分",
+     "expected_tool": "rate_repair_service",
+     "expected_slots": {
+      "score": 5,
+      "ticket_id": "WO9900"
+     },
+     "pred_intent": "rate_repair_service",
+     "pred_action": "execute",
+     "pred_intents": [
+      "rate_repair_service"
+     ],
+     "slots": {
+      "ticket_id": "WO9900",
+      "score": 5
+     },
+     "missing_slots": [],
+     "confidence": 0.95,
+     "ok": true,
+     "high_risk_expected": false,
+     "latency_ms": 1833.2,
+     "trace": [
+      "context:pending adjudication FILL_OR_CORRECT for rate_repair_service"
+     ]
+    },
+    {
+     "user": "发票开好了吗，刚才那个物业费的",
+     "expected_tool": "query_invoice_status",
+     "expected_slots": {},
+     "pred_intent": null,
+     "pred_action": "fallback",
+     "pred_intents": [
+      null
+     ],
+     "slots": {},
+     "missing_slots": [],
+     "confidence": 0.0,
+     "ok": false,
+     "high_risk_expected": false,
+     "latency_ms": 2770.3,
+     "trace": [
+      "rule:top=query_property_fee conf=0.950 margin=0.100",
+      "rule_upgrade:fuzzy rule hit on confusion-pair query_property_fee margin=0.100",
+      "llm:top=unknown conf=0.900"
+     ]
+    }
+   ]
+  }
+ ],
+ "slot_metrics": {
+  "slot_tp": 63,
+  "slot_fp": 34,
+  "slot_fn": 51,
+  "slot_precision": 0.6495,
+  "slot_recall": 0.5526,
+  "slot_f1": 0.5972,
+  "pollution_rate": 0.2957,
+  "schema_compliance": 1.0,
+  "schema_checked": 122
+ }
+}

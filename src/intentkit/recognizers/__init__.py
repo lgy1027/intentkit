@@ -4,6 +4,9 @@ Optional backends (embedding / decision model / cascade) live in
 ``intentkit.recognizers.plugins`` and are not exported here.
 """
 from .base import (
+    DIRECT_HIT,
+    GRAY_ZONE,
+    LOW_CONFIDENCE,
     AsyncRecognizer,
     Calibrator,
     FastPathRecognizer,
@@ -15,6 +18,9 @@ from .rule import RuleRecognizer
 
 __all__ = [
     "AsyncChatFn",
+    "DIRECT_HIT",
+    "GRAY_ZONE",
+    "LOW_CONFIDENCE",
     "AsyncRecognizer",
     "Calibrator",
     "CallBudgetExceeded",

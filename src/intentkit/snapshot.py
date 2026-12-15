@@ -157,13 +157,16 @@ def thaw_taxonomy(taxonomy: Taxonomy) -> Taxonomy:
             name=s.name, description=s.description,
             display_name=s.display_name, required=s.required,
             soft_required=s.soft_required,
-            default=copy.deepcopy(s.default), type=s.type,
+            default=copy.deepcopy(s.default),
+            allow_default=s.allow_default, type=s.type,
             pattern=s.pattern,
             choices=list(s.choices) if s.choices is not None else None,
             choice_aliases={
                 code: list(surfaces)
                 for code, surfaces in (s.choice_aliases or {}).items()},
-            free_text=s.free_text, prompt=s.prompt)
+            free_text=s.free_text, prompt=s.prompt,
+            minimum=s.minimum, maximum=s.maximum,
+            min_length=s.min_length, max_length=s.max_length)
             for s in spec.slots]
         specs.append(IntentSpec(
             name=spec.name, description=spec.description,
@@ -213,6 +216,19 @@ class NamespaceSnapshot:
     queue: Any = None
     residual: Any = None
     created_at: float = field(default_factory=time.time)
+    # Intents added by the reload that installed this snapshot
+    # (empty on initial load): uncalibrated new tools must not
+    # direct_hit until they have calibration evidence (P0).
+    new_intents: tuple[str, ...] = ()
+
+    @property
+    def snapshot_id(self) -> str:
+        """Stable session-binding id for this exact registry
+        version; carried in the state envelope so a session is
+        pinned to one version and drift is detected, never
+        silently served across versions."""
+        return (f"{self.namespace}:v{self.registry_version}:"
+                f"{self.schema_hash[:12]}")
 
     def with_version(self, registry_version: int) -> "NamespaceSnapshot":
         """Same content, new registry_version (rollback installs
@@ -224,6 +240,8 @@ class NamespaceSnapshot:
         return {
             "namespace": self.namespace,
             "registry_version": self.registry_version,
+            "snapshot_id": self.snapshot_id,
+            "new_intents": list(self.new_intents),
             "schema_hash": self.schema_hash,
             "intents": len(self.taxonomy),
             "groups": len(self.groups),

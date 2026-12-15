@@ -1,73 +1,156 @@
-"""Semantic routing stage: embed examples once, match by cosine similarity.
+"""Step 2 coarse retrieval: embedding Top-K (Step B/C 定稿).
 
-Bring any embedder: a callable list[str] -> list[list[float]]. That can be
-a local model (bge, sentence-transformers), an API, or a fake in tests --
-the framework never imports a provider SDK.
+Bring any embedder: a callable list[str] -> list[list[float]]. That
+can be a local model (bge-small-zh ONNX / sentence-transformers), an
+API the caller chose, or a fake in tests -- the framework never
+imports a provider SDK and the default package stays zero-dependency.
+numpy is used opportunistically when the caller environment has it
+(seed vectors as one L2-normalized contiguous float32 matrix, one
+matmul per query); without numpy the same scores are computed by a
+pure-Python loop, so online and offline (calibration) inference are
+the same code path either way.
+
+Contract (plugins/common.py): scope cropped to allowed_intents
+before Top-K truncation; thresholds are this plugin's own (cosine
+is not comparable to BM25/probability scores) and surface as the
+three-state ``decision``; the index is keyed by seed-content
+fingerprint and swapped atomically; per-call state never lands on
+``self``.
+
+Threshold defaults are the Step C bge-small-zh calibration point
+(precision ~0.95档: direct >= 0.80, margin >= 0.05, direct share
+29.9% on the synthetic calibration set; gray floor 0.70 --
+below that the Top-K restriction hurt LLM accuracy more than
+the full-scope prompt cost). Other embedders MUST
+recalibrate (examples/calibrate_step_b.py) -- cosine scales differ.
 """
 from __future__ import annotations
 
 import math
+from operator import mul
 from typing import Callable, Optional
 
 from ...models import Candidate, RecognitionRequest
 from ...taxonomy import Taxonomy
-from ..base import StageResult
+from ..base import LOW_CONFIDENCE, StageResult
+from .common import (
+    clean_query, scoped_specs, seed_fingerprint, seed_texts,
+    three_state)
 
 EmbedFn = Callable[[list[str]], list[list[float]]]
 
+try:  # optional acceleration only; never a hard dependency
+    import numpy as _np
+except Exception:  # pragma: no cover - exercised by absence
+    _np = None
 
-def _cosine(a: list[float], b: list[float]) -> float:
-    dot = sum(x * y for x, y in zip(a, b))
-    na = math.sqrt(sum(x * x for x in a))
-    nb = math.sqrt(sum(y * y for y in b))
-    if na == 0 or nb == 0:
-        return 0.0
-    return dot / (na * nb)
+
+def _normalized(vec) -> tuple:
+    norm = math.sqrt(sum(v * v for v in vec))
+    if norm == 0:
+        return tuple(0.0 for _ in vec)
+    return tuple(v / norm for v in vec)
+
+
+class _Index:
+    """Immutable seed index: parallel names/seeds plus either a
+    contiguous float32 matrix (numpy present) or normalized tuples.
+    Swapped as ONE reference so concurrent readers never tear."""
+
+    __slots__ = ("names", "seeds", "matrix", "vectors")
+
+    def __init__(self, pairs, vectors):
+        self.names = tuple(name for name, _seed in pairs)
+        self.seeds = tuple(seed for _name, seed in pairs)
+        self.matrix = None
+        self.vectors = None
+        if _np is not None and vectors:
+            mat = _np.asarray(vectors, dtype=_np.float32)
+            norms = _np.linalg.norm(mat, axis=1, keepdims=True)
+            norms[norms == 0] = 1.0
+            # C-contiguous float32: the per-query dot is one matmul.
+            self.matrix = _np.ascontiguousarray(mat / norms,
+                                                 dtype=_np.float32)
+        else:
+            self.vectors = tuple(_normalized(v) for v in vectors)
+
+    def scores(self, query_vec, rows):
+        """Cosine of the (normalized) query against seed rows."""
+        if self.matrix is not None:
+            q = _np.asarray(query_vec, dtype=_np.float32)
+            if len(rows) == self.matrix.shape[0]:
+                # Full scope (the common case): one matmul, no
+                # fancy-index copy of the seed matrix.
+                return (self.matrix @ q).tolist()
+            return (self.matrix[rows] @ q).tolist()
+        return [sum(map(mul, query_vec, self.vectors[i]))
+                for i in rows]
 
 
 class EmbeddingRecognizer:
     name = "embedding"
 
-    def __init__(self, embed: EmbedFn, top_k: int = 5):
+    def __init__(self, embed: EmbedFn, top_k: int = 5,
+                 direct_threshold: float = 0.80,
+                 gray_threshold: float = 0.70,
+                 direct_margin: float = 0.05):
         self._embed = embed
-        self.top_k = top_k
-        self._index: list[tuple[str, str, list[float]]] = []  # intent, text, vec
-        self._indexed_for: Optional[int] = None  # id(taxonomy) cache key
+        self.top_k = max(1, int(top_k))
+        self.direct_threshold = direct_threshold
+        self.gray_threshold = gray_threshold
+        self.direct_margin = direct_margin
+        # (fingerprint, _Index) -- replaced as ONE reference
+        # assignment so concurrent readers always see a consistent
+        # index, never a half-built one.
+        self._index: Optional[tuple[str, _Index]] = None
 
-    def _build_index(self, taxonomy: Taxonomy) -> None:
-        texts: list[str] = []
-        owners: list[tuple[str, str]] = []
+    def _index_for(self, taxonomy: Taxonomy) -> _Index:
+        pairs: list[tuple[str, str]] = []
         for spec in taxonomy.all():
-            seeds = spec.examples or ([spec.description] if spec.description else [])
-            for seed in seeds:
-                owners.append((spec.name, seed))
-                texts.append(seed)
+            for seed in seed_texts(spec):
+                pairs.append((spec.name, seed))
+        fingerprint = seed_fingerprint(pairs)
+        current = self._index
+        if current is not None and current[0] == fingerprint:
+            return current[1]
+        texts = [seed for _name, seed in pairs]
         vectors = self._embed(texts) if texts else []
-        self._index = [(name, text, vec) for (name, text), vec in zip(owners, vectors)]
-        self._indexed_for = id(taxonomy)
+        index = _Index(pairs, vectors)
+        self._index = (fingerprint, index)  # atomic swap
+        return index
 
-    def recognize(self, request: RecognitionRequest, taxonomy: Taxonomy) -> StageResult:
-        if self._indexed_for != id(taxonomy):
-            self._build_index(taxonomy)
-        if not self._index:
-            return StageResult()
-
-        query_vec = self._embed([request.text])[0]
-        best_per_intent: dict[str, Candidate] = {}
-        for intent, seed, vec in self._index:
-            score = _cosine(query_vec, vec)
-            # Raw cosine as a 0..1 ranking score. NOTE: this is not a
-            # calibrated probability -- the same cosine means different
-            # things for different embedders. Calibrate thresholds on your
-            # own labeled set (see evaluation module).
-            confidence = max(0.0, min(1.0, score))
-            current = best_per_intent.get(intent)
-            if current is None or confidence > current.confidence:
-                best_per_intent[intent] = Candidate(
-                    intent, round(confidence, 4), self.name, f"nearest: {seed}"
-                )
-
-        candidates = sorted(
-            best_per_intent.values(), key=lambda c: c.confidence, reverse=True
-        )[: self.top_k]
-        return StageResult(candidates=candidates)
+    def recognize(self, request: RecognitionRequest,
+                  taxonomy: Taxonomy) -> StageResult:
+        index = self._index_for(taxonomy)
+        allowed = {s.name for s in scoped_specs(request, taxonomy)}
+        rows = [i for i, name in enumerate(index.names)
+                if name in allowed]
+        if not rows:
+            return StageResult(decision=LOW_CONFIDENCE)
+        # Colloquial denoise before embedding (P0): filler
+        # affixes carry no intent signal.
+        query_vec = _normalized(
+            self._embed([clean_query(request.text)])[0])
+        scores = index.scores(query_vec, rows)
+        best: dict[str, Candidate] = {}
+        for row, score in zip(rows, scores):
+            intent = index.names[row]
+            # Raw cosine kept on the candidate for trace/calibration;
+            # it is a ranking score, not a calibrated probability.
+            score = max(0.0, min(1.0, float(score)))
+            current = best.get(intent)
+            if current is None or score > current.confidence:
+                best[intent] = Candidate(
+                    intent, round(score, 4), self.name,
+                    f"nearest: {index.seeds[row]}")
+        ranked = sorted(best.values(),
+                        key=lambda c: c.confidence, reverse=True)
+        candidates = ranked[: self.top_k]
+        top = candidates[0].confidence if candidates else 0.0
+        second = ranked[1].confidence if len(ranked) > 1 else 0.0
+        decision = three_state(
+            top, second,
+            direct_threshold=self.direct_threshold,
+            gray_threshold=self.gray_threshold,
+            direct_margin=self.direct_margin)
+        return StageResult(candidates=candidates, decision=decision)

@@ -1,0 +1,266 @@
+"""Step B mechanism tests: coarse-plugin contract + engine routing.
+
+Covers the five 定稿 points: scope-before-truncation, seed
+fingerprint index key, three-state owned by plugin with engine
+downgrade-only, stateless plugins + exception downgrade, BM25
+never direct_hit.
+"""
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from intentkit import Engine, IntentSpec, LLMRecognizer, Taxonomy
+from intentkit.models import Candidate, RecognitionRequest
+from intentkit.recognizers.base import (
+    DIRECT_HIT, GRAY_ZONE, LOW_CONFIDENCE, StageResult)
+from intentkit.recognizers.plugins import (
+    BM25Recognizer, DecisionModelRecognizer, EmbeddingRecognizer)
+from intentkit.recognizers.plugins.bm25 import tokenize
+
+
+def make_taxonomy(n=12, high_risk=None):
+    specs = []
+    for i in range(n):
+        specs.append(IntentSpec(
+            name=f"intent_{i}", description=f"功能{i}说明",
+            examples=[f"请办理第{i}号业务"],
+            keywords=[],
+            risk="high" if f"intent_{i}" == high_risk else "low"))
+    return Taxonomy(specs)
+
+
+def char_embed(texts):
+    alphabet = "请办理第号业务吧0123456789说明"
+    return [[float(t.count(ch)) for ch in alphabet] for t in texts]
+
+
+class CountingLLM:
+    def __init__(self, intent="intent_1"):
+        self.calls = []
+        self.intent = intent
+
+    def __call__(self, system, user):
+        self.calls.append(user)
+        return ('{"intent": "%s", "confidence": 0.9, "slots": {}}'
+                % self.intent)
+
+
+class TestScopeBeforeTruncation(unittest.TestCase):
+    def test_embedding_crops_before_topk(self):
+        tax = make_taxonomy()
+        rec = EmbeddingRecognizer(char_embed, top_k=3)
+        req = RecognitionRequest(
+            text="办理第5号业务吧",
+            allowed_intents=("intent_5", "intent_6"))
+        stage = rec.recognize(req, tax)
+        self.assertTrue(stage.candidates)
+        self.assertTrue(all(c.intent in ("intent_5", "intent_6")
+                            for c in stage.candidates))
+        self.assertEqual(stage.candidates[0].intent, "intent_5")
+
+    def test_bm25_crops_before_topk(self):
+        tax = make_taxonomy()
+        rec = BM25Recognizer(top_k=3)
+        req = RecognitionRequest(
+            text="办理第5号业务吧", allowed_intents=("intent_6",))
+        stage = rec.recognize(req, tax)
+        self.assertTrue(all(c.intent == "intent_6"
+                            for c in stage.candidates))
+
+    def test_decision_criteria_cropped(self):
+        seen = {}
+
+        def client(state, questions):
+            seen.update(questions["intent"]["criteria"])
+            return {"intent": {"choice": "intent_5",
+                               "probabilities": {"intent_5": 0.9},
+                               "confidence": 0.9}}
+
+        rec = DecisionModelRecognizer(client)
+        req = RecognitionRequest(
+            text="x", allowed_intents=("intent_5", "intent_6"))
+        rec.recognize(req, make_taxonomy())
+        self.assertEqual(set(seen), {"intent_5", "intent_6", "unknown"})
+
+
+class TestSeedFingerprint(unittest.TestCase):
+    def test_examples_change_rebuilds_same_object(self):
+        calls = []
+
+        def embed(texts):
+            calls.append(list(texts))
+            return char_embed(texts)
+
+        tax = make_taxonomy(3)
+        rec = EmbeddingRecognizer(embed)
+        rec.recognize(RecognitionRequest(text="办理第1号业务吧"), tax)
+        n1 = len(calls)
+        rec.recognize(RecognitionRequest(text="办理第1号业务吧"), tax)
+        # Second call: only the query embed, no index rebuild.
+        self.assertEqual(len(calls), n1 + 1)
+        self.assertEqual(len(calls[-1]), 1)
+        # Mutate examples on the SAME taxonomy object: fingerprint
+        # must catch it (id(taxonomy) would not).
+        tax.get("intent_1").examples = ["完全不同的说法"]
+        rec.recognize(RecognitionRequest(text="完全不同的说法"), tax)
+        self.assertTrue(any("完全不同的说法" in batch
+                            for batch in calls[n1 + 1:]))
+
+    def test_no_examples_falls_back_name_description(self):
+        tax = Taxonomy([IntentSpec(name="book_flight",
+                                   description="预订机票航班")])
+        rec = EmbeddingRecognizer(char_embed)
+        stage = rec.recognize(
+            RecognitionRequest(text="预订机票"), tax)
+        self.assertEqual(stage.candidates[0].intent, "book_flight")
+
+
+class TestThreeStateEngineRouting(unittest.TestCase):
+    def _engine(self, coarse, llm, taxonomy=None):
+        return Engine(taxonomy or make_taxonomy(),
+                      recognizer=LLMRecognizer(llm, routing="off"),
+                      coarse_retriever=coarse)
+
+    def test_direct_hit_skips_llm(self):
+        llm = CountingLLM()
+        coarse = EmbeddingRecognizer(
+            char_embed, direct_threshold=0.5, direct_margin=0.0)
+        r = self._engine(coarse, llm).recognize("办理第3号业务吧")
+        self.assertEqual(llm.calls, [])
+        self.assertEqual(r.intent, "intent_3")
+        self.assertTrue(any(t.stage == "step2"
+                            and "direct_hit" in t.detail
+                            for t in r.trace))
+
+    def test_direct_missing_not_said_clarifies_zero_llm(self):
+        # Step C supersedes Step B gray downgrade: missing slot
+        # the user never said -> clarify, zero LLM.
+        from intentkit import SlotSpec
+        tax = make_taxonomy()
+        tax.get("intent_3").slots = [
+            SlotSpec("room", required=True)]
+        llm = CountingLLM("intent_3")
+        coarse = EmbeddingRecognizer(
+            char_embed, direct_threshold=0.5, direct_margin=0.0)
+        r = self._engine(coarse, llm, tax).recognize("请办理第3号业务")
+        self.assertEqual(llm.calls, [])
+        self.assertEqual(r.action.value, "clarify")
+        self.assertEqual(r.missing_slots, ["room"])
+
+    def test_gray_zone_restricts_llm_to_topk(self):
+        llm = CountingLLM("intent_3")
+        coarse = EmbeddingRecognizer(
+            char_embed, direct_threshold=1.1, gray_threshold=0.1)
+        r = self._engine(coarse, llm).recognize("办理第3号业务吧")
+        self.assertEqual(len(llm.calls), 1)
+        self.assertIn("intent_3", llm.calls[0])
+        self.assertNotIn("intent_11", llm.calls[0])
+        self.assertTrue(any("gray_zone" in t.detail for t in r.trace))
+
+    def test_low_confidence_llm_sees_full_scope(self):
+        llm = CountingLLM("intent_11")
+        coarse = EmbeddingRecognizer(
+            char_embed, direct_threshold=1.1, gray_threshold=1.1)
+        self._engine(coarse, llm).recognize("办理第3号业务吧")
+        self.assertEqual(len(llm.calls), 1)
+        self.assertIn("intent_11", llm.calls[0])
+
+    def test_high_risk_direct_complete_skips_review_to_confirm(self):
+        # Step C gate: wide margin + no consult + slots complete
+        # -> straight to confirm, no LLM review, never execute.
+        llm = CountingLLM("intent_3")
+        coarse = EmbeddingRecognizer(
+            char_embed, direct_threshold=0.5, direct_margin=0.0)
+        tax = make_taxonomy(high_risk="intent_3")
+        r = self._engine(coarse, llm, tax).recognize("办理第3号业务吧")
+        self.assertEqual(llm.calls, [])
+        self.assertEqual(r.action.value, "confirm")
+
+    def test_plugin_exception_downgrades_low(self):
+        class Boom:
+            name = "boom"
+
+            def recognize(self, request, taxonomy):
+                raise RuntimeError("model down")
+
+        llm = CountingLLM("intent_11")
+        r = self._engine(Boom(), llm).recognize("办理第3号业务吧")
+        self.assertEqual(len(llm.calls), 1)
+        self.assertIn("intent_11", llm.calls[0])  # full scope
+        self.assertTrue(any("low_confidence" in t.detail
+                            for t in r.trace))
+
+    def test_leaked_disallowed_post_filtered_with_warning(self):
+        class Leaky:
+            name = "leaky"
+
+            def recognize(self, request, taxonomy):
+                return StageResult(
+                    candidates=[Candidate("intent_9", 0.99, "leaky"),
+                                Candidate("intent_3", 0.9, "leaky")],
+                    decision=DIRECT_HIT)
+
+        llm = CountingLLM()
+        engine = self._engine(Leaky(), llm)
+        r = engine.recognize(
+            "办理第3号业务吧",
+            allowed_intents=[f"intent_{i}" for i in range(12)
+                             if i != 9])
+        self.assertEqual(r.intent, "intent_3")
+        self.assertTrue(any("WARNING" in t.detail for t in r.trace))
+
+    def test_small_scope_skips_coarse(self):
+        class Boom:
+            name = "boom"
+
+            def recognize(self, request, taxonomy):
+                raise AssertionError("must be skipped at <=10 tools")
+
+        llm = CountingLLM("intent_1")
+        engine = Engine(make_taxonomy(5),
+                        recognizer=LLMRecognizer(llm, routing="off"),
+                        coarse_retriever=Boom())
+        engine.recognize("办理第1号业务吧")
+        self.assertEqual(len(llm.calls), 1)
+
+
+class TestBM25(unittest.TestCase):
+    def test_tokenize_ascii_and_cjk_bigrams(self):
+        self.assertEqual(tokenize("查Order123订单"),
+                         ["order123", "查", "订单"])
+        self.assertEqual(tokenize("查"), ["查"])
+
+    def test_never_direct_hit(self):
+        tax = make_taxonomy()
+        stage = BM25Recognizer().recognize(
+            RecognitionRequest(text="办理第3号业务吧"), tax)
+        self.assertIn(stage.decision, (GRAY_ZONE, LOW_CONFIDENCE))
+        self.assertEqual(stage.candidates[0].intent, "intent_3")
+
+    def test_no_overlap_low_confidence(self):
+        stage = BM25Recognizer().recognize(
+            RecognitionRequest(text="zzzz qqqq"), make_taxonomy())
+        self.assertEqual(stage.decision, LOW_CONFIDENCE)
+
+
+class TestDecisionStateless(unittest.TestCase):
+    def test_answers_in_result_not_self(self):
+        def client(state, questions):
+            return {"intent": {"choice": "intent_1",
+                               "probabilities": {"intent_1": 0.9,
+                                                 "unknown": 0.1},
+                               "confidence": 0.9},
+                    "complexity": {"score": 1.2}}
+
+        rec = DecisionModelRecognizer(client)
+        stage = rec.recognize(RecognitionRequest(text="x"),
+                              make_taxonomy())
+        self.assertEqual(stage.answers["complexity"]["score"], 1.2)
+        self.assertFalse(hasattr(rec, "last_answers"))
+        self.assertEqual(stage.decision, DIRECT_HIT)
+
+
+if __name__ == "__main__":
+    unittest.main()

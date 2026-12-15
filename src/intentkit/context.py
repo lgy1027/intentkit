@@ -1,4 +1,9 @@
-"""Context layer: step 1 of the four-step flow (DESIGN-v1 §4).
+"""Context layer: Step 0 of the pipeline (docs/PIPELINE.md, ADR-13).
+
+Session short-circuit + scope filtering + escape hatch: waiting
+states resolve deterministically here, and an explicit cancel /
+new-intent lead-in escapes the pending flow instead of being
+swallowed as a slot value.
 
 Runs before any recognizer and handles everything that needs conversation
 state:
@@ -48,6 +53,7 @@ from .normalize import extract_typed, normalize_value
 from .slots import (
     extract_slots_detailed,
     ground_backend_slots,
+    hard_validate_value,
     missing_required,
     normalize_slots,
     validate_slots,
@@ -118,6 +124,15 @@ _NEGATION_LEAD = re.compile(
 _TOPIC_LEAD = re.compile(
     r"^\s*(先等一下|先等等|等一下|等等|等下|对了|顺便问下|顺便|"
     r"先不说这个|先停一下|话说|先)")
+# Step 0 escape hatch lead-ins: while collecting slots, an explicit
+# pause / cancel / topic lead-in plus a strong different-intent
+# probe hit escapes the pending flow (suspend + fresh recognition)
+# before heuristic filling can swallow the new command as a value
+# ("先等一下,明天北京天气怎么样" filled remind_at; "算了发消息吧"
+# filled subject). Pure cancel stays with cancel_kind / adjudication.
+_ESCAPE_LEAD = re.compile(
+    r"^\s*(先等一下|先等等|等一下|等等|等下|先别|算了|对了|"
+    r"顺便问下|顺便|另外|先不说这个|先停一下)")
 # Reference markers: the reply points at the previous turn's entity.
 _REFERENCE_HINT = re.compile(
     r"(它|那个|这个|刚才|第一|第二|第三|最便宜|这家|那家|这班|那班|"
@@ -347,11 +362,15 @@ def _change_segment(text: str) -> Optional[str]:
 _VAGUE_PATTERNS = (
     re.compile(
         r"^\s*(帮我|请|麻烦)?(订|查|发|约|处理|买|还|卖掉|卖|放|关掉|关|"
-        r"打开|调|定|看看|看|找|搜|转|交|办|预约|申请)"
-        r"(一下|一点|个|点)?(那个|这个|它|一下|东西|那笔钱|那个药|时间)?"
+        r"打开|调|定|看看|看|找找|找|搜|转|交|办|预约|申请|退)"
+        r"(一下|一点|个|点)?(那个|这个|它|一下|东西|那笔钱|那个药|这个药|"
+        r"时间|订单|温度)?"
         r"\s*[吧啊呀。！!？?]*$"),
     re.compile(r"^\s*(把)?(那个|这个|它)(打开|关掉|关了|调一下|处理一下|删掉|取消掉)\s*$"),
     re.compile(r"^\s*定个(时间|一下)\s*$"),
+    re.compile(r"^\s*(给|帮我给)[\u4e00-\u9fff]{2,4}(发|寄|打)(一下|个)?\s*$"),
+    re.compile(r"^\s*(帮我)?(看看|看一下)(这个|那个)[\u4e00-\u9fff]{1,3}\s*$"),
+    re.compile(r"^\s*我(不舒服|难受|头疼|头痛|发烧|咳嗽|肚子疼|胃疼)\s*$"),
 )
 
 
@@ -389,6 +408,13 @@ def slot_question(spec: IntentSpec, missing: list[str]) -> str:
     for slot in spec.slots:
         if slot.name == missing[0] and slot.prompt:
             return slot.prompt
+    # Enum miss: ask with the options (Step C clarify carries the
+    # choices so the short answer can land on one).
+    for slot in spec.slots:
+        if slot.name == missing[0] and slot.choices:
+            options = "/".join(
+                slot.choice_label(c) for c in slot.choices[:10])
+            return f"还需要补充:{slot.name}（可选:{options}）"
     return f"还需要补充:{'、'.join(missing)}"
 
 
@@ -396,6 +422,7 @@ def build_result(
     *, spec, confidence, action, candidates, slots, missing,
     question, source, trace, prior_state, metadata=None,
     clarify_candidates=None, clarify_text="", slots_raw=None,
+    slot_sources=None,
 ) -> RecognitionResult:
     """Assemble a result + next_state per the contract (DESIGN-v1 §2).
 
@@ -407,15 +434,39 @@ def build_result(
     value reply -- "订单NP445566" -- fills the top candidate instead
     of being recognized fresh and hijacked by another intent)."""
     intent = spec.name if spec and action not in (Action.FALLBACK, Action.HUMAN) else None
+    # Slot provenance (P0): explicit sources win; sources carried
+    # in prior state survive for slots still present.
+    merged_sources: dict[str, Any] = {}
+    if isinstance(prior_state, dict) and isinstance(
+            prior_state.get("slot_sources"), dict):
+        merged_sources.update({
+            k: v for k, v in prior_state["slot_sources"].items()
+            if k in (slots or {}) and isinstance(v, dict)})
+    if isinstance(slot_sources, dict):
+        merged_sources.update({
+            k: v for k, v in slot_sources.items()
+            if k in (slots or {}) and isinstance(v, dict)})
     next_state: dict[str, Any] = {}
-    if intent and action == Action.CLARIFY and clarify_candidates:
+    # Bounded clarify candidates (v0.4.1): kept as their own state
+    # key alongside pending_clarify so the short-answer path can
+    # filter by allowed_intents first and resolve against the set
+    # even when no single intent was claimed (vague/low-confidence
+    # clarify with intent=None). Envelope TTL/schema_hash/HMAC in
+    # state.py protect them like every other context key.
+    bounded_candidates = [
+        c for c in (clarify_candidates or [])
+        if isinstance(c, dict) and isinstance(c.get("intent"), str)
+    ][:5]
+    if action == Action.CLARIFY and bounded_candidates:
         next_state = {
             "pending_clarify": {
-                "candidates": clarify_candidates,
+                "candidates": bounded_candidates,
                 "text": clarify_text,
-            }
+            },
+            "clarify_candidates": bounded_candidates,
+            "clarify_origin_text": clarify_text,
         }
-        if missing:
+        if intent and missing:
             next_state.update({
                 "active_intent": intent,
                 "slots": slots,
@@ -423,10 +474,18 @@ def build_result(
                 "awaiting_slot": missing[0],
                 "origin_text": clarify_text,
                 "confidence": confidence,
+                "slot_sources": merged_sources,
                 "attempts": _safe_int(prior_state.get("attempts"))
                 if isinstance(prior_state, dict)
                 and prior_state.get("active_intent") == intent else 0,
             })
+    elif action == Action.CLARIFY and not intent and clarify_text:
+        # Vague/low-confidence clarify with no candidates: keep the
+        # origin so the short answer can be merged with it.
+        next_state = {
+            "clarify_origin_text": clarify_text,
+            "awaiting_clarification": True,
+        }
     elif intent and action == Action.CLARIFY and missing:
         next_state = {
             "active_intent": intent,
@@ -435,6 +494,7 @@ def build_result(
             "awaiting_slot": missing[0],
             "origin_text": clarify_text,
             "confidence": confidence,
+            "slot_sources": merged_sources,
             "attempts": _safe_int(prior_state.get("attempts"))
             if isinstance(prior_state, dict)
             and prior_state.get("active_intent") == intent else 0,
@@ -443,7 +503,9 @@ def build_result(
         next_state = {
             "pending_confirm": {
                 "intent": intent, "slots": slots, "confidence": confidence,
-            }
+                "slot_sources": merged_sources,
+            },
+            "slot_sources": merged_sources,
         }
     elif intent and action == Action.EXECUTE:
         # last_* is the inheritance source for change-of-mind and
@@ -459,11 +521,13 @@ def build_result(
         candidates=candidates,
         slots=slots,
         slots_raw=slots_raw or {},
+        slot_sources=merged_sources,
         missing_slots=missing,
         intents=[SubIntentResult(
             id="main", text=clarify_text, intent=intent,
             confidence=confidence, action=action, slots=slots,
-            slots_raw=slots_raw or {}, missing_slots=missing,
+            slots_raw=slots_raw or {}, slot_sources=merged_sources,
+            missing_slots=missing,
             clarify_question=question,
         )],
         clarify_question=question,
@@ -494,6 +558,7 @@ class ContextOutcome:
     result: Optional[RecognitionResult] = None
     precomputed: Optional[StageResult] = None
     suspended: Optional[dict] = None
+    trace: list = None  # Step 0 notes (escape hatch) for the result
 
 
 class ContextHandler:
@@ -619,7 +684,10 @@ class ContextHandler:
                     state.get("active_intent")):
                 for key in ("active_intent", "slots", "missing_slots",
                             "awaiting_slot", "confidence", "attempts",
-                            "origin_text"):
+                            "origin_text", "pending_clarify",
+                            "clarify_candidates",
+                            "clarify_origin_text",
+                            "awaiting_clarification"):
                     state.pop(key, None)
             clarify = state.get("pending_clarify")
             if isinstance(clarify, dict) \
@@ -633,6 +701,19 @@ class ContextHandler:
                         **clarify, "candidates": kept}
                 else:
                     state.pop("pending_clarify", None)
+            # Clarify candidates: whitelist filter FIRST, before any
+            # short-answer resolution reads them (v0.4.1).
+            raw_candidates = state.get("clarify_candidates")
+            if isinstance(raw_candidates, list):
+                kept_candidates = [
+                    c for c in raw_candidates[:5]
+                    if isinstance(c, dict)
+                    and request.allows(c.get("intent"))]
+                if kept_candidates:
+                    state["clarify_candidates"] = kept_candidates
+                else:
+                    state.pop("clarify_candidates", None)
+                    state.pop("clarify_origin_text", None)
             suspended = state.get("suspended")
             if isinstance(suspended, dict):
                 sp = suspended.get("pending_confirm")
@@ -650,6 +731,46 @@ class ContextHandler:
         # reuse the same stage instead of yielding a second time.
         cache: dict[str, StageResult] = {}
 
+        # Step 0 escape hatch (ADR-13): collecting + explicit
+        # pause/cancel/topic lead-in + strong different-intent
+        # probe hit -> suspend the pending flow and recognize the
+        # new command fresh. Deterministic (fast-path probe, no
+        # LLM); weak/absent probe hits fall through to the normal
+        # collecting adjudication below, never swallow silently.
+        active = state.get("active_intent")
+        if active and not state.get("pending_confirm") \
+                and _ESCAPE_LEAD.search(text) \
+                and cancel_kind(text) != "cancel":
+            stage = yield from self._probe_once(cache, request)
+            top = self._probe_top(stage, exclude=active, text=text)
+            if top is not None and request.allows(top.intent):
+                spec = self.taxonomy.get(active)
+                prior_slots, _raw = self._clean(
+                    spec, state.get("slots") or {}) if spec else ({}, {})
+                suspended = self._suspend_collecting(
+                    state, spec, prior_slots,
+                    missing_required(spec, prior_slots),
+                    _safe_confidence(state.get("confidence"))) \
+                    if spec is not None else None
+                cleared = dict(state)
+                for key in ("active_intent", "slots", "missing_slots",
+                            "awaiting_slot", "confidence", "attempts",
+                            "origin_text", "pending_clarify",
+                            "clarify_candidates",
+                            "clarify_origin_text",
+                            "awaiting_clarification"):
+                    cleared.pop(key, None)
+                request.state = cleared
+                # No precomputed stage: the new command re-enters
+                # the full pipeline (Step 1/2/4) so slot filling
+                # gets the backend, not just the rule probe.
+                return ContextOutcome(
+                    suspended=suspended,
+                    trace=[TraceStep(
+                        "step0",
+                        f"escape hatch: {active} suspended, "
+                        f"new intent {top.intent}")])
+
         # 1. Answering a confirmation question
         pending = state.get("pending_confirm")
         if isinstance(pending, dict) and pending:
@@ -662,6 +783,13 @@ class ContextHandler:
 
         # 2. Answering a disambiguation question
         clarify = state.get("pending_clarify")
+        if not (isinstance(clarify, dict) and clarify) \
+                and isinstance(state.get("clarify_candidates"), list) \
+                and state["clarify_candidates"]:
+            clarify = {
+                "candidates": state["clarify_candidates"][:5],
+                "text": state.get("clarify_origin_text") or "",
+            }
         if isinstance(clarify, dict) and clarify:
             outcome = yield from self._handle_clarify_gen(
                 clarify, text, state, request, cache)
@@ -670,6 +798,32 @@ class ContextHandler:
             # Not an answer: if the ambiguity also carried the top
             # candidate's collecting state, the reply may be its
             # slot value -- fall through to collecting below.
+
+        # 2.5 Explicit resume of a suspended flow preempts a
+        # different collecting flow ("好,提醒定明天9点" while the
+        # weather topic is collecting city): resume lead-in or the
+        # suspended intent's own keyword, absent from the active
+        # intent's keywords. This is explicit resumption, not
+        # topic-switch slot leakage.
+        suspended_early = state.get("suspended")
+        if isinstance(suspended_early, dict) and suspended_early \
+                and state.get("active_intent"):
+            suspended_spec = self.taxonomy.get(
+                suspended_early.get("active_intent"))
+            active_spec = self.taxonomy.get(state.get("active_intent"))
+            if suspended_spec is not None \
+                    and suspended_spec.name != state.get("active_intent"):
+                own_keyword = any(
+                    len(kw) >= 2 and kw in text
+                    for kw in suspended_spec.keywords)
+                active_keyword = active_spec is not None and any(
+                    len(kw) >= 2 and kw in text
+                    for kw in active_spec.keywords)
+                if own_keyword and not active_keyword:
+                    outcome = yield from self._handle_suspended_gen(
+                        suspended_early, text, state, request, cache)
+                    if outcome is not None:
+                        return outcome
 
         # 3. Inside a flow collecting slots
         if state.get("active_intent"):
@@ -783,7 +937,7 @@ class ContextHandler:
         return self._decide_filled(
             spec, slots, confidence, state,
             detail=f"{detail}: changed {sorted(fills)} for {spec.name}",
-            slots_raw={**raw, **fill_raw})
+            slots_raw={**raw, **fill_raw}, text=text)
 
 
     # ------------------------------------------ pending adjudication
@@ -791,7 +945,20 @@ class ContextHandler:
         r"(帮我|我要|我想|请帮|查一下|查查|订一下|订张|订个|退掉|退款|"
         r"打开|关掉|调到|调成|发给|发消息|提醒我|取消订单|搜一下|"
         r"转给|打电话|买一下|卖掉|删除|分享给|挂号|预约|申请|放首|"
-        r"放一首|听首|看一下|看看)")
+        r"放一首|听首|看一下|看看|绑上|绑定|开票|登记|冻结|补办|"
+        r"投诉|举报|催一下|好评|缴费|交费|顺便|另外|冻住|挂失|"
+        r"补一张|先冻)")
+    # Strong cancel control words: preempt heuristic filling
+    # entirely and go straight to four-state adjudication
+    # (blind d03: 算了别登记了，他改期了 was swallowed as a
+    # visitor_name fill and executed).
+    _STRONG_CANCEL = re.compile(
+        r"(算了|不用[^，。；;]{0,6}了|别[^，。；;]{0,8}了|取消|"
+        r"不要了|不用了|先别|别再)")
+
+    @classmethod
+    def _strong_cancel(cls, text: str) -> bool:
+        return bool(cls._STRONG_CANCEL.search(text))
 
     def _pending_features(self, text, strong_other=None) -> bool:
         """Change / cancel / new-action markers: the reply may not
@@ -800,9 +967,13 @@ class ContextHandler:
         return bool(
             _CHANGE_HINT.search(text) or _NEGATION_LEAD.search(text)
             or _TOPIC_LEAD.search(text)
-            or any(w in text for w in ("算了", "不用了", "不要了",
-                                       "取消", "先别", "别再"))
+            or self._strong_cancel(text)
             or self._NEW_ACTION.search(text)
+            # Label-write phrasing names a different slot than the
+            # awaiting one （抬头写星辰科技 while awaiting bill_id
+            # is the invoice intent surfacing, not a bill id).
+            or re.search(r"(抬头|标题|主题|内容|备注|收件人)(写|是|为|:|：)",
+                         text)
             or strong_other is not None)
 
     def _fill_candidate(self, spec, prior_slots, missing, awaiting,
@@ -846,6 +1017,19 @@ class ContextHandler:
                 and not slot_spec.pattern:
             value = _VALUE_SUFFIX.sub(
                 "", _VALUE_PREFIX.sub("", text)).strip()
+            # Full-Utterance Guard: a free-text value that is
+            # essentially the whole reply (>80%) yet carries
+            # negation / imperative / transition / verb structure
+            # is a command, not a value -- never silently adopt
+            # it; adjudication decides.
+            compact_text = _PUNCT.sub("", text)
+            if value and len(_PUNCT.sub("", value)) \
+                    > 0.80 * max(len(compact_text), 1) \
+                    and (self._strong_cancel(text)
+                         or _CHANGE_HINT.search(text)
+                         or _TOPIC_LEAD.search(text)
+                         or self._NEW_ACTION.search(text)):
+                value = ""
             if value:
                 fills = {awaiting: value}
                 fill_raw = {}
@@ -867,12 +1051,16 @@ class ContextHandler:
 
     def _fast_fill_ok(self, text, fills, missing, coverage,
                       strong_other=None) -> bool:
+        """Heuristic direct fill is only for verbless short
+        answers: <=8 compact chars, slot coverage >70%, no
+        action/transition/cancel features. Everything else is
+        four-state adjudication's call, not the heuristic's."""
         compact = _PUNCT.sub("", text)
         return bool(
             fills
             and any(name in missing for name in fills)
-            and len(compact) <= 24
-            and coverage > 0.60
+            and len(compact) <= 8
+            and coverage > 0.70
             and not self._pending_features(text, strong_other))
 
     def _adjudicate_gen(self, request, spec, prior_slots, missing,
@@ -903,12 +1091,48 @@ class ContextHandler:
             return None
         return verdict
 
+    def _related_intent(self, spec, markers):
+        """Explicit cancel/modify intent for the same object:
+        name carries the verb and shares an object token or a
+        keyword with the pending intent."""
+        tokens = {t for t in spec.name.split("_") if len(t) > 2}
+        for cand in self.taxonomy.all():
+            if cand.name == spec.name:
+                continue
+            if not any(cand.name.startswith(m + "_")
+                       or (cand.description or "").startswith(m)
+                       for m in markers):
+                continue
+            cand_tokens = {t for t in cand.name.split("_")
+                           if len(t) > 2}
+            if tokens & cand_tokens or set(cand.keywords) & set(
+                    spec.keywords):
+                return cand
+        return None
+
     def _apply_verdict(self, verdict, spec, prior_slots, prior_raw,
                        confidence, text, state, request):
         """Apply a four-state verdict. Returns ContextOutcome or
         None (verdict unusable -> conservative heuristic path)."""
         kind = verdict["verdict"]
         if kind == "CANCEL":
+            # If the taxonomy declares an explicit cancel intent
+            # for this object （取消访客预约 for register_visitor),
+            # cancelling is that intent, not a bare fallback.
+            target = self._related_intent(spec, ("cancel", "取消"))
+            # Only a low-risk cancel intent absorbs a pending
+            # abandonment; high-risk cancel_X targets an existing
+            # booking, abandoning an uncompleted flow is a bare
+            # cancel (own-set gold), not a cancel order.
+            if target is not None and target.risk != "high" \
+                    and request.allows(target.name):
+                slots = {s.name: prior_slots[s.name]
+                         for s in target.slots
+                         if s.name in prior_slots}
+                return ContextOutcome(result=self._decide_filled(
+                    target, slots, confidence, state,
+                    detail=f"pending adjudication CANCEL -> "
+                           f"{target.name}"))
             return ContextOutcome(result=self._cancelled(spec.name))
         origin = state.get("origin_text") or ""
         combined = (origin + " " + text).strip()
@@ -923,7 +1147,8 @@ class ContextHandler:
                 spec, slots, confidence, state,
                 detail=f"pending adjudication FILL_OR_CORRECT "
                        f"for {spec.name}",
-                slots_raw={**prior_raw, **grounded_raw, **raw}))
+                slots_raw={**prior_raw, **grounded_raw, **raw},
+                explicit=True))
         # SWITCH_INTENT / CANCEL_AND_SWITCH
         target = self.taxonomy.get(verdict.get("intent"))
         if target is None or not request.allows(target.name):
@@ -1078,8 +1303,12 @@ class ContextHandler:
         if not isinstance(raw, list) or not raw:
             return None
         options = []
-        for item in raw:
+        for item in raw[:5]:
             if not isinstance(item, dict):
+                continue
+            # Whitelist first: a revoked candidate is unreachable
+            # even if state still carries it.
+            if not request.allows(item.get("intent")):
                 continue
             spec = self.taxonomy.get(item.get("intent"))
             if spec is not None:
@@ -1087,10 +1316,15 @@ class ContextHandler:
         if not options:
             return None
         reply = _normalize_reply(text)
+        # A collecting flow underneath owns cancel/switch/slot-fill;
+        # this handler then only resolves explicit disambiguation
+        # picks (ordinal/label/keyword) and otherwise falls through.
+        collecting_underneath = bool(state.get("active_intent"))
 
         # Cancel/deny wins over disambiguation, unless the reply is a
         # change/switch （算了发消息吧 while clarifying send_email).
-        if _is_deny(text, options[0][0]) \
+        if not collecting_underneath \
+                and _is_deny(text, options[0][0]) \
                 and not _CHANGE_HINT.search(text):
             # A strong different intent in the reply means switch,
             # not cancel -- but only probe when a negation lead-in
@@ -1111,7 +1345,8 @@ class ContextHandler:
         # not a disambiguation answer ("算了发消息吧…" while
         # clarifying send_email must not pick reschedule_meeting
         # just because the reply mentions 会议）.
-        if _NEGATION_LEAD.search(text) and len(reply) > 4:
+        if not collecting_underneath \
+                and _NEGATION_LEAD.search(text) and len(reply) > 4:
             stage = yield from self._probe_once(cache, request)
             option_names = {spec.name for spec, _i in options}
             top = self._probe_top(stage, exclude=options[0][0].name,
@@ -1206,6 +1441,68 @@ class ContextHandler:
         # a bare affirmation answers a single-candidate clarify.
         if chosen is None and reply in AFFIRM_PHRASES:
             chosen = options[0]
+        # Short slot-shaped answer ("客厅灯" / "电视" / "ALT-1001"):
+        # exactly one candidate whose missing slot this reply fills
+        # (deterministic extraction / mixed fill) is the pick. Not
+        # when a collecting flow sits underneath (it owns slot
+        # filling, incl. free-text values) and not on a change-of-
+        # mind marker (that path below owns it).
+        collecting_underneath = bool(state.get("active_intent"))
+        if chosen is None and not collecting_underneath \
+                and not _CHANGE_HINT.search(text) \
+                and len(_PUNCT.sub("", text)) <= 24:
+            fillable = []
+            for spec, item in options:
+                prior, _r = self._clean(spec, item.get("slots") or {})
+                cand_missing = missing_required(spec, prior)
+                if not cand_missing:
+                    continue
+                fills, _fr = self._mixed_fills(
+                    spec, prior, cand_missing, text)
+                if fills and any(n in cand_missing for n in fills):
+                    fillable.append((spec, item))
+            if len(fillable) == 1:
+                chosen = fillable[0]
+        # Merged re-probe: origin + short answer recognized together
+        # ("帮我订票" + "机票" / "把那个打开" + "电视"). Rule probe
+        # only -- no extra LLM call. The pick must land inside the
+        # candidate set; anything else is a fresh request.
+        if chosen is None and not collecting_underneath \
+                and not _CHANGE_HINT.search(text) \
+                and len(_PUNCT.sub("", text)) <= 16:
+            origin = clarify.get("text") or state.get(
+                "clarify_origin_text") or ""
+            if origin and origin != text:
+                # Candidate scoring on origin+answer surface overlap
+                # ("把那个打开"+"客厅" -> turn_on_light): unique best
+                # bigram overlap with label/keywords/examples wins.
+                merged_text = _PUNCT.sub("", origin + text)
+                scored = []
+                for spec, item in options:
+                    surface = "".join(
+                        [spec.label, *spec.keywords, *spec.examples])
+                    bigrams = {surface[i:i + 2]
+                               for i in range(len(surface) - 1)}
+                    score = sum(1 for b in bigrams if b in merged_text)
+                    scored.append((score, spec, item))
+                scored.sort(key=lambda x: -x[0])
+                if scored and scored[0][0] >= 2 and (
+                        len(scored) == 1
+                        or scored[0][0] > scored[1][0]):
+                    chosen = (scored[0][1], scored[0][2])
+                if chosen is None:
+                    merged = RecognitionRequest(
+                        text=f"{origin} {text}",
+                        history=request.history,
+                        state={}, metadata=request.metadata,
+                        allowed_intents=request.allowed_intents)
+                    stage = yield from self._probe_once(cache, merged)
+                    top = stage.top() if stage else None
+                    if top is not None and top.confidence >= 0.86:
+                        for spec, item in options:
+                            if spec.name == top.intent:
+                                chosen = (spec, item)
+                                break
         if chosen is None:
             # Change of mind against the top candidate ("改成6000吧"
             # after a set/query budget ambiguity): inherit its slots.
@@ -1221,12 +1518,35 @@ class ContextHandler:
             return None  # not an answer; collecting/fresh may handle it
         spec, item = chosen
         slots, slots_raw = self._clean(spec, item.get("slots") or {})
+        # Slots stated in the origin utterance ("给张三发一下" ->
+        # recipient) ride into the chosen intent under the answer's
+        # own fills.
+        origin_text = clarify.get("text") or state.get(
+            "clarify_origin_text") or ""
+        if origin_text and origin_text != text:
+            origin_slots, _oraw = self._clean(spec, {
+                n: v for n, (v, _r, _s) in extract_slots_detailed(
+                    spec, origin_text, self._now()).items()})
+            slots = {**origin_slots, **slots}
         # The answer may also carry slot values, mixed typed+free
         # ("就订第一家，明天入住" / "沪深300基金买5000" / "给张三，
         # 主题是…"): mixed-fill the chosen intent's missing slots.
         missing = missing_required(spec, slots)
         if missing:
             fills, fill_raw = self._mixed_fills(spec, slots, missing, text)
+            if not fills:
+                # Explicit disambiguation answer carrying one free
+                # value ("布洛芬的说明书，一天吃几次"): residual
+                # assignment is safe here, the user is answering us.
+                declared = {s.name: s for s in spec.slots}
+                free_missing = [
+                    n for n in missing
+                    if declared[n].free_text
+                    and declared[n].type == "string"]
+                if free_missing:
+                    fills = self._residual_fills(
+                        spec, free_missing, text, [])
+                    fill_raw = {}
             if fills:
                 slots = {**slots, **fills}
                 slots, raw2 = self._clean(spec, slots)
@@ -1235,6 +1555,7 @@ class ContextHandler:
         return ContextOutcome(result=self._decide_filled(
             spec, slots, confidence, state,
             detail=f"disambiguated to {spec.name}", slots_raw=slots_raw,
+            explicit="disambiguated",
         ))
 
     # ------------------------------------------------------ suspended
@@ -1296,11 +1617,90 @@ class ContextHandler:
         spec = self.taxonomy.get(state.get("last_intent"))
         if spec is None:
             return None
+        # Strong cancel after execute preempts change-of-mind
+        # filling (d03: 算了别登记了 must not rewrite
+        # visitor_name and re-execute the registration).
+        new_actions = [m.group(0) for m in
+                       self._NEW_ACTION.finditer(text)
+                       if m.group(0) not in ("登记", "取消订单")]
+        if self._strong_cancel(text) and not new_actions:
+            target = self._related_intent(spec, ("cancel", "取消"))
+            if target is not None and request.allows(target.name):
+                prior, _r = self._clean(
+                    spec, state.get("last_slots") or {})
+                slots = {s.name: prior[s.name] for s in target.slots
+                         if s.name in prior}
+                if not missing_required(target, slots):
+                    return ContextOutcome(result=self._decide_filled(
+                        target, slots,
+                        _safe_confidence(state.get("last_confidence")),
+                        state,
+                        detail=f"strong cancel after execute -> "
+                               f"{target.name}"))
+                # Target id not in prior slots: probe/fresh
+                # recognition may extract it from the utterance.
+                return None
+            return ContextOutcome(result=self._cancelled(spec.name))
+        # Bare entity supplement after execute （车牌沪C66666
+        # completing the goods pass): fills an empty slot of the
+        # just-executed intent instead of fresh-recognizing.
+        prior_check, _r = self._clean(
+            spec, state.get("last_slots") or {})
+        supplement = {
+            n: v for n, (v, _r, _s) in extract_slots_detailed(
+                spec, text, self._now()).items()
+            if n not in prior_check}
+        bare_entity = len(_PUNCT.sub("", text)) <= 16 \
+            and not self._NEW_ACTION.search(text) \
+            and not _CHANGE_HINT.search(text) \
+            and not re.search(r"(订|买|查|去|看|帮|要|给|发)", text)
+        if supplement and bare_entity:
+            return ContextOutcome(result=self._decide_filled(
+                spec, {**prior_check, **supplement},
+                _safe_confidence(state.get("last_confidence")),
+                state,
+                detail=f"entity supplement for {spec.name}: "
+                       f"{sorted(supplement)}"))
+        if bare_entity:
+            for entry in reversed(state.get("recent_executed")
+                                  or []):
+                if not isinstance(entry, dict):
+                    continue
+                cand = self.taxonomy.get(entry.get("intent"))
+                if cand is None or cand.name == spec.name:
+                    continue
+                cand_prior, _r = self._clean(
+                    cand, entry.get("slots") or {})
+                cand_fill = {
+                    n: v for n, (v, _rw, _s) in
+                    extract_slots_detailed(
+                        cand, text, self._now()).items()
+                    if n not in cand_prior}
+                if cand_fill:
+                    return ContextOutcome(result=self._decide_filled(
+                        cand, {**cand_prior, **cand_fill},
+                        _safe_confidence(
+                            state.get("last_confidence")),
+                        state,
+                        detail=f"entity supplement for recent "
+                               f"{cand.name}: {sorted(cand_fill)}"))
+        affirm_lead = bool(re.match(
+            r"^\s*(对的|对|好的|好|嗯|是的|没错)[，,。！! ]", text)) \
+            and not self._NEW_ACTION.search(text) \
+            and len(_PUNCT.sub("", text)) <= 12
         if not (_CHANGE_HINT.search(text) or _REFERENCE_HINT.search(text)
-                or _NEGATION_LEAD.search(text)):
+                or _NEGATION_LEAD.search(text) or affirm_lead):
             return None
         prior_slots, _raw = self._clean(spec, state.get("last_slots") or {})
         confidence = _safe_confidence(state.get("last_confidence"))
+        if affirm_lead and not _CHANGE_HINT.search(text) \
+                and not _NEGATION_LEAD.search(text):
+            # Affirmation right after execute ("对的，尽快来") is
+            # progression on the same intent, not a new urge/query
+            # intent the probe may surface.
+            return ContextOutcome(result=self._decide_filled(
+                spec, prior_slots, confidence, state,
+                detail=f"affirmation after execute {spec.name}"))
         # Pure cancel of the just-executed thing with no new command
         # is a fresh recognition concern (cancel_timer etc. may be a
         # real intent); only negation+change is handled here.
@@ -1311,10 +1711,26 @@ class ContextHandler:
                                 or _REFERENCE_HINT.search(text)):
             switched = self._switch_result(
                 top, text, prior_slots, state,
-                detail="change/reference after execute")
+                detail="change/reference after execute",
+                # An explicit change marker aimed at a modify-like
+                # intent clarifies for its id instead of silently
+                # re-executing the old intent with new parameters.
+                force=bool(_CHANGE_HINT.search(text)))
             if switched is not None:
                 return ContextOutcome(result=switched)
         if _CHANGE_HINT.search(text):
+            # Explicit modify intent for this object wins over
+            # re-executing the old intent with new parameters,
+            # even when the probe ranked it below the switch bar.
+            modify = self._related_intent(spec, ("modify", "修改"))
+            if modify is not None and request.allows(modify.name):
+                switched = self._switch_result(
+                    Candidate(modify.name, confidence, "context"),
+                    text, prior_slots, state,
+                    detail="change after execute -> modify intent",
+                    force=True)
+                if switched is not None:
+                    return ContextOutcome(result=switched)
             changed = self._change_result(
                 spec, prior_slots, confidence, text, state,
                 detail="change of mind after execute")
@@ -1369,6 +1785,76 @@ class ContextHandler:
             text)) and slot_spec is not None and slot_spec.free_text
         if cancel_kind(text) == "cancel":
             return ContextOutcome(result=self._cancelled(spec.name))
+
+        # Control-word preemption: strong cancel phrasing never
+        # reaches heuristic extraction. Four-state adjudication
+        # distinguishes explanatory cancel (CANCEL: 算了别登记了，
+        # 他改期了) from cancel+new-request (CANCEL_AND_SWITCH);
+        # without an adjudicator, degrade conservatively to
+        # cancel / fresh recognition -- never a slot fill.
+        if not value_lead and self._strong_cancel(text):
+            if self.adjudicator is not None \
+                    or self.async_adjudicator is not None:
+                verdict = yield from self._adjudicate_gen(
+                    request, spec, prior_slots, missing, state,
+                    kind="collecting")
+                if verdict is not None:
+                    outcome = self._apply_verdict(
+                        verdict, spec, prior_slots, prior_raw,
+                        confidence, text, state, request)
+                    if outcome is not None:
+                        return outcome
+            if self._NEW_ACTION.search(text):
+                return ContextOutcome()  # fresh, pending dropped
+            # Explanatory residual （已经交了/他改期了） is a plain
+            # cancel even though cancel_kind reads it as switch.
+            return ContextOutcome(result=self._cancelled(spec.name))
+
+        # Clarify direct-through (P0 lightweight): exactly one
+        # missing slot + deterministic rule fill (only that slot)
+        # + hard validation + no cancel/deny/change/switch/
+        # new-action markers -> fill immediately, skipping probe
+        # and LLM adjudication. Any marker falls back below.
+        # probe_with_backend opt-in keeps its probe semantics.
+        if len(missing) == 1 and slot_spec is not None \
+                and not self.probe_is_backend \
+                and not self._pending_features(text) \
+                and _normalize_reply(text) not in AFFIRM_PHRASES \
+                and not _is_affirm(text, spec) \
+                and not _is_deny(text, spec, loose=False) \
+                and len(_PUNCT.sub("", text)) <= 32:
+            fills, fill_raw, coverage, _kind = \
+                self._fill_candidate(
+                    spec, prior_slots, missing, awaiting,
+                    slot_spec, text)
+            if set(fills) == {awaiting} and coverage >= 0.60 \
+                    and hard_validate_value(
+                        slot_spec, fills[awaiting], self._now()):
+                detailed = extract_slots_detailed(
+                    spec, text, self._now())
+                span = detailed[awaiting][2] \
+                    if awaiting in detailed else None
+                if span is None:
+                    frag = str(fill_raw.get(
+                        awaiting, fills[awaiting]))
+                    idx = text.find(frag)
+                    span = (idx, idx + len(frag)) if idx >= 0 else None
+                result = self._filled(
+                    spec, prior_slots, fills, state, confidence,
+                    slots_raw={**prior_raw, **fill_raw})
+                result.slot_sources = {
+                    **result.slot_sources,
+                    awaiting: {"source": "user_clarify",
+                               "raw_span": list(span)
+                               if span else None}}
+                if result.intents:
+                    result.intents[0].slot_sources = \
+                        dict(result.slot_sources)
+                result.trace.insert(0, TraceStep(
+                    "context",
+                    f"clarify direct-through fill {awaiting} "
+                    "(single missing + rule hit + hard-valid)"))
+                return ContextOutcome(result=result)
 
         # Probe before filling (audit #4): a clear new command breaks
         # out instead of being swallowed as a value.
@@ -1664,9 +2150,25 @@ class ContextHandler:
             residual = residual.replace(filler, "")
         return residual
 
+    # Segment that is only a slot label ("手机" next to a masked
+    # phone number) is not a value for the next free slot.
+    _LABEL_ONLY = frozenset({
+        "手机", "电话", "手机号", "工号", "车牌", "车牌号", "抬头",
+        "工单号", "订单号", "单号", "姓名", "名字", "地址", "时间",
+        "日期", "金额", "部门", "位置", "地点",
+    })
+
     @staticmethod
     def _clean_residual_value(segment: str) -> str:
         value = segment.strip(" ，,。；;、")
+        if value in ContextHandler._LABEL_ONLY:
+            return ""
+        value = re.sub(r"^(叫|名字是|我是|姓名是|他叫|她叫)", "", value)
+        if value in ("找我的", "找我", "找本人"):
+            return "我"
+        if value in ("那个", "这个", "一下", "那个吧", "这个吧",
+                     "就那个", "就这个"):
+            return ""
         value = _RESIDUAL_LEAD.sub("", value)
         value = _RESIDUAL_TAIL.sub("", value)
         value = _VALUE_SUFFIX.sub("", value).strip(" ，,。；;、")
@@ -1710,6 +2212,22 @@ class ContextHandler:
         }
 
         if remaining:
+            # Temporal string slots ("time" HH:MM) from a mixed
+            # reply ("明天7点闹钟"): typed extraction, formatted
+            # to the slot's pattern.
+            for name in list(remaining):
+                slot = declared[name]
+                if slot.type == "string" and name in (
+                        "time", "datetime", "date", "start_time",
+                        "remind_time", "remind_at", "start_at"):
+                    found = extract_typed(
+                        "datetime", text, self._now())
+                    value = found[0] if found else None
+                    if value:
+                        if slot.pattern and ":" in slot.pattern:
+                            value = str(value)[-5:]
+                        fills[name] = value
+                        remaining.remove(name)
             free_remaining = [
                 n for n in remaining
                 if declared[n].free_text and declared[n].type == "string"
@@ -1751,7 +2269,7 @@ class ContextHandler:
                     and len(fills) == len(structured) \
                     and not self._value_dominates(
                         text, {n: (extracted[n][0], extracted[n][2])
-                               for n in structured}, structured) \
+                               for n in structured if n in extracted}, structured) \
                     and self._command_like_residual(residual):
                 return {}, {}
             return validate_slots(
@@ -1761,7 +2279,7 @@ class ContextHandler:
         # claimed, or the leftover is short.
         if structured and (self._value_dominates(
                 text, {n: (extracted[n][0], extracted[n][2])
-                       for n in structured}, structured)
+                       for n in structured if n in extracted}, structured)
                 or len(residual) <= 6
                 or any(n not in structured for n in fills)):
             return validate_slots(
@@ -1925,6 +2443,10 @@ class ContextHandler:
         little command-like content remains in the reply."""
         chars = list(text)
         for name in new_fills:
+            if name not in extracted:
+                # Default-filled slot (validate_slots): no span in
+                # the reply, nothing to blank out.
+                continue
             _value, (start, end) = extracted[name]
             for i in range(start, min(end, len(chars))):
                 chars[i] = " "
@@ -1939,20 +2461,124 @@ class ContextHandler:
     # ------------------------------------------------------------ fill
     def _filled(self, spec, prior, new_fills, state, confidence,
                 slots_raw=None) -> RecognitionResult:
+        # A fill landing on an already-filled slot while another
+        # required slot is still missing is usually the missing
+        # slot's value mis-assigned ("改到上海市…100号" -> order_id
+        # while new_address is missing): remap it to the unique
+        # missing free-text slot instead of overwriting the prior.
+        missing_before = missing_required(spec, prior)
+        declared = {s.name: s for s in spec.slots}
+        new_fills = dict(new_fills)
+        for name in list(new_fills):
+            slot = declared.get(name)
+            pattern_mismatch = bool(
+                slot is not None and slot.pattern
+                and isinstance(new_fills[name], str)
+                and not re.search(slot.pattern, new_fills[name]))
+            if ((name in prior and prior[name] != new_fills[name])
+                    or pattern_mismatch) and missing_before:
+                targets = [n for n in missing_before
+                           if declared[n].free_text
+                           and declared[n].type == "string"
+                           and n not in new_fills]
+                if len(targets) == 1:
+                    new_fills[targets[0]] = new_fills.pop(name)
         slots = {**prior, **new_fills}
         return self._decide_filled(
             spec, slots, confidence, state,
             detail=f"filled {list(new_fills)} for {spec.name}",
-            slots_raw=slots_raw,
+            slots_raw=slots_raw, explicit=True,
         )
 
     def _decide_filled(self, spec, slots, confidence, state, detail,
-                       slots_raw=None):
+                       slots_raw=None, explicit=False, text=""):
         """A completed (or disambiguated / changed / switched) flow
         re-enters the policy with its originating confidence (audit
         #3) -- never unconditional execute. High-risk intents confirm
-        per policy.needs_confirm (default: always), on every path."""
+        per policy.needs_confirm (default: always), on every path.
+
+        Explicit-answer re-evaluation (v0.4.1): when the user
+        explicitly answered the clarify question / filled the
+        missing slot and the slots are now complete, confidence is
+        re-estimated from that confirmation + completeness instead
+        of inheriting the fuzzy first turn's low score (which used
+        to re-clarify "你是想 X 吗" after everything was filled).
+        High-risk confirm is unaffected: needs_confirm still gates
+        every execute."""
         missing = missing_required(spec, slots)
+        # Pattern-mismatched fill while a free slot is missing is
+        # that slot's value mis-assigned ("改到上海市…100号" landed
+        # in order_id, new_address missing): remap it.
+        if missing:
+            declared = {s.name: s for s in spec.slots}
+            slots = dict(slots)
+            for name in list(slots):
+                slot = declared.get(name)
+                if slot is not None and isinstance(slots[name], str) \
+                        and ((slot.pattern and not re.search(
+                            slot.pattern, slots[name]))
+                             or (name.endswith("_id")
+                                 and len(slots[name]) > 6
+                                 and re.search(r"[\u4e00-\u9fff]",
+                                               slots[name]))):
+                    targets = [n for n in missing
+                               if declared[n].free_text
+                               and declared[n].type == "string"
+                               and n not in slots]
+                    if len(targets) == 1:
+                        slots[targets[0]] = slots.pop(name)
+                        missing = missing_required(spec, slots)
+        # ID-by-title resolution: a filled title/name/keyword slot
+        # locates the object for the host; a missing *_id pattern
+        # slot must not block the flow ("删掉项目方案文档").
+        if missing and any(slots.get(k) for k in
+                           ("title", "name", "keyword")):
+            missing = [n for n in missing
+                       if not n.endswith("_id")]
+        if missing and isinstance(state, dict):
+            # Unified bounded inheritance pool (v0.4.1), read order:
+            # this turn's extraction (already in slots) > pending
+            # filled slots (already in slots) > compound-shared
+            # (queue layer) > recent_entities. Same-active-intent
+            # last_slots join above entities; a topic switch never
+            # inherits another intent's flow slots here.
+            inherited = {}
+            if state.get("last_intent") == spec.name and isinstance(
+                    state.get("last_slots"), dict):
+                inherited.update({
+                    n: state["last_slots"][n] for n in missing
+                    if n in state["last_slots"]})
+            for name, value in self._entity_fills(state, missing).items():
+                inherited.setdefault(name, value)
+            # Values stated in the flow's origin utterance
+            # ("订单CD789012帮我改地址" -> order_id) fill missing
+            # slots the answer did not restate.
+            origin_text = " ".join(filter(None, [
+                text, state.get("origin_text") or state.get(
+                    "clarify_origin_text") or ""]))
+            if origin_text:
+                for n, (v, _r, _s) in extract_slots_detailed(
+                        spec, origin_text, self._now()).items():
+                    if n in missing:
+                        inherited.setdefault(n, v)
+            if inherited:
+                merged, _raw = self._clean(
+                    spec, {**inherited, **slots})
+                if any(n in merged for n in inherited):
+                    slots = merged
+                    missing = missing_required(spec, slots)
+        if explicit and not missing:
+            # A slot fill that leaves declared optional slots empty
+            # may still be an incomplete request the gold policy
+            # clarifies on ("给张三发封邮件" no content): only
+            # disambiguation answers, or fills completing every
+            # declared slot, earn the re-evaluation bump.
+            optional_unfilled = [
+                s.name for s in spec.slots
+                if not s.blocking and s.name not in slots
+                and s.default is None]
+            if explicit == "disambiguated" or not optional_unfilled:
+                confidence = max(confidence, 0.88)
         candidates = [Candidate(spec.name, confidence, "state", detail)]
         if missing:
             action, question = Action.CLARIFY, slot_question(spec, missing)

@@ -8,13 +8,20 @@
     result = engine.recognize("晴天", state=result.next_state)
     # intent=play_music, slots={"song": "晴天"}, action=execute
 
-Four steps, fixed order:
-  1. context check   pending confirm / slot filling / cancel (no model)
-  2. fast path       deterministic stage (rule recognizer by default),
-                     unambiguous -> done; replaceable via the
-                     FastPathRecognizer protocol, or disabled
-  3. main recognizer LLM by default; any Recognizer backend can replace it
-  4. decision policy confidence + margin + slots + risk -> action
+Pipeline (docs/PIPELINE.md, ADR-13): each step narrows the tool
+scope, LLM only as fallback.
+  0. session short-circuit + scope filtering (namespace /
+     allowed_intents) + escape hatch out of waiting states
+  1. exact rules (fast path; unambiguous -> done)
+  2. coarse Top-K retrieval, pluggable (embedding / BM25 /
+     decision model / BERT classifier, same interface);
+     skipped when the scope has <=10 tools (retrieval_min_tools).
+     Step B: single coarse plugin (no RRF hybrid in phase one).
+  3. layered slot extraction after the tool is fixed
+     (rules -> optional NER plugin -> light LLM, single schema)
+  4. LLM fallback on Top-K only, one call selects + fills
+  5. state-machine execution gate (policy: confidence + margin +
+     missing slots + risk -> action; high risk always confirms)
 
 With no recognizer given, the engine runs fast-path-only (step 2
 decides). The framework is stateless: persist result.next_state,
@@ -87,6 +94,7 @@ from .feedback import (
 )
 from .models import (
     Action,
+    Candidate,
     RecognitionRequest,
     RecognitionResult,
     TraceStep,
@@ -116,6 +124,9 @@ from .snapshot import (
 from .probe import ResidualProbe
 from .queue import QueueManager
 from .recognizers.base import (
+    DIRECT_HIT,
+    GRAY_ZONE,
+    LOW_CONFIDENCE,
     Calibrator,
     FastPathRecognizer,
     Recognizer,
@@ -130,6 +141,7 @@ from .slots import (
     ground_backend_slots,
     missing_required,
     normalize_slots,
+    validate_llm_fill,
     validate_slots,
 )
 from .state import (
@@ -241,7 +253,21 @@ class Engine:
         replay_guard: Any = _UNSET,
         # Epoch-seconds clock for envelope expiry; tests pin it.
         state_now_fn: Optional[Callable[[], float]] = None,
+        # Pipeline Step 2 scale switch (ADR-13): coarse Top-K
+        # retrieval only pays off above this many tools in scope;
+        # at or below retrieval_min_tools-1 (default 10) it is
+        # skipped and Step 4 sees the whole (small) scope.
+        retrieval_min_tools: int = 11,
+        # Step 2 coarse retriever plugin (embedding / BM25 /
+        # decision model / BERT classifier -- same Recognizer
+        # protocol, three-state decision on StageResult). None =
+        # no coarse stage (pre-Step-B behaviour). Skipped when the
+        # scope is below retrieval_min_tools.
+        coarse_retriever: Optional[Recognizer] = None,
     ):
+        if int(retrieval_min_tools) < 1:
+            raise ValueError("retrieval_min_tools must be >= 1")
+        self.retrieval_min_tools = int(retrieval_min_tools)
         self.probe_with_backend = probe_with_backend
         self.max_text_chars = max(1, int(max_text_chars))
         self.backend_timeout = backend_timeout
@@ -292,6 +318,7 @@ class Engine:
                     hasattr(fast_path, "accept_margin"):
                 fast_path.accept_margin = rule_accept_margin
         self.recognizer = recognizer
+        self.coarse_retriever = coarse_retriever
         self.fast_path: Optional[FastPathRecognizer] = fast_path
         self.policy = policy or DecisionPolicy()
         self.calibrator = calibrator
@@ -351,6 +378,21 @@ class Engine:
         install, including rollbacks; decoupled from schema_hash)."""
         return self._serving_snapshot().registry_version
 
+    def pipeline_scope(self, allowed_intents=None) -> dict:
+        """Step 0 scope report: tools in this namespace, tools
+        reachable after allowed_intents filtering, and whether
+        Step 2 retrieval is enabled at this scale (ADR-13)."""
+        total = len(self.taxonomy.all())
+        scope = total if allowed_intents is None else len(
+            [n for n in allowed_intents if n in self.taxonomy])
+        return {
+            "namespace": self.namespace,
+            "tools": total,
+            "scope_tools": scope,
+            "retrieval_enabled": scope >= self.retrieval_min_tools,
+            "retrieval_min_tools": self.retrieval_min_tools,
+        }
+
     def snapshot(self, namespace: Optional[str] = None
                  ) -> NamespaceSnapshot:
         """The namespace's live immutable snapshot."""
@@ -399,6 +441,15 @@ class Engine:
         Caller holds _write_lock (construction excepted)."""
         snap = self._attach_handlers(snap)
         if self._snapshot is not None:
+            # P0: tools added by this reload are uncalibrated --
+            # they must not direct_hit until calibration evidence
+            # exists (initial load marks nothing new).
+            from dataclasses import replace as _replace_snap
+            previous = {spec.name
+                        for spec in self._snapshot.taxonomy.all()}
+            snap = _replace_snap(snap, new_intents=tuple(
+                spec.name for spec in snap.taxonomy.all()
+                if spec.name not in previous))
             self._snapshot_history.append(self._snapshot)
             del self._snapshot_history[:-MAX_SNAPSHOT_HISTORY]
         self._snapshot = snap
@@ -658,6 +709,8 @@ class Engine:
             pending_confirm_ttl_seconds=self.pending_confirm_ttl_seconds,
             replay_guard=self._replay_guard,
             state_now_fn=self._state_now,
+            retrieval_min_tools=self.retrieval_min_tools,
+            coarse_retriever=self.coarse_retriever,
         )
         child._secret_overridden = state_secret is not _UNSET
         if tool_schemas:
@@ -891,6 +944,9 @@ class Engine:
         text, history, state, metadata, notes, envelope = \
             self._prepare_inputs(
                 text, history, state, metadata, allowed_intents)
+        if envelope.get("stale_cancel"):
+            return self._stale_cancel_result(
+                envelope["stale_cancel"], notes, metadata, envelope)
         with llm_call_budget(self._call_budget_limit()) as budget:
             result = self._drive_sync(self._recognize_gen(
                 text, history, state, metadata,
@@ -898,7 +954,8 @@ class Engine:
                 self.residual_probe if residual_probe is None
                 else residual_probe))
         return self._seal_result(
-            result, notes, state, metadata, envelope, budget=budget)
+            result, notes, state, metadata, envelope, budget=budget,
+            text=text)
 
     async def recognize_async(
         self,
@@ -948,6 +1005,9 @@ class Engine:
         text, history, state, metadata, notes, envelope = \
             self._prepare_inputs(
                 text, history, state, metadata, allowed_intents)
+        if envelope.get("stale_cancel"):
+            return self._stale_cancel_result(
+                envelope["stale_cancel"], notes, metadata, envelope)
         with llm_call_budget(self._call_budget_limit()) as budget:
             result = await self._drive_async(
                 self._recognize_gen(
@@ -958,7 +1018,8 @@ class Engine:
                     else residual_probe),
                 self._resolve_timeout(timeout))
         return self._seal_result(
-            result, notes, state, metadata, envelope, budget=budget)
+            result, notes, state, metadata, envelope, budget=budget,
+            text=text)
 
     def _call_budget_limit(self) -> Optional[int]:
         if self.max_llm_calls is not None:
@@ -1024,6 +1085,72 @@ class Engine:
         if effective is None or effective <= 0:
             return None
         return float(effective)
+
+
+    @staticmethod
+    def _pending_refs(flat: dict) -> list[str]:
+        """Intent names a live pending/queue flow references.
+        Deleted/renamed tools among these must safe-cancel,
+        never map onto a similar tool (P0 hot-update pin)."""
+        refs: list[str] = []
+        def add(name):
+            if isinstance(name, str) and name and name not in refs:
+                refs.append(name)
+        add(flat.get("active_intent"))
+        pending = flat.get("pending_confirm")
+        if isinstance(pending, dict):
+            add(pending.get("intent"))
+        clarify = flat.get("pending_clarify")
+        candidates = []
+        if isinstance(clarify, dict):
+            candidates += clarify.get("candidates") or []
+        candidates += flat.get("clarify_candidates") or []
+        for cand in candidates:
+            if isinstance(cand, dict):
+                add(cand.get("intent"))
+        suspended = flat.get("suspended")
+        if isinstance(suspended, dict):
+            add(suspended.get("active_intent"))
+            sp = suspended.get("pending_confirm")
+            if isinstance(sp, dict):
+                add(sp.get("intent"))
+        queue = flat.get("queue")
+        if isinstance(queue, dict):
+            for item in queue.get("items") or []:
+                if isinstance(item, dict):
+                    add(item.get("intent"))
+            in_flight = queue.get("in_flight")
+            if isinstance(in_flight, dict):
+                add(in_flight.get("intent"))
+            elif isinstance(in_flight, list):
+                for item in in_flight:
+                    if isinstance(item, dict):
+                        add(item.get("intent"))
+        return refs
+
+    def _stale_cancel_result(self, cancelled: list[str],
+                             notes: list[str], metadata,
+                             envelope) -> RecognitionResult:
+        """Safe-cancel a pending flow whose tool was deleted or
+        renamed by a hot update: clarify, never map to a similar
+        tool, never execute."""
+        result = build_result(
+            spec=None, confidence=0.0, action=Action.CLARIFY,
+            candidates=[], slots={}, missing=[],
+            question=("之前的流程涉及的工具已下线或变更，已安全取消，"
+                      "请重新说明你的需求"),
+            source="state",
+            trace=[TraceStep(
+                "state",
+                f"hot-update: pending tool(s) {cancelled} deleted/"
+                "renamed; safe-cancelled, no similar-tool mapping")],
+            prior_state={}, clarify_text="")
+        result.metadata = {
+            **result.metadata,
+            "stale_tools_cancelled": cancelled,
+            "state_reset_reason": "stale_tool_reference"}
+        return self._seal_result(
+            result, notes, {}, metadata, envelope)
 
     def _prepare_inputs(self, text, history, state, metadata,
                         allowed_intents=None):
@@ -1092,6 +1219,36 @@ class Engine:
                          "cleared, treating as first turn")
             envelope["reset_reason"] = "expired"
             return text, history, {}, metadata, notes, envelope
+        # Hot-update version pin (P0): the session state carries
+        # the snapshot_id it was issued under. A mismatch means a
+        # reload happened mid-session: pending/queue references
+        # are re-validated against the CURRENT registry -- a
+        # deleted/renamed tool safe-cancels with clarify (never
+        # mapped to a similar tool); still-valid references
+        # rebuild onto the new snapshot when the schema contract
+        # is unchanged. No version rollback tree.
+        flat = session.flat()
+        stale = [name for name in self._pending_refs(flat)
+                 if name not in self.taxonomy]
+        if stale:
+            notes.append(
+                f"pending tool(s) {stale} no longer registered; "
+                "safe-cancelled")
+            envelope["stale_cancel"] = stale
+            return text, history, {}, metadata, notes, envelope
+        pinned = envelope.get("snapshot_id")
+        current_id = self._serving_snapshot().snapshot_id
+        if pinned is not None and pinned != current_id:
+            known = {current_id} | {
+                snap.snapshot_id
+                for snap in self._snapshot_history}
+            notes.append(
+                f"session pinned to {pinned}, serving "
+                f"{current_id}; references "
+                + ("rebuilt onto current snapshot"
+                   if pinned in known else
+                   "expired pin, rebuilt after reference check"))
+            envelope["pin_migrated_from"] = pinned
         if envelope.get("schema_hash") is not None and \
                 envelope["schema_hash"] != \
                 self._serving_snapshot().schema_hash:
@@ -1107,6 +1264,7 @@ class Engine:
         metadata: Optional[dict] = None,
         envelope: Optional[dict] = None,
         budget: Any = None,
+        text: str = "",
     ) -> RecognitionResult:
         for note in reversed(notes):
             result.trace.insert(0, TraceStep("state", note))
@@ -1124,6 +1282,7 @@ class Engine:
         result.metadata = {
             **result.metadata,
             "namespace": self.namespace,
+            "snapshot_id": self._serving_snapshot().snapshot_id,
             "registry_version":
                 self._serving_snapshot().registry_version}
         if envelope.get("reset_reason"):
@@ -1241,6 +1400,34 @@ class Engine:
                     derived.append({
                         "type": name, "value": value,
                         "display": f"{label}:{value}"})
+        # Execute atomically clears pending: a delivered EXECUTE
+        # must not carry a collecting/confirm/clarify flow into
+        # next_state (queue items are the one exception -- they
+        # are explicit remaining work, not stale pending).
+        if result.action == Action.EXECUTE:
+            queue_state = result.next_state.get("queue")
+            has_queue = isinstance(queue_state, dict) and (
+                queue_state.get("items")
+                or queue_state.get("in_flight"))
+            if not has_queue:
+                for key in ("active_intent", "slots", "missing_slots",
+                            "awaiting_slot", "pending_confirm",
+                            "pending_clarify", "clarify_candidates",
+                            "clarify_origin_text",
+                            "awaiting_clarification", "origin_text",
+                            "attempts", "confidence"):
+                    result.next_state.pop(key, None)
+        if result.action == Action.EXECUTE and result.intent:
+            # Recent executed intents let a bare entity supplement
+            # （车牌沪C66666) complete an earlier flow, not only
+            # the immediately-last one.
+            prior_recent = (prior_state or {}).get("recent_executed")
+            recent = [r for r in (prior_recent or [])
+                      if isinstance(r, dict)
+                      and r.get("intent") != result.intent]
+            recent.append({"intent": result.intent,
+                           "slots": dict(result.slots)})
+            result.next_state["recent_executed"] = recent[-3:]
         entities = [] if replay_blocked else merge_recent_entities(
             prior_entities, supplied + derived)
         if entities:
@@ -1248,6 +1435,70 @@ class Engine:
                 **result.next_state, "recent_entities": entities}
             result.metadata = {
                 **result.metadata, "recent_entities": entities}
+        # Step 0 scope + Step 5 gate, reported every turn so
+        # interception accounting never has to guess (ADR-13).
+        scope = self.pipeline_scope(
+            (metadata or {}).get("allowed_intents"))
+        result.metadata = {**result.metadata, "pipeline": scope}
+        gate_spec = self.taxonomy.get(result.intent) \
+            if result.intent else None
+        result.trace.append(TraceStep(
+            "step5",
+            f"gate: action={result.action.value} "
+            f"intent={result.intent} "
+            f"risk={gate_spec.risk if gate_spec else '-'} "
+            f"scope={scope['scope_tools']}/{scope['tools']} "
+            f"retrieval={'on' if scope['retrieval_enabled'] else 'skipped'}"))
+        # Slot provenance (P0): every delivered slot records
+        # source + raw_span; precise sources set upstream win,
+        # the rest are derived here (entity pool > result source).
+        def _fill_sources(slots, raw_map, existing):
+            filled = dict(existing or {})
+            entity_values = set()
+            for ent in (prior_state or {}).get(
+                    "recent_entities") or []:
+                if isinstance(ent, dict):
+                    entity_values.add(str(ent.get("value")))
+            last_slots = (prior_state or {}).get("last_slots") or {}
+            for name, value in (slots or {}).items():
+                if name in filled:
+                    continue
+                if str(value) in entity_values or \
+                        last_slots.get(name) == value:
+                    source = "entity"
+                elif "llm" in (result.source or ""):
+                    source = "llm"
+                elif result.source in ("state", "context"):
+                    source = "user_clarify"
+                else:
+                    source = "rule"
+                frag = str((raw_map or {}).get(name, value))
+                idx = text.find(frag) if frag and text else -1
+                filled[name] = {
+                    "source": source,
+                    "raw_span": [idx, idx + len(frag)]
+                    if idx >= 0 else None}
+            return {k: v for k, v in filled.items()
+                    if k in (slots or {})}
+        result.slot_sources = _fill_sources(
+            result.slots, result.slots_raw, result.slot_sources)
+        for sub in result.intents or []:
+            sub.slot_sources = _fill_sources(
+                sub.slots, sub.slots_raw,
+                sub.slot_sources or result.slot_sources)
+        if result.action in (Action.CLARIFY, Action.CONFIRM) \
+                and result.slot_sources and result.next_state:
+            result.next_state = {
+                **result.next_state,
+                "slot_sources": result.slot_sources}
+        if result.action == Action.CONFIRM:
+            # Confirm display payload: value + provenance per slot.
+            result.metadata = {
+                **result.metadata,
+                "confirm_display": [
+                    {"slot": name, "value": value,
+                     **result.slot_sources.get(name, {})}
+                    for name, value in (result.slots or {}).items()]}
         session = SessionState.from_flat(result.next_state)
         if session.context or session.queue:
             ttl = (self.pending_confirm_ttl_seconds
@@ -1256,6 +1507,8 @@ class Engine:
             issued: dict[str, Any] = {
                 "ns": self.namespace,
                 "schema_hash": self._serving_snapshot().schema_hash,
+                "snapshot_id":
+                    self._serving_snapshot().snapshot_id,
                 "nonce": new_nonce(),
             }
             if ttl is not None:
@@ -1300,13 +1553,15 @@ class Engine:
     # and recognize segments in parallel (A). A rejected split
     # reuses the whole result -- no segment-trial-then-rerun.
 
-    _PENDING_KEYS = ("active_intent", "pending_confirm", "pending_clarify")
+    _PENDING_KEYS = ("active_intent", "pending_confirm",
+                     "pending_clarify", "clarify_candidates")
 
     def _recognize_gen(self, text, history, state, metadata, multi,
                        probe=True):
         queue = state.get("queue") if isinstance(state, dict) else None
-        if isinstance(queue, dict) and (
-                queue.get("items") or queue.get("in_flight")):
+        # Only pending items make a queue turn; in_flight alone is
+        # completed work and must not swallow the next utterance.
+        if isinstance(queue, dict) and queue.get("items"):
             return (yield from self._queue.turn_gen(
                 text, history, state, metadata))
         if not multi or any(k in state for k in self._PENDING_KEYS) \
@@ -1557,6 +1812,26 @@ class Engine:
                 return done.value
 
     # ------------------------------------------------------ single intent
+    @staticmethod
+    def _merge_clarify_answer(request, trace):
+        """Short answer to a clarify question that the context
+        layer could not resolve against candidates (none stored /
+        no unique pick): recognize origin + answer as one utterance
+        ("把那个打开" + "客厅灯") instead of the fragment alone."""
+        state = request.state if isinstance(request.state, dict) else {}
+        origin = state.get("clarify_origin_text")
+        if not origin or not isinstance(origin, str):
+            clarify = state.get("pending_clarify")
+            origin = clarify.get("text") if isinstance(clarify, dict) \
+                else None
+        if origin and len(request.text.strip()) <= 12 \
+                and origin.strip() not in request.text \
+                and not state.get("active_intent") \
+                and not state.get("pending_confirm"):
+            trace.append(TraceStep(
+                "context", "short clarify answer merged with origin"))
+            request.text = f"{origin.strip()}，{request.text.strip()}"
+
     def _recognize_single(self, text, history, state, metadata) -> RecognitionResult:
         request, trace = self._begin(text, history, state, metadata)
         outcome = self._context.handle(request)
@@ -1564,7 +1839,13 @@ class Engine:
             outcome.result.trace = trace + outcome.result.trace
             return self._merge_suspended(outcome.result, state,
                                          outcome.suspended)
+        if outcome.trace:
+            trace = trace + list(outcome.trace)
+        if outcome.precomputed is None:
+            self._merge_clarify_answer(request, trace)
         stage = outcome.precomputed or self._recognize_backend(request, trace)
+        if outcome.precomputed is not None:
+            trace = trace + list(stage.trace)
         return self._merge_suspended(
             self._finish(request, stage, trace), state, outcome.suspended)
 
@@ -1602,11 +1883,32 @@ class Engine:
         }
         return result
 
-    @staticmethod
-    def _prior_slot_pool(state, metadata=None):
-        """(slots by name, prior intent, mid-flow?) from conversation
-        state, for slot inheritance by name. Pending/active flows
-        outrank the last executed intent."""
+    # Slot-name families shared with the queue layer: the same
+    # entity under different parameter names (date/start_date,
+    # city/to_city). Direction-aware; inheritance needs a unique
+    # pool value (see _finish).
+    _SLOT_FAMILIES = QueueManager._SLOT_FAMILIES
+    _ENTITY_SYNONYMS = {
+        "amount": ("amount", "money", "balance", "bill_amount",
+                   "total", "price"),
+        "order_id": ("order_id", "order", "order_no"),
+        "item": ("item", "product", "goods", "gift"),
+        "bill_type": ("bill_type", "bill", "utility"),
+        "points": ("points", "point", "score"),
+    }
+
+    @classmethod
+    def _prior_slot_pool(cls, state, metadata=None, spec_name=None):
+        """Unified bounded inheritance pool (v0.4.1).
+
+        Read order (low -> high, later wins): recent_entities <
+        compound-shared (queue items) < last executed (same intent
+        only) < clarify candidates < active collecting < pending
+        confirm. This turn's own extraction outranks the whole
+        pool at the merge site. Topic-switch isolation: a
+        suspended flow's slots never enter the pool for a different
+        intent -- resuming it is the context layer's explicit job,
+        not silent inheritance into the new topic."""
         pool: dict[str, Any] = {}
         prior_intent = None
         mid_flow = False
@@ -1618,41 +1920,53 @@ class Engine:
                 (metadata or {}).get(key))
         for entity in normalize_context_entities(
                 state.get("recent_entities")) + supplied:
-            # Read-only entity mapping: a slot named like the entity
-            # type inherits its value on reference turns. Flow slots
-            # below override these.
             pool[entity["type"]] = entity["value"]
-        if isinstance(state.get("last_slots"), dict):
+            # Synonym projection: amount <- balance/total/... so a
+            # missing slot finds its entity under the slot's name.
+            for slot_name, aliases in cls._ENTITY_SYNONYMS.items():
+                if entity["type"] in aliases \
+                        and slot_name not in pool:
+                    pool[slot_name] = entity["value"]
+        # Compound-shared: slots established by queued items of the
+        # same compound request.
+        queue = state.get("queue")
+        if isinstance(queue, dict):
+            for item in queue.get("items") or []:
+                if isinstance(item, dict) and isinstance(
+                        item.get("slots"), dict):
+                    pool.update(item["slots"])
+                    mid_flow = True
+        if isinstance(state.get("last_slots"), dict) \
+                and state.get("last_intent") == spec_name:
             pool.update(state["last_slots"])
             prior_intent = state.get("last_intent")
-        suspended = state.get("suspended")
-        if isinstance(suspended, dict):
-            if isinstance(suspended.get("slots"), dict):
-                pool.update(suspended["slots"])
-                prior_intent = suspended.get("active_intent") or prior_intent
-                mid_flow = True
-            pending = suspended.get("pending_confirm")
-            if isinstance(pending, dict) \
-                    and isinstance(pending.get("slots"), dict):
-                pool.update(pending["slots"])
-                prior_intent = pending.get("intent") or prior_intent
-                mid_flow = True
-        clarify = state.get("pending_clarify")
-        if isinstance(clarify, dict):
-            candidates = clarify.get("candidates")
-            if isinstance(candidates, list) and candidates \
-                    and isinstance(candidates[0], dict):
-                if isinstance(candidates[0].get("slots"), dict):
-                    pool.update(candidates[0]["slots"])
-                prior_intent = candidates[0].get("intent") or prior_intent
-                mid_flow = True
+        elif state.get("last_intent"):
+            prior_intent = state.get("last_intent")
+        clarify_candidates = state.get("clarify_candidates")
+        if not (isinstance(clarify_candidates, list)
+                and clarify_candidates):
+            clarify = state.get("pending_clarify")
+            if isinstance(clarify, dict):
+                clarify_candidates = clarify.get("candidates")
+        if isinstance(clarify_candidates, list) and clarify_candidates:
+            for cand in clarify_candidates[:5]:
+                if isinstance(cand, dict) \
+                        and cand.get("intent") == spec_name \
+                        and isinstance(cand.get("slots"), dict):
+                    pool.update(cand["slots"])
+            top_cand = clarify_candidates[0]
+            if isinstance(top_cand, dict):
+                prior_intent = top_cand.get("intent") or prior_intent
+            mid_flow = True
         if isinstance(state.get("slots"), dict) and state.get("active_intent"):
-            pool.update(state["slots"])
+            if state.get("active_intent") == spec_name:
+                pool.update(state["slots"])
             prior_intent = state.get("active_intent")
             mid_flow = True
         pending = state.get("pending_confirm")
         if isinstance(pending, dict) and isinstance(pending.get("slots"), dict):
-            pool.update(pending["slots"])
+            if pending.get("intent") == spec_name:
+                pool.update(pending["slots"])
             prior_intent = pending.get("intent") or prior_intent
             mid_flow = True
         return pool, prior_intent, mid_flow
@@ -1667,8 +1981,14 @@ class Engine:
             outcome.result.trace = trace + outcome.result.trace
             return self._merge_suspended(outcome.result, state,
                                          outcome.suspended)
+        if outcome.trace:
+            trace = trace + list(outcome.trace)
+        if outcome.precomputed is None:
+            self._merge_clarify_answer(request, trace)
         stage = outcome.precomputed or await self._recognize_backend_async(
             request, trace, timeout)
+        if outcome.precomputed is not None:
+            trace = trace + list(stage.trace)
         return self._merge_suspended(
             self._finish(request, stage, trace), state, outcome.suspended)
 
@@ -1696,6 +2016,7 @@ class Engine:
         spec = self.taxonomy.get(top.intent) if top else None
         slots: dict[str, Any] = {}
         slots_raw: dict[str, Any] = {}
+        slot_sources: dict[str, Any] = {}
         missing: list[str] = []
         if spec is not None:
             now = self.now_fn()
@@ -1730,6 +2051,19 @@ class Engine:
             slots_raw.update({
                 n: r for n, r in normalized_raw.items() if n not in slots_raw
             })
+            slot_sources = {
+                n: {"source": "rule",
+                    "raw_span": list(span) if span else None}
+                for n, (_v, _r, span) in detailed.items()
+                if n in slots}
+            for n in backend_slots:
+                if n in slots:
+                    frag = str(backend_raw.get(n, slots[n]))
+                    idx = request.text.find(frag)
+                    slot_sources[n] = {
+                        "source": "llm",
+                        "raw_span": [idx, idx + len(frag)]
+                        if idx >= 0 else None}
             missing = missing_required(spec, slots)
             if missing:
                 # Temporal string slots ("明天7点闹钟" for a time
@@ -1748,6 +2082,9 @@ class Engine:
                             if found is not None:
                                 slots[name] = found[0]
                                 slots_raw[name] = found[1]
+                                slot_sources[name] = {
+                                    "source": "rule",
+                                    "raw_span": None}
                                 break
                 missing = missing_required(spec, slots)
             if missing:
@@ -1761,24 +2098,48 @@ class Engine:
                 # reference/change marker, so an unrelated new
                 # command never silently reuses stale values.
                 pool, prior_intent, mid_flow = self._prior_slot_pool(
-                    request.state, request.metadata)
-                marker = any(m in request.text for m in (
+                    request.state, request.metadata,
+                    spec_name=spec.name)
+                marker = request.text.strip().startswith("那") or any(
+                    m in request.text for m in (
                     "它", "那个", "这个", "刚才", "第一", "第二", "第三",
                     "最便宜", "这家", "那家", "这班", "那班", "改", "换",
                     "还是", "也", "再", "就订", "就买", "就挂", "就选",
                     "继续", "接着"))
+                # Eligibility (v0.4.1 bounded pool): same active
+                # intent always; compound/clarify mid-flow; a
+                # different intent only with an explicit reference/
+                # change marker (entities then carry the value).
+                # Topic switches without a marker stay isolated.
                 if pool and (spec.name == prior_intent or mid_flow
                              or marker):
-                    inherited = [n for n in missing if n in pool]
+                    inherited_values = {
+                        n: pool[n] for n in missing if n in pool}
+                    for name in missing:
+                        if name in inherited_values:
+                            continue
+                        family = next(
+                            (f for f in self._SLOT_FAMILIES
+                             if name in f), None)
+                        if family:
+                            values = {pool[n] for n in family
+                                      if n in pool}
+                            if len(values) == 1:
+                                inherited_values[name] = values.pop()
+                    inherited = list(inherited_values)
                     if inherited:
                         candidate_slots = validate_slots(spec, {
                             **slots,
-                            **{n: pool[n] for n in inherited},
+                            **inherited_values,
                         })
                         # Only keep inheritance that actually fills.
                         kept = [n for n in inherited
                                 if n in candidate_slots]
                         if kept:
+                            for n in kept:
+                                slot_sources[n] = {
+                                    "source": "entity",
+                                    "raw_span": None}
                             slots = candidate_slots
                             slots, _raw, _failed = normalize_slots(
                                 spec, slots, now)
@@ -1787,17 +2148,83 @@ class Engine:
                                 "context",
                                 f"inherited slots {kept} from prior flow"))
 
+        if missing and any(slots.get(k) for k in
+                           ("title", "name", "keyword")):
+            missing = [n for n in missing if not n.endswith("_id")]
         labels = {s.name: s.label for s in self.taxonomy.all()}
         action, question, _selected = self.policy.decide(
             candidates, spec, missing, labels=labels)
+        # Explicit clarify answer (v0.4.1): the user answered our
+        # clarify question with a complete request; re-estimate
+        # confidence from the explicit answer + complete slots
+        # instead of re-clarifying on the fuzzy first score.
+        prior_ctx = request.state if isinstance(request.state, dict) \
+            else {}
+        if action == Action.CLARIFY and not missing \
+                and spec is not None and top is not None \
+                and top.confidence >= 0.45 and (
+                    prior_ctx.get("awaiting_clarification")
+                    or prior_ctx.get("clarify_candidates")):
+            action = Action.CONFIRM if self.policy.needs_confirm(spec) \
+                else Action.EXECUTE
+            question = None
+            trace.append(TraceStep(
+                "context",
+                "explicit clarify answer -> confidence re-evaluated"))
+
+        ranked_all = [c for c in candidates if c.intent != UNKNOWN]
+        # Low-confidence ambiguous first turn (v0.4.1): a request-
+        # shaped utterance whose top candidates are close but below
+        # the clarify bar ("帮我订票" book_flight .42 / book_train
+        # .36) clarifies with intent=None and keeps the bounded
+        # candidate set in state, instead of falling back and
+        # losing the context the short answer needs. Unknown-
+        # dominant chitchat (unknown clearly ahead) still falls back.
+        if action in (Action.FALLBACK, Action.HUMAN) \
+                and top is not None \
+                and 0.30 <= top.confidence \
+                < self.policy.clarify_threshold:
+            unknown_conf = max(
+                (c.confidence for c in candidates
+                 if c.intent == UNKNOWN), default=0.0)
+            second_conf = ranked_all[1].confidence \
+                if len(ranked_all) > 1 else 0.0
+            if unknown_conf - top.confidence \
+                    < self.policy.margin_threshold and (
+                        top.confidence - second_conf < 0.15
+                        or top.confidence >= 0.40
+                        or vague_request(request.text)):
+                clarify_candidates = [
+                    {"intent": c.intent, "confidence": c.confidence,
+                     "slots": dict(c.slots or {})}
+                    for c in ranked_all[:5]
+                    if c.confidence >= 0.20]
+                result = build_result(
+                    spec=None, confidence=top.confidence,
+                    action=Action.CLARIFY, candidates=candidates,
+                    slots={}, missing=[],
+                    question="你想具体做什么？再说清楚一点",
+                    source=top.source,
+                    trace=trace + [TraceStep(
+                        "context",
+                        "low-confidence ambiguous -> clarify "
+                        "with candidates")],
+                    prior_state=request.state,
+                    clarify_candidates=clarify_candidates,
+                    clarify_text=request.text)
+                return result
         if action in (Action.FALLBACK, Action.HUMAN) and (
                 top is None
                 or top.confidence < self.policy.clarify_threshold) \
                 and vague_request(request.text):
             # Request-shaped but object-less ("帮我订一下"): clarify
             # instead of falling back. No intent is claimed; the
-            # next turn is recognized fresh (awaiting_clarification
-            # is informational state for the caller / LLM prompt).
+            # bounded candidate set rides in state (v0.4.1) so the
+            # short answer resolves against it instead of fresh.
+            vague_candidates = [
+                {"intent": c.intent, "confidence": c.confidence,
+                 "slots": dict(c.slots or {})}
+                for c in ranked_all[:5] if c.confidence >= 0.20]
             result = build_result(
                 spec=None,
                 confidence=top.confidence if top else 0.0,
@@ -1808,17 +2235,46 @@ class Engine:
                 trace=trace + [TraceStep(
                     "context", "vague request -> clarify")],
                 prior_state=request.state,
+                clarify_candidates=vague_candidates or None,
                 clarify_text=request.text,
             )
-            result.next_state = {"awaiting_clarification": True}
+            result.next_state = {
+                **result.next_state,
+                "awaiting_clarification": True}
             return result
+        if action == Action.CLARIFY and missing and spec is not None \
+                and top is not None and top.confidence < 0.85 \
+                and vague_request(request.text):
+            # Object-less request ("帮我约一下" / "调一下温度"):
+            # claim no intent, keep bounded candidates for the
+            # short answer instead of asserting a guessed intent.
+            ranked = [c for c in candidates if c.intent != UNKNOWN]
+            return build_result(
+                spec=None, confidence=top.confidence,
+                action=Action.CLARIFY, candidates=candidates,
+                slots={}, missing=[],
+                question="你想具体做什么？再说清楚一点",
+                source=top.source,
+                trace=trace + [TraceStep(
+                    "context", "vague request -> clarify (no intent)")],
+                prior_state=request.state,
+                clarify_candidates=[
+                    {"intent": c.intent, "confidence": c.confidence,
+                     "slots": dict(c.slots or {})}
+                    for c in ranked[:5] if c.confidence >= 0.20] or None,
+                clarify_text=request.text)
         ambiguous = action == Action.CLARIFY and self.policy.is_ambiguous(candidates)
         clarify_candidates = None
-        if action == Action.CLARIFY and spec is not None and (ambiguous or not missing):
+        if action == Action.CLARIFY and spec is not None:
             # Remember who we asked about so the reply can be answered
-            # (audit #9). Ambiguity is asked before missing slots.
+            # (audit #9). Bounded set (<=5, v0.4.1): ambiguity keeps
+            # the ranked head, slot clarifies keep the top candidate
+            # plus near runners-up for short-answer resolution.
             ranked = [c for c in candidates if c.intent != UNKNOWN]
-            chosen = ranked[:2] if ambiguous else ranked[:1]
+            chosen = [c for c in ranked[:5]
+                      if c is top or c.confidence >= 0.30]
+            if missing and not ambiguous:
+                question = slot_question(spec, missing)
             clarify_candidates = []
             for cand in chosen:
                 cand_spec = self.taxonomy.get(cand.intent)
@@ -1850,6 +2306,7 @@ class Engine:
             candidates=candidates,
             slots=slots,
             slots_raw=slots_raw,
+            slot_sources=slot_sources,
             missing=missing,
             question=question,
             source=top.source if top else "",
@@ -1924,7 +2381,9 @@ class Engine:
             if top else "no candidates",
             round((time.perf_counter() - start) * 1000, 2),
         ))
-        decided = self.recognizer is None or self.fast_path.accepts(stage)
+        decided = (self.recognizer is None
+                   and not self._coarse_enabled(request)) \
+            or self.fast_path.accepts(stage)
         return stage, decided
 
     def _merge_backend_stage(
@@ -1958,16 +2417,628 @@ class Engine:
             trace=list(stage.trace),
         )
 
+    def _rule_upgrade_gate(self, request, fast_stage):
+        """Generic rule->LLM upgrade gate (v0.4.1, no antonym
+        hard-coding). Returns (restrict_to, reason, kind, stepc):
+        kind "fuzzy"/"consult" -> narrow LLM review; kind
+        "missing" -> Step C分流 (caller cross-checks Step 2 when
+        available, then single-schema fill / zero-LLM clarify);
+        kind "" -> fast-path accept stands.
+
+        A fast-path accept is NOT decisive when:
+        (a) required slots are missing AND the utterance still has
+            unconsumed substantive text the rule extractor did not
+            account for -- the value is probably in there
+            ("取消明天心内科的挂号" missing department); or
+        (b) the hit is fuzzy (keyword / example-substring, not an
+            exact example or validated pattern template) on a
+            high-risk intent, or on a build-time high-confusion
+            pair (enrich boundary neighbors) with a small margin
+            -- fuzzy rule evidence must not directly release those.
+        No required slots / slots complete + low risk keeps the
+        zero-LLM-call fast path exactly as before."""
+        top = fast_stage.top() if fast_stage else None
+        if top is None or top.intent == UNKNOWN:
+            return None, "", "", None
+        spec = self.taxonomy.get(top.intent)
+        if spec is None:
+            return None, "", "", None
+        ranked = [c for c in fast_stage.candidates
+                  if c.intent != UNKNOWN]
+        evidence = top.evidence or ""
+        precise = ("exact example" in evidence
+                   or evidence.startswith("pattern:")
+                   or " pattern:" in evidence)
+        neighbors = []
+        boundary = (spec.metadata or {}).get("enrich_boundary")
+        if isinstance(boundary, dict):
+            neighbors = [n for n in boundary.get("neighbors") or []
+                         if isinstance(n, str) and n in self.taxonomy
+                         and request.allows(n)]
+        runner = ranked[1] if len(ranked) > 1 else None
+        confusion_pair = runner is not None and (
+            runner.intent in neighbors
+            or top.intent in (
+                (self.taxonomy.get(runner.intent).metadata or {})
+                .get("enrich_boundary", {}).get("neighbors", [])
+                if self.taxonomy.get(runner.intent) else []))
+        margin = fast_stage.margin()
+        runner_spec = self.taxonomy.get(runner.intent) if runner else None
+        if not precise and (
+                (spec.risk == "high" and margin < 0.12)
+                or (runner_spec is not None
+                    and runner_spec.risk == "high" and margin < 0.12)
+                or (confusion_pair and margin < 0.08)):
+            restrict = []
+            for cand in ranked[:3]:
+                if cand.intent not in restrict:
+                    restrict.append(cand.intent)
+            for name in neighbors:
+                if name not in restrict and len(restrict) < 5:
+                    restrict.append(name)
+            return restrict, (
+                f"fuzzy rule hit on "
+                f"{'high-risk' if spec.risk == 'high' else 'confusion-pair'} "
+                f"{top.intent} margin={margin:.3f}"), "fuzzy", None
+        # (c) high-risk + consult trigger: a question about a
+        # dangerous action is not the action (Step C gate).
+        if spec.risk == "high" and any(
+                w in request.text for w in self._CONSULT_WORDS):
+            restrict = [c.intent for c in ranked[:3]]
+            return restrict, (
+                f"high-risk rule hit {top.intent} with consult "
+                "trigger; LLM review"), "consult", None
+        # (a) missing required the user plausibly said
+        detailed, _slots, missing = self._rule_slots_missing(
+            spec, request.text)
+        if not missing:
+            return None, "", "", None
+        said = self._missing_said(
+            spec, missing, request.text, detailed)
+        if not said:
+            # Not said -> clarify at zero LLM (fast accept stands).
+            return None, "", "", None
+        restrict = []
+        for cand in ranked[:3]:
+            if cand.intent not in restrict:
+                restrict.append(cand.intent)
+        for name in neighbors:
+            if name not in restrict and len(restrict) < 5:
+                restrict.append(name)
+        return restrict, (
+            f"rule hit {top.intent} missing {missing} said {said}; "
+            "Step C fill/clarify"), "missing", (spec, missing, said)
+
+    def _recognize_narrow(self, request, restrict):
+        """One lightweight narrow-candidate backend call. Backends
+        without restrict_to support get the plain call."""
+        recognize = self.recognizer.recognize
+        try:
+            return recognize(request, self.taxonomy,
+                             restrict_to=restrict)
+        except TypeError:
+            return recognize(request, self.taxonomy)
+
+
+    # ------------------------------------------------ Step C helpers
+    _CONSULT_WORDS = ("吗", "呢", "能不能", "可不可以", "怎么",
+                      "如何", "是否", "要不要", "请问", "咨询",
+                      "了解一下", "行不行", "好不好", "可以吗")
+
+    def _rule_slots_missing(self, spec, text):
+        detailed = extract_slots_detailed(spec, text, self.now_fn())
+        extracted = {n: v for n, (v, _r, _s) in detailed.items()}
+        slots = validate_slots(spec, extracted)
+        slots, _raw, _failed = normalize_slots(
+            spec, slots, self.now_fn())
+        return detailed, slots, missing_required(spec, slots)
+
+    @staticmethod
+    def _residual_text(spec, text, detailed) -> str:
+        """Utterance minus extracted slot spans, intent words and
+        filler -- what is left could hold a slot value the rule
+        extractor missed (or a different intent entirely)."""
+        import re as _re
+        chars = list(text)
+        for _n, (_v, _r, span) in detailed.items():
+            if span:
+                for i in range(max(0, span[0]),
+                               min(len(chars), span[1])):
+                    chars[i] = " "
+        residual = "".join(chars)
+        for word in sorted(
+                [spec.label, *spec.keywords, *spec.examples],
+                key=len, reverse=True):
+            if word and len(word) >= 2:
+                residual = residual.replace(word, " ")
+        for filler in ("帮我", "请", "麻烦", "我想", "我要", "一下",
+                       "那个", "这个", "的", "了", "吧", "啊", "呀",
+                       "我", "在", "去", "给", "把", "就", "是",
+                       "开启", "打开", "关闭", "关掉", "取消", "删除",
+                       "查询", "查看", "设置", "提醒", "启动", "停止",
+                       # generic verb+quantifier shells of a bare
+                       # command ("订张机票" / "买点基金" / "查天气"
+                       # carry no slot value)
+                       "订一张", "订张", "订个", "买点", "买个", "查一下",
+                       "看一下", "找一下", "搜一下", "来个", "来点",
+                       "一个", "一张", "一台", "一份", "一下子",
+                       "订", "买", "查", "看", "找", "搜", "点个",
+                       "个", "张", "台", "份", "件", "条", "本"):
+            residual = residual.replace(filler, "")
+        return _re.sub(r"[\s，。！？!?、,.~～·…:：;；]+", "", residual)
+
+    def _missing_said(self, spec, missing, text, detailed) -> list:
+        """Step C分流: which missing required slots did the user
+        plausibly SAY (rule extraction missed -> single-schema LLM
+        fill) vs never said (clarify, zero LLM)? Deterministic
+        clues only, per slot type; no free-text segmentation."""
+        import re as _re
+        residual = self._residual_text(spec, text, detailed)
+        declared = {s.name: s for s in spec.slots}
+        said = []
+        for name in missing:
+            slot = declared.get(name)
+            if slot is None:
+                continue
+            if slot.type == "boolean":
+                clue = any(w in text for w in (
+                    "开启", "打开", "启用", "允许", "关闭", "关掉",
+                    "关上", "禁用", "禁止", "不允许"))
+            elif slot.type in ("number", "integer", "money"):
+                clue = bool(_re.search(
+                    r"\d|[零一二两三四五六七八九十百千万亿]", residual))
+            elif slot.type in ("date", "time", "datetime"):
+                clue = bool(_re.search(
+                    r"\d|今|明|后|昨|周|星期|月|号|日|点|半|早|晚|午",
+                    residual))
+            elif slot.pattern:
+                # ID-shaped value present but pattern missed it.
+                clue = bool(_re.search(r"[A-Za-z0-9]{3,}", residual))
+            elif slot.choices:
+                clue = len(residual) >= 2
+            else:  # plain string slot
+                clue = len(residual) >= 2
+            if clue:
+                said.append(name)
+        return said
+
+    def _step_c_stage(self, request, trace, stage, spec, missing,
+                      said):
+        """Direct-hit stage finalised Step C style: said-but-missed
+        slots get ONE single-schema LLM fill (unique tool schema +
+        original text; null stays missing -> clarify, never a
+        Step 4 reselection); not-said slots clarify at zero LLM."""
+        if said and self.recognizer is not None:
+            fill = getattr(self.recognizer, "fill_slots", None)
+            if callable(fill):
+                start = time.perf_counter()
+                try:
+                    filled, filled_raw = fill(request, spec, said)
+                except Exception:
+                    filled, filled_raw = {}, {}
+                # P0 hard validation: pattern/enum/type/range
+                # failures drop back to missing -> clarify.
+                filled, hard_dropped = validate_llm_fill(
+                    spec, filled, self.now_fn())
+                if hard_dropped:
+                    filled_raw = {
+                        k: v for k, v in filled_raw.items()
+                        if k not in hard_dropped}
+                trace.append(TraceStep(
+                    "llm_fill",
+                    f"single-schema fill {spec.name} {said} -> "
+                    f"{sorted(filled) if filled else 'null'}"
+                    + (f" hard-dropped {hard_dropped}"
+                       if hard_dropped else ""),
+                    round((time.perf_counter() - start) * 1000, 2)))
+                if filled:
+                    stage = StageResult(
+                        candidates=stage.candidates,
+                        decision=stage.decision,
+                        slots={**stage.slots, **filled},
+                        slots_raw={**stage.slots_raw, **filled_raw},
+                        trace=list(stage.trace), answers=stage.answers)
+                return stage
+        if missing:
+            trace.append(TraceStep(
+                "step3",
+                f"direct {spec.name} missing {missing} not said; "
+                "clarify at zero LLM"))
+        return stage
+
+    async def _step_c_stage_async(self, request, trace, stage, spec,
+                                  missing, said, timeout):
+        if said and self.recognizer is not None:
+            fill = getattr(self.recognizer, "fill_slots_async", None)
+            if callable(fill):
+                start = time.perf_counter()
+                try:
+                    filled, filled_raw = await asyncio.wait_for(
+                        fill(request, spec, said), timeout)
+                except Exception:
+                    filled, filled_raw = {}, {}
+                # P0 hard validation: pattern/enum/type/range
+                # failures drop back to missing -> clarify.
+                filled, hard_dropped = validate_llm_fill(
+                    spec, filled, self.now_fn())
+                if hard_dropped:
+                    filled_raw = {
+                        k: v for k, v in filled_raw.items()
+                        if k not in hard_dropped}
+                trace.append(TraceStep(
+                    "llm_fill",
+                    f"single-schema fill {spec.name} {said} -> "
+                    f"{sorted(filled) if filled else 'null'}"
+                    + (f" hard-dropped {hard_dropped}"
+                       if hard_dropped else ""),
+                    round((time.perf_counter() - start) * 1000, 2)))
+                if filled:
+                    stage = StageResult(
+                        candidates=stage.candidates,
+                        decision=stage.decision,
+                        slots={**stage.slots, **filled},
+                        slots_raw={**stage.slots_raw, **filled_raw},
+                        trace=list(stage.trace), answers=stage.answers)
+                return stage
+            # Sync-only fill: offload like other backend calls.
+            return await asyncio.to_thread(
+                self._step_c_stage, request, trace, stage, spec,
+                missing, said)
+        if missing:
+            trace.append(TraceStep(
+                "step3",
+                f"direct {spec.name} missing {missing} not said; "
+                "clarify at zero LLM"))
+        return stage
+
+    def _coarse_stage(self, request, trace, stage=None, error=None,
+                      fast_stage=None):
+        """Step 2 coarse retrieval verdict (Step B/C 定稿).
+
+        Returns (decision, stage, restrict, stepc): direct_hit ->
+        stage is final (stepc carries (spec, missing, said) for
+        Step 3 fill/clarify); gray_zone -> LLM restricted to
+        Top-K; low_confidence -> LLM sees the full scope. The
+        engine only ever DOWNGRADES the plugin conclusion (empty
+        candidates, disallowed leak, plugin exception, high-risk
+        direct that fails the Step C gate) -- it never upgrades
+        gray/low to a direct hit, and never compares raw scores
+        across plugins.
+
+        High-risk direct skips LLM review only when ALL hold
+        (Step C): calibrated direct档 with a wider margin
+        (>=0.10), no consult trigger words, and every hard-
+        required slot deterministically filled by rule
+        extraction -- then it goes straight to the confirm gate.
+        Missing-but-not-said high-risk clarifies at zero LLM (no
+        execution is at stake); anything else keeps LLM review.
+        """
+        name = getattr(self.coarse_retriever, "name", "coarse")
+        if error is not None:
+            trace.append(TraceStep(
+                "step2", f"{name} error: {type(error).__name__}; "
+                "downgraded to low_confidence"))
+            return LOW_CONFIDENCE, StageResult(), None, None
+        if not isinstance(stage, StageResult):
+            stage = StageResult()
+        trace += list(stage.trace)
+        decision = stage.decision or LOW_CONFIDENCE
+        candidates = [c for c in stage.candidates
+                      if c.intent == UNKNOWN
+                      or request.allows(c.intent)]
+        leaked = len(stage.candidates) - len(candidates)
+        if leaked:
+            # Contract breach safety net: plugin should have cropped
+            # scope before truncation; warn loudly in trace.
+            trace.append(TraceStep(
+                "step2", f"WARNING {name} leaked {leaked} "
+                "disallowed candidate(s); post-filtered"))
+            stage = StageResult(candidates=candidates,
+                                decision=decision,
+                                answers=stage.answers)
+        ranked = [c for c in candidates if c.intent != UNKNOWN]
+        stepc = None
+        if not ranked:
+            decision = LOW_CONFIDENCE
+        elif decision == GRAY_ZONE and fast_stage is not None:
+            # Two-signal agreement (Step C): rule top == coarse
+            # gray top with rule confidence >=0.85 and coarse
+            # margin >=0.03 measured 46/47, 9/9, 43/45 correct on
+            # single/blind/multi -- treat as direct and run the
+            # same Step 3 / high-risk gates below.
+            fast_top = fast_stage.top()
+            margin_g = ranked[0].confidence - (
+                ranked[1].confidence if len(ranked) > 1 else 0.0)
+            if fast_top is not None \
+                    and fast_top.intent == ranked[0].intent \
+                    and fast_top.confidence >= 0.85 \
+                    and margin_g >= 0.03:
+                decision = DIRECT_HIT
+                trace.append(TraceStep(
+                    "step2", f"gray+rule agree {ranked[0].intent} "
+                    f"rule_conf={fast_top.confidence:.3f} "
+                    f"margin={margin_g:.3f}; direct"))
+        if decision == DIRECT_HIT and ranked and \
+                ranked[0].intent in \
+                self._serving_snapshot().new_intents:
+            # P0: newly added, uncalibrated tool -- no direct
+            # hit until calibration evidence exists.
+            decision = GRAY_ZONE
+            trace.append(TraceStep(
+                "step2",
+                f"direct_hit downgraded: {ranked[0].intent} is a "
+                "new uncalibrated tool; LLM review"))
+        if decision == DIRECT_HIT and ranked:
+            spec = self.taxonomy.get(ranked[0].intent)
+            if spec is None:
+                decision = LOW_CONFIDENCE
+            else:
+                # Boundary-neighbour direct (lock vs unlock): the
+                # enrich boundary list names the confusion pair;
+                # a direct hit whose runner-up is that neighbour
+                # with a thin margin keeps LLM review.
+                boundary = (spec.metadata or {}).get(
+                    "enrich_boundary")
+                neighbors = boundary.get("neighbors") or [] \
+                    if isinstance(boundary, dict) else []
+                margin0 = ranked[0].confidence - (
+                    ranked[1].confidence if len(ranked) > 1 else 0.0)
+                runner_spec = self.taxonomy.get(ranked[1].intent) \
+                    if len(ranked) > 1 else None
+                if len(ranked) > 1 and ranked[1].intent in neighbors \
+                        and margin0 < 0.08 and (
+                            spec.risk != "low" or (
+                                runner_spec is not None
+                                and runner_spec.risk == "high")):
+                    decision = GRAY_ZONE
+                    trace.append(TraceStep(
+                        "step2", f"direct_hit downgraded: {spec.name} "
+                        f"boundary neighbour {ranked[1].intent} "
+                        f"margin={margin0:.3f}; LLM review"))
+                    restrict = [c.intent for c in ranked]
+                    top = ranked[0]
+                    trace.append(TraceStep(
+                        "step2",
+                        f"{name} decision={decision} "
+                        f"top={top.intent} raw={top.confidence:.3f}"))
+                    return decision, stage, restrict, None
+                detailed, _slots, missing = self._rule_slots_missing(
+                    spec, request.text)
+                said = self._missing_said(
+                    spec, missing, request.text, detailed)
+                if spec.risk == "high" and missing and said:
+                    decision = GRAY_ZONE
+                    trace.append(TraceStep(
+                        "step2", f"direct_hit downgraded: high-risk "
+                        f"{spec.name} missing {missing} not "
+                        "deterministically filled; LLM review"))
+                elif spec.risk == "high" and not missing:
+                    margin = ranked[0].confidence - (
+                        ranked[1].confidence if len(ranked) > 1
+                        else 0.0)
+                    consult = any(w in request.text
+                                  for w in self._CONSULT_WORDS)
+                    if margin >= 0.10 and not consult:
+                        trace.append(TraceStep(
+                            "step2", f"high-risk direct {spec.name} "
+                            f"margin={margin:.3f} slots complete; "
+                            "skip LLM review, straight to confirm"))
+                        stepc = (spec, missing, said)
+                    else:
+                        decision = GRAY_ZONE
+                        trace.append(TraceStep(
+                            "step2", f"direct_hit downgraded: "
+                            f"high-risk {spec.name} "
+                            f"margin={margin:.3f} consult={consult}; "
+                            "LLM review"))
+                else:
+                    # Low/medium direct (complete or missing), and
+                    # high-risk missing-not-said: Step 3分流 --
+                    # said-but-missed fills single-schema, not-said
+                    # clarifies at zero LLM. No gray downgrade.
+                    stepc = (spec, missing, said)
+        restrict = [c.intent for c in ranked] \
+            if decision == GRAY_ZONE else None
+        top = ranked[0] if ranked else None
+        trace.append(TraceStep(
+            "step2",
+            f"{name} decision={decision} "
+            f"top={top.intent if top else '-'} "
+            f"raw={top.confidence:.3f}" if top else
+            f"{name} decision={decision} no candidates"))
+        return decision, stage, restrict, stepc
+
+    def _coarse_enabled(self, request) -> bool:
+        if self.coarse_retriever is None:
+            return False
+        return self.pipeline_scope(
+            list(request.allowed_intents)
+            if request.allowed_intents is not None else None
+        )["retrieval_enabled"]
+
+    @staticmethod
+    def _accept_direct(fast_stage, stage):
+        """Direct-hit stage as final: the plugin conclusion is the
+        calibrated call, so the top candidate enters the policy at
+        direct-hit confidence (raw score stays in trace/evidence);
+        runners-up are capped clear of the ambiguity margin."""
+        ranked = [c for c in stage.candidates if c.intent != UNKNOWN]
+        if not ranked:
+            return stage
+        top = ranked[0]
+        accepted = [Candidate(
+            top.intent, max(top.confidence, 0.92), top.source,
+            top.evidence, dict(top.slots or {}))]
+        for cand in stage.candidates:
+            if cand is top:
+                continue
+            accepted.append(Candidate(
+                cand.intent, min(cand.confidence, 0.80), cand.source,
+                cand.evidence, dict(cand.slots or {})))
+        return StageResult(
+            candidates=accepted, decision=DIRECT_HIT,
+            slots={**fast_stage.slots, **stage.slots},
+            slots_raw={**fast_stage.slots_raw, **stage.slots_raw},
+            trace=list(stage.trace), answers=stage.answers)
+
+    def _coarse_cross_check(self, request, trace, fast_top):
+        """Step C收口 for rule hits that bypassed Step 2 (the 20
+        no-Step2 LLM turns in Step B): run the coarse plugin as an
+        independent second signal. Agree (direct/gray, same top)
+        -> Step 3 fill/clarify; disagree/low -> narrow LLM review
+        over the union. Returns (agree, restrict_union)."""
+        name = getattr(self.coarse_retriever, "name", "coarse")
+        start = time.perf_counter()
+        try:
+            coarse = self.coarse_retriever.recognize(
+                request, self.taxonomy)
+        except Exception as exc:
+            trace.append(TraceStep(
+                "step2", f"{name} cross-check error: "
+                f"{type(exc).__name__}; LLM review",
+                round((time.perf_counter() - start) * 1000, 2)))
+            return False, None, LOW_CONFIDENCE
+        ranked = [c for c in coarse.candidates
+                  if c.intent != UNKNOWN and request.allows(c.intent)]
+        decision = coarse.decision or LOW_CONFIDENCE
+        top = ranked[0] if ranked else None
+        agree = bool(top and top.intent == fast_top
+                     and decision in (DIRECT_HIT, GRAY_ZONE))
+        trace.append(TraceStep(
+            "step2",
+            f"{name} cross-check decision={decision} "
+            f"top={top.intent if top else '-'} "
+            f"raw={top.confidence:.3f} agree={agree}" if top else
+            f"{name} cross-check decision={decision} no candidates",
+            round((time.perf_counter() - start) * 1000, 2)))
+        return agree, [c.intent for c in ranked[:3]], decision
+
+    def _new_tool_gate(self, fast_stage, decided, trace):
+        """P0: a newly added uncalibrated tool never direct-hits,
+        rule path included. Returns (stage, decided, early):
+        early is a capped stage to return when no LLM review is
+        available (clarify instead of execute)."""
+        top = fast_stage.top() if fast_stage else None
+        if not decided or top is None or top.intent not in \
+                self._serving_snapshot().new_intents:
+            return fast_stage, decided, None
+        trace.append(TraceStep(
+            "step2",
+            f"direct downgraded: {top.intent} is a new "
+            "uncalibrated tool; LLM review"))
+        if self.recognizer is None:
+            capped = [
+                Candidate(c.intent, min(c.confidence, 0.60),
+                          c.source, c.evidence, dict(c.slots or {}))
+                if c.intent == top.intent else c
+                for c in fast_stage.candidates]
+            return fast_stage, decided, StageResult(
+                candidates=capped, decision=fast_stage.decision,
+                slots=fast_stage.slots,
+                slots_raw=fast_stage.slots_raw,
+                trace=list(fast_stage.trace),
+                answers=fast_stage.answers)
+        return StageResult(
+            candidates=fast_stage.candidates,
+            slots=fast_stage.slots,
+            slots_raw=fast_stage.slots_raw,
+            trace=list(fast_stage.trace),
+            answers=fast_stage.answers), False, None
+
     def _recognize_backend(
         self, request: RecognitionRequest, trace: list[TraceStep]
     ) -> StageResult:
-        """Step 2 (fast path) then step 3 (main recognizer)."""
+        """Step 1 rules -> Step 2 coarse -> Step 3 fill -> Step 4
+        LLM fallback (docs/PIPELINE.md)."""
         fast_stage, decided = self._fast_path_stage(request, trace)
+        fast_stage, decided, _early = self._new_tool_gate(
+            fast_stage, decided, trace)
+        if _early is not None:
+            return _early
+        if decided and self.recognizer is not None:
+            restrict, reason, kind, stepc = self._rule_upgrade_gate(
+                request, fast_stage)
+            if kind == "missing" and stepc is not None:
+                trace.append(TraceStep("rule_upgrade", reason))
+                spec, missing, said = stepc
+                if spec.risk == "high":
+                    pass  # key slot not deterministic: review below
+                elif self._coarse_enabled(request):
+                    agree, coarse_top, _dec = self._coarse_cross_check(
+                        request, trace, spec.name)
+                    if agree:
+                        return self._step_c_stage(
+                            request, trace, fast_stage, spec,
+                            missing, said)
+                    for name_ in coarse_top or []:
+                        if name_ not in restrict and len(restrict) < 5:
+                            restrict.append(name_)
+                else:
+                    return self._step_c_stage(
+                        request, trace, fast_stage, spec,
+                        missing, said)
+            if not restrict and self._coarse_enabled(request):
+                # Rule accept bypassed Step 2: cross-check with
+                # the coarse plugin (embed only, zero LLM when it
+                # agrees or is unsure). A confident disagreement
+                # keeps LLM review -- rule keyword hits on the
+                # wrong intent must not execute unchecked.
+                agree, coarse_top, _dec = self._coarse_cross_check(
+                    request, trace,
+                    fast_stage.top().intent if fast_stage.top()
+                    else "")
+                if not agree and coarse_top and _dec in (DIRECT_HIT, GRAY_ZONE):
+                    restrict = []
+                    for name_ in [fast_stage.top().intent,
+                                  *coarse_top]:
+                        if name_ not in restrict and len(restrict) < 5:
+                            restrict.append(name_)
+                    reason = "rule/coarse disagreement; LLM review"
+            if restrict:
+                trace.append(TraceStep(
+                    "rule_upgrade", reason))
+                start = time.perf_counter()
+                try:
+                    stage = self._recognize_narrow(request, restrict)
+                except Exception as exc:
+                    trace.append(TraceStep(
+                        getattr(self.recognizer, "name", "recognizer"),
+                        f"narrow upgrade error: "
+                        f"{type(exc).__name__}; using fast-path"))
+                    return fast_stage
+                return self._merge_backend_stage(
+                    fast_stage, stage, trace, start)
+            return fast_stage
         if decided:
+            return fast_stage
+        restrict = None
+        if self._coarse_enabled(request):
+            start = time.perf_counter()
+            try:
+                coarse = self.coarse_retriever.recognize(
+                    request, self.taxonomy)
+                decision, coarse, restrict, stepc = \
+                    self._coarse_stage(request, trace, stage=coarse,
+                                       fast_stage=fast_stage)
+            except Exception as exc:
+                decision, coarse, restrict, stepc = \
+                    self._coarse_stage(request, trace, error=exc)
+            trace[-1].latency_ms = round(
+                (time.perf_counter() - start) * 1000, 2)
+            if decision == DIRECT_HIT:
+                if stepc is not None:
+                    coarse = self._step_c_stage(
+                        request, trace, coarse, *stepc)
+                return self._accept_direct(fast_stage, coarse)
+            if self.recognizer is None:
+                return coarse if coarse.candidates else fast_stage
+        if self.recognizer is None:
             return fast_stage
         start = time.perf_counter()
         try:
-            stage = self.recognizer.recognize(request, self.taxonomy)
+            stage = self._recognize_narrow(request, restrict) \
+                if restrict else self.recognizer.recognize(
+                    request, self.taxonomy)
         except Exception as exc:  # backend failure must not kill the turn
             trace.append(TraceStep(
                 getattr(self.recognizer, "name", "recognizer"),
@@ -1980,16 +3051,105 @@ class Engine:
         self, request: RecognitionRequest, trace: list[TraceStep],
         timeout: Optional[float],
     ) -> StageResult:
-        """Async twin of _recognize_backend: identical fast-path stage
-        and merge; only the main-backend call is awaited (with timeout
-        degradation to fast-path candidates; cancellation propagates)."""
+        """Async twin of _recognize_backend: identical stages;
+        backend/fill calls awaited with timeout degradation to
+        fast-path candidates; cancellation propagates."""
         fast_stage, decided = self._fast_path_stage(request, trace)
+        fast_stage, decided, _early = self._new_tool_gate(
+            fast_stage, decided, trace)
+        if _early is not None:
+            return _early
+        if decided and self.recognizer is not None:
+            restrict, reason, kind, stepc = self._rule_upgrade_gate(
+                request, fast_stage)
+            if kind == "missing" and stepc is not None:
+                trace.append(TraceStep("rule_upgrade", reason))
+                spec, missing, said = stepc
+                if spec.risk == "high":
+                    pass
+                elif self._coarse_enabled(request):
+                    agree, coarse_top, _dec = await asyncio.to_thread(
+                        self._coarse_cross_check, request, trace,
+                        spec.name)
+                    if agree:
+                        return await self._step_c_stage_async(
+                            request, trace, fast_stage, spec,
+                            missing, said, timeout)
+                    for name_ in coarse_top or []:
+                        if name_ not in restrict and len(restrict) < 5:
+                            restrict.append(name_)
+                else:
+                    return await self._step_c_stage_async(
+                        request, trace, fast_stage, spec,
+                        missing, said, timeout)
+            if not restrict and self._coarse_enabled(request):
+                agree, coarse_top, _dec = await asyncio.to_thread(
+                    self._coarse_cross_check, request, trace,
+                    fast_stage.top().intent if fast_stage.top()
+                    else "")
+                if not agree and coarse_top and _dec in (
+                        DIRECT_HIT, GRAY_ZONE):
+                    restrict = []
+                    for name_ in [fast_stage.top().intent,
+                                  *coarse_top]:
+                        if name_ not in restrict and len(restrict) < 5:
+                            restrict.append(name_)
+                    reason = "rule/coarse disagreement; LLM review"
+            if restrict:
+                trace.append(TraceStep("rule_upgrade", reason))
+                start = time.perf_counter()
+                try:
+                    stage = await asyncio.wait_for(
+                        self._call_recognizer_async(
+                            request, restrict_to=restrict), timeout)
+                except asyncio.TimeoutError:
+                    trace.append(TraceStep(
+                        getattr(self.recognizer, "name", "recognizer"),
+                        f"narrow upgrade timeout after {timeout}s; "
+                        "using fast-path candidates"))
+                    return fast_stage
+                except Exception as exc:
+                    trace.append(TraceStep(
+                        getattr(self.recognizer, "name", "recognizer"),
+                        f"narrow upgrade error: "
+                        f"{type(exc).__name__}; using fast-path"))
+                    return fast_stage
+                return self._merge_backend_stage(
+                    fast_stage, stage, trace, start)
+            return fast_stage
         if decided:
+            return fast_stage
+        restrict = None
+        if self._coarse_enabled(request):
+            start = time.perf_counter()
+            try:
+                # Coarse plugins are sync (local inference); offload
+                # so they never block the event loop.
+                coarse = await asyncio.to_thread(
+                    self.coarse_retriever.recognize,
+                    request, self.taxonomy)
+                decision, coarse, restrict, stepc = \
+                    self._coarse_stage(request, trace, stage=coarse,
+                                       fast_stage=fast_stage)
+            except Exception as exc:
+                decision, coarse, restrict, stepc = \
+                    self._coarse_stage(request, trace, error=exc)
+            trace[-1].latency_ms = round(
+                (time.perf_counter() - start) * 1000, 2)
+            if decision == DIRECT_HIT:
+                if stepc is not None:
+                    coarse = await self._step_c_stage_async(
+                        request, trace, coarse, *stepc, timeout)
+                return self._accept_direct(fast_stage, coarse)
+            if self.recognizer is None:
+                return coarse if coarse.candidates else fast_stage
+        if self.recognizer is None:
             return fast_stage
         start = time.perf_counter()
         try:
             stage = await asyncio.wait_for(
-                self._call_recognizer_async(request), timeout)
+                self._call_recognizer_async(
+                    request, restrict_to=restrict), timeout)
         except asyncio.TimeoutError:
             trace.append(TraceStep(
                 getattr(self.recognizer, "name", "recognizer"),
@@ -2008,13 +3168,20 @@ class Engine:
         return self._merge_backend_stage(fast_stage, stage, trace, start)
 
     async def _call_recognizer_async(
-        self, request: RecognitionRequest
+        self, request: RecognitionRequest, restrict_to=None
     ) -> StageResult:
         recognizer = self.recognizer
         recognize_async = getattr(recognizer, "recognize_async", None)
         if callable(recognize_async):
-            return await recognize_async(request, self.taxonomy)
+            try:
+                return await recognize_async(
+                    request, self.taxonomy, restrict_to=restrict_to)
+            except TypeError:
+                return await recognize_async(request, self.taxonomy)
         # Sync-only backend: offload so it cannot block the loop.
+        if restrict_to:
+            return await asyncio.to_thread(
+                self._recognize_narrow, request, restrict_to)
         return await asyncio.to_thread(
             recognizer.recognize, request, self.taxonomy)
 

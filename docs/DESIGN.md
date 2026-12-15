@@ -1209,9 +1209,52 @@ calibration（Platt 校准）、feedback（日志回流分析）放在
 反馈，比预先堆插件重要。真实数据接入（v0.5 P0）优先于一切
 新后端——合成集数字再好也替代不了真实说法。
 
+### ADR-12：pending 吞句与槽污染只收紧现有门禁，不加新层
+
+**决定**（v0.4.1 收口，Gemini 盲测失败驱动）：启发式直填只许
+无动词短答（≤8 字、覆盖 >70%）；强取消词在抽取前短路直进
+四态裁决；free_text 全句守卫（抽取值占原句 >80% 且含否定/
+祈使/转折/动词结构禁止静默采纳）；高特异性实体 Span 掩码
+（车牌/手机/邮箱/日期时间/工单编号先消费，普通数字只在残余
+抽，裸数字需量词或单槽上下文，子串切片丢弃）；Schema
+type/enum/min/max/pattern 不合法回 missing；execute 原子清
+pending。评测补 Slot F1 / Pollution Rate / Schema 合规率。
+
+**待办（本轮不做）**：SlotValidator 协议、影子路由
+（shadow routing）、trust_tier 分级——均为新抽象，等真实数据
+证明现有门禁不够再议，避免过度设计。
+
+### ADR-13：LLM 主判 → 前置级联流水线（方向转变）
+
+**决定**（2026-12-15，Li 批准；市场调研 + Gemini 对照定稿，
+详见 [PIPELINE.md](PIPELINE.md)）：流水线定型为六步级联——
+0 会话短路 + 作用域裁剪（逃生舱）→ 1 精确规则 →
+2 粗筛 Top-K（可插拔：embedding/BM25/决策模型/BERT 同接口，
+工具 ≤10 跳过）→ 3 定工具后分层抽参（规则 → 可选 NER 插件 →
+轻量 LLM 单 schema）→ 4 LLM 兜底只看 Top-K、一次选工具+填参 →
+5 状态机执行门。插件只换实现不改流水线，默认包零重依赖。
+
+**为什么**：原设计把 LLM 放主判位置、规则/状态机围着打补丁。
+实测前置只挡 39.8% 轮次（全新工具集盲测 26.6%），0.77 次
+LLM 调用/轮，embedding 插件不在默认管线、BERT 未接——框架
+只剩薄壳。市场调研显示生产系统收敛为多步缩小候选集
+（Rasa CALM / Dialogflow CX / Lex 的确定性骨架，
+Anthropic Tool Search / OpenAI tool_search 的候选预缩小），
+先定工具再按单 schema 抽参是事实标准，确认步无一家只放
+LLM 上下文。意图识别框架不该复杂化：每步缩小范围，
+LLM 只兜灰区。
+
+**取代关系**：ADR-11「embedding 暂缓、150–200 工具再触发」
+作废——embedding/BM25 混合粗筛进默认管线（Step B），
+规模门槛改为 ≤10 跳过检索。ADR-12 不加新层原则继续有效：
+本轮只拆 Step 0/5、补逃生舱与规模开关，不新增抽象。
+抽参时机修正为定工具后（边缩边抽产生脏槽位），前置只许
+零歧义提取。
+
 ## 12. 文档索引
 
 - [README.md](../README.md) — 快速开始、特性、契约速览
+- [PIPELINE.md](PIPELINE.md) — 六步级联流水线定稿（一页纸，ADR-13）
 - [USAGE.md](USAGE.md) — 完整使用流程（离线准备→装配→运行时→上线闭环）
 - [MULTI-INTENT.md](MULTI-INTENT.md) — 多意图调研、选型与残余探针
 - [SLOT-NORMALIZATION.md](SLOT-NORMALIZATION.md) — 槽位类型与规范化诊断/设计

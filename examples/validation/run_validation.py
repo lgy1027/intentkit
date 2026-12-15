@@ -59,7 +59,8 @@ def chat(system: str, user: str) -> str:
                      {"role": "user", "content": user}],
     }
     t0 = time.time()
-    kind = "router" if "分组路由器" in system else "classifier"
+    kind = ("router" if "分组路由器" in system else
+            "fill" if "单工具填参" in system else "classifier")
     try:
         proc = subprocess.run([sys.executable, str(HELPER)],
                               input=json.dumps(payload, ensure_ascii=False),
@@ -93,6 +94,8 @@ def usage_since(mark: int) -> dict:
         "router_calls": sum(1 for r in rows if r.get("kind") == "router"),
         "classifier_calls": sum(
             1 for r in rows if r.get("kind") == "classifier"),
+        "fill_calls": sum(
+            1 for r in rows if r.get("kind") == "fill"),
         "errors": sum(1 for r in rows if r.get("error")),
         "prompt_tokens": prompt_tokens,
         "prompt_tokens_per_call": round(

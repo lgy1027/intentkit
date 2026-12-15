@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
-from typing import Any, Protocol, runtime_checkable
+from typing import Any, Optional, Protocol, runtime_checkable
 
 from ..models import Candidate, RecognitionRequest, TraceStep
 from ..taxonomy import Taxonomy
@@ -53,9 +53,27 @@ def normalize_candidates(candidates: Any) -> list[Candidate]:
     return sorted(best.values(), key=lambda c: c.confidence, reverse=True)
 
 
+# Step 2 coarse-retrieval three-state conclusion (Step B 定稿).
+# Scores are NOT comparable across plugins (cosine vs probability vs
+# BM25), so thresholds belong to the plugin and the engine only
+# branches on this conclusion -- never on the raw score.
+DIRECT_HIT = "direct_hit"          # plugin is sure: skip the LLM
+GRAY_ZONE = "gray_zone"            # LLM disambiguates within Top-K
+LOW_CONFIDENCE = "low_confidence"  # no trust: LLM sees full scope
+STAGE_DECISIONS = (DIRECT_HIT, GRAY_ZONE, LOW_CONFIDENCE)
+
+
 @dataclass
 class StageResult:
     candidates: list[Candidate] = field(default_factory=list)
+    # Three-state conclusion for Step 2 coarse plugins; None for
+    # ordinary recognizers (rule / LLM / decision-as-main). The
+    # engine may only downgrade it (direct -> gray -> low), never
+    # upgrade: a plugin that said gray never becomes a direct hit.
+    decision: Optional[str] = None
+    # Extra per-call answers (decision-model extra questions etc.).
+    # Travels with the result; plugins must not stash it on self.
+    answers: dict[str, Any] = field(default_factory=dict)
     slots: dict[str, Any] = field(default_factory=dict)
     # Raw wording behind typed slot values, when the backend supplies
     # it (LLM {"raw": "明天下午三点", "value": "2026-12-14T15:00"}).
@@ -68,6 +86,10 @@ class StageResult:
 
     def __post_init__(self) -> None:
         self.candidates = normalize_candidates(self.candidates)
+        if self.decision not in STAGE_DECISIONS:
+            self.decision = None
+        if not isinstance(self.answers, dict):
+            self.answers = {}
         if not isinstance(self.slots, dict):
             self.slots = {}
         if not isinstance(self.slots_raw, dict):

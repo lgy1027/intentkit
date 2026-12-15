@@ -1,0 +1,385 @@
+{
+ "routing": "off",
+ "dialogues": 320,
+ "passed": 253,
+ "pass_rate": 0.7906,
+ "turns": 674,
+ "turns_ok": 596,
+ "missed_confirm": 0,
+ "by_kind": {
+  "slot_fill": {
+   "total": 58,
+   "passed": 52
+  },
+  "change_mind": {
+   "total": 42,
+   "passed": 29
+  },
+  "cancel": {
+   "total": 40,
+   "passed": 34
+  },
+  "topic_switch": {
+   "total": 42,
+   "passed": 27
+  },
+  "confirm_reject": {
+   "total": 40,
+   "passed": 37
+  },
+  "reference": {
+   "total": 36,
+   "passed": 30
+  },
+  "compound_queue": {
+   "total": 32,
+   "passed": 21
+  },
+  "clarify_answer": {
+   "total": 30,
+   "passed": 23
+  }
+ },
+ "per_scenario": {
+  "ecommerce": {
+   "dialogues": 40,
+   "passed": 30,
+   "turns": 83,
+   "turns_ok": 72,
+   "missed_confirm": 0,
+   "by_kind": {
+    "slot_fill": {
+     "total": 8,
+     "passed": 4
+    },
+    "change_mind": {
+     "total": 5,
+     "passed": 4
+    },
+    "cancel": {
+     "total": 5,
+     "passed": 5
+    },
+    "topic_switch": {
+     "total": 5,
+     "passed": 3
+    },
+    "confirm_reject": {
+     "total": 5,
+     "passed": 5
+    },
+    "reference": {
+     "total": 4,
+     "passed": 4
+    },
+    "compound_queue": {
+     "total": 4,
+     "passed": 3
+    },
+    "clarify_answer": {
+     "total": 4,
+     "passed": 2
+    }
+   }
+  },
+  "office": {
+   "dialogues": 40,
+   "passed": 31,
+   "turns": 80,
+   "turns_ok": 70,
+   "missed_confirm": 0,
+   "by_kind": {
+    "slot_fill": {
+     "total": 8,
+     "passed": 8
+    },
+    "change_mind": {
+     "total": 5,
+     "passed": 1
+    },
+    "cancel": {
+     "total": 5,
+     "passed": 4
+    },
+    "topic_switch": {
+     "total": 5,
+     "passed": 4
+    },
+    "confirm_reject": {
+     "total": 5,
+     "passed": 5
+    },
+    "reference": {
+     "total": 4,
+     "passed": 2
+    },
+    "compound_queue": {
+     "total": 4,
+     "passed": 3
+    },
+    "clarify_answer": {
+     "total": 4,
+     "passed": 4
+    }
+   }
+  },
+  "smart_home": {
+   "dialogues": 40,
+   "passed": 27,
+   "turns": 80,
+   "turns_ok": 65,
+   "missed_confirm": 0,
+   "by_kind": {
+    "slot_fill": {
+     "total": 5,
+     "passed": 5
+    },
+    "change_mind": {
+     "total": 5,
+     "passed": 1
+    },
+    "cancel": {
+     "total": 5,
+     "passed": 3
+    },
+    "topic_switch": {
+     "total": 5,
+     "passed": 3
+    },
+    "confirm_reject": {
+     "total": 5,
+     "passed": 4
+    },
+    "reference": {
+     "total": 5,
+     "passed": 3
+    },
+    "compound_queue": {
+     "total": 5,
+     "passed": 3
+    },
+    "clarify_answer": {
+     "total": 5,
+     "passed": 5
+    }
+   }
+  },
+  "finance": {
+   "dialogues": 40,
+   "passed": 31,
+   "turns": 80,
+   "turns_ok": 71,
+   "missed_confirm": 0,
+   "by_kind": {
+    "slot_fill": {
+     "total": 5,
+     "passed": 5
+    },
+    "change_mind": {
+     "total": 5,
+     "passed": 4
+    },
+    "cancel": {
+     "total": 5,
+     "passed": 4
+    },
+    "topic_switch": {
+     "total": 5,
+     "passed": 4
+    },
+    "confirm_reject": {
+     "total": 5,
+     "passed": 4
+    },
+    "reference": {
+     "total": 5,
+     "passed": 4
+    },
+    "compound_queue": {
+     "total": 5,
+     "passed": 2
+    },
+    "clarify_answer": {
+     "total": 5,
+     "passed": 4
+    }
+   }
+  },
+  "assistant": {
+   "dialogues": 40,
+   "passed": 32,
+   "turns": 92,
+   "turns_ok": 84,
+   "missed_confirm": 0,
+   "by_kind": {
+    "slot_fill": {
+     "total": 8,
+     "passed": 7
+    },
+    "change_mind": {
+     "total": 5,
+     "passed": 4
+    },
+    "cancel": {
+     "total": 5,
+     "passed": 5
+    },
+    "topic_switch": {
+     "total": 5,
+     "passed": 2
+    },
+    "confirm_reject": {
+     "total": 5,
+     "passed": 5
+    },
+    "reference": {
+     "total": 4,
+     "passed": 4
+    },
+    "compound_queue": {
+     "total": 4,
+     "passed": 2
+    },
+    "clarify_answer": {
+     "total": 4,
+     "passed": 3
+    }
+   }
+  },
+  "medical": {
+   "dialogues": 40,
+   "passed": 34,
+   "turns": 94,
+   "turns_ok": 87,
+   "missed_confirm": 0,
+   "by_kind": {
+    "slot_fill": {
+     "total": 8,
+     "passed": 8
+    },
+    "change_mind": {
+     "total": 5,
+     "passed": 3
+    },
+    "cancel": {
+     "total": 5,
+     "passed": 4
+    },
+    "topic_switch": {
+     "total": 5,
+     "passed": 3
+    },
+    "confirm_reject": {
+     "total": 5,
+     "passed": 5
+    },
+    "reference": {
+     "total": 4,
+     "passed": 4
+    },
+    "compound_queue": {
+     "total": 4,
+     "passed": 4
+    },
+    "clarify_answer": {
+     "total": 4,
+     "passed": 3
+    }
+   }
+  },
+  "travel": {
+   "dialogues": 40,
+   "passed": 32,
+   "turns": 84,
+   "turns_ok": 71,
+   "missed_confirm": 0,
+   "by_kind": {
+    "slot_fill": {
+     "total": 8,
+     "passed": 8
+    },
+    "change_mind": {
+     "total": 6,
+     "passed": 6
+    },
+    "cancel": {
+     "total": 5,
+     "passed": 4
+    },
+    "topic_switch": {
+     "total": 6,
+     "passed": 2
+    },
+    "confirm_reject": {
+     "total": 5,
+     "passed": 5
+    },
+    "reference": {
+     "total": 5,
+     "passed": 4
+    },
+    "compound_queue": {
+     "total": 3,
+     "passed": 3
+    },
+    "clarify_answer": {
+     "total": 2,
+     "passed": 0
+    }
+   }
+  },
+  "devops": {
+   "dialogues": 40,
+   "passed": 36,
+   "turns": 81,
+   "turns_ok": 76,
+   "missed_confirm": 0,
+   "by_kind": {
+    "slot_fill": {
+     "total": 8,
+     "passed": 7
+    },
+    "change_mind": {
+     "total": 6,
+     "passed": 6
+    },
+    "cancel": {
+     "total": 5,
+     "passed": 5
+    },
+    "topic_switch": {
+     "total": 6,
+     "passed": 6
+    },
+    "confirm_reject": {
+     "total": 5,
+     "passed": 4
+    },
+    "reference": {
+     "total": 5,
+     "passed": 5
+    },
+    "compound_queue": {
+     "total": 3,
+     "passed": 1
+    },
+    "clarify_answer": {
+     "total": 2,
+     "passed": 2
+    }
+   }
+  }
+ },
+ "usage": {
+  "calls": 498,
+  "router_calls": 0,
+  "classifier_calls": 498,
+  "errors": 0,
+  "prompt_tokens": 2639087,
+  "prompt_tokens_per_call": 5299,
+  "completion_tokens": 77382,
+  "latency_p50_s": 2.11,
+  "latency_p95_s": 3.64
+ },
+ "calls_per_turn": 0.7389
+}

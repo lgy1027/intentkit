@@ -92,7 +92,8 @@ class TestPendingGate(unittest.TestCase):
     def test_low_coverage_fill_adjudicated_with_origin(self):
         # leave_type only appears in the origin utterance; the reply
         # covers start_date at low residual coverage -> adjudication
-        # merges origin + reply slots.
+        # merges origin + reply slots (direct-through needs >=60%
+        # coverage, so this still adjudicates).
         chat = fake_chat({
             "verdict": "FILL_OR_CORRECT", "intent": "apply_leave",
             "confidence": 0.95,

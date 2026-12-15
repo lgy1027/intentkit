@@ -215,6 +215,50 @@ def tool_to_intent(tool: dict) -> IntentSpec:
             warnings.append(
                 f"parameter {param!r}: non-scalar default ignored")
             default = None
+        # JSON-Schema value constraints ride into SlotSpec so
+        # validate_slots can drop polluted values (score sliced
+        # out of a ticket id) back to missing. Malformed
+        # constraints degrade with a warning, never silently.
+        def _num(key):
+            value = prop.get(key)
+            if value is None:
+                return None
+            if isinstance(value, bool) or not isinstance(
+                    value, (int, float)):
+                warnings.append(
+                    f"parameter {param!r}: {key} {value!r} is not "
+                    "a number; ignored")
+                return None
+            return value
+
+        def _len(key):
+            value = prop.get(key)
+            if value is None:
+                return None
+            if isinstance(value, bool) or not isinstance(value, int) \
+                    or value < 0:
+                warnings.append(
+                    f"parameter {param!r}: {key} {value!r} is not "
+                    "a non-negative integer; ignored")
+                return None
+            return value
+
+        minimum = _num("minimum")
+        maximum = _num("maximum")
+        if prop.get("exclusiveMinimum") is True and minimum is not None:
+            minimum = minimum + 1 if slot_type == "integer" \
+                else minimum
+        if prop.get("exclusiveMaximum") is True and maximum is not None:
+            maximum = maximum - 1 if slot_type == "integer" \
+                else maximum
+        schema_pattern = prop.get("pattern")
+        if schema_pattern is not None and (
+                not isinstance(schema_pattern, str)
+                or not schema_pattern):
+            warnings.append(
+                f"parameter {param!r}: pattern is not a non-empty "
+                "string; ignored")
+            schema_pattern = None
         declared_required = param in required
         # Required tiering at import: defaulted and explanatory
         # fields are soft (non-blocking); everything else declared
@@ -227,6 +271,9 @@ def tool_to_intent(tool: dict) -> IntentSpec:
             required=declared_required,
             soft_required=soft,
             default=default,
+            # A default declared in the tool's own schema is the
+            # author's explicit opt-in (P0 allow_default).
+            allow_default=default is not None,
             type=slot_type,
             choices=[str(c) for c in enum] if enum else None,
             choice_aliases=_choice_aliases(prop, enum, param_desc),
@@ -236,6 +283,10 @@ def tool_to_intent(tool: dict) -> IntentSpec:
             free_text=slot_type == "string",
             prompt=f"请提供{param_desc or param}"
             if declared_required and not soft else None,
+            pattern=schema_pattern,
+            minimum=minimum, maximum=maximum,
+            min_length=_len("minLength"),
+            max_length=_len("maxLength"),
         ))
 
     # Required parameters absent from properties must not vanish

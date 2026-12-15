@@ -229,7 +229,12 @@ class TestDecisionModelStage(unittest.TestCase):
         criteria = seen["questions"]["intent"]["criteria"]
         self.assertIn("unknown", criteria)
         self.assertIn("refund", criteria)
-        self.assertEqual(recognizer.last_answers["complexity"]["score"], 1.2)
+        # Step B: answers travel with StageResult, never on self.
+        self.assertFalse(hasattr(recognizer, "last_answers"))
+        from intentkit.models import RecognitionRequest
+        stage = recognizer.recognize(
+            RecognitionRequest(text="退掉"), make_taxonomy())
+        self.assertEqual(stage.answers["complexity"]["score"], 1.2)
 
 
 class TestAdaptersAndEval(unittest.TestCase):
@@ -328,7 +333,7 @@ class TestFourStepFlow(unittest.TestCase):
         r = engine.recognize("我要退款")  # exact example -> rule accepts
         self.assertEqual(r.source, "rule")
         self.assertEqual(calls, [])
-        self.assertEqual([s.stage for s in r.trace], ["rule"])
+        self.assertEqual([s.stage for s in r.trace], ["rule", "step5"])
 
     def test_llm_main_when_rule_unsure(self):
         def fake_llm(system, user):
@@ -340,7 +345,8 @@ class TestFourStepFlow(unittest.TestCase):
         engine = Engine(make_taxonomy(), recognizer=LLMRecognizer(fake_llm))
         r = engine.recognize("我的包裹到哪了")
         self.assertEqual((r.intent, r.source), ("order_status", "llm"))
-        self.assertEqual([s.stage for s in r.trace], ["rule", "llm"])
+        self.assertEqual([s.stage for s in r.trace],
+                         ["rule", "llm", "step5"])
         self.assertEqual(r.slots["order_id"], "C789")
 
     def test_rule_only_mode_and_contract_shape(self):
