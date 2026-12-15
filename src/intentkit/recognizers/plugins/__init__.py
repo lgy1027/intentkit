@@ -12,6 +12,9 @@ from .bm25 import BM25Recognizer
 from .cascade import CascadeRecognizer, Stage
 from .decision import DecisionModelRecognizer, make_http_decision_client
 from .embedding import EmbeddingRecognizer
+from .setfit import (
+    SetFitRecognizer, WordPieceTokenizer, build_manifest,
+    toolset_hash, write_artifact)
 
 __all__ = [
     "BM25Recognizer",
@@ -20,4 +23,9 @@ __all__ = [
     "DecisionModelRecognizer",
     "make_http_decision_client",
     "EmbeddingRecognizer",
+    "SetFitRecognizer",
+    "WordPieceTokenizer",
+    "build_manifest",
+    "toolset_hash",
+    "write_artifact",
 ]

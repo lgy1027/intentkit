@@ -3,6 +3,23 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循语义化版本。0.x 阶段 API 可能有破坏性变更，会在此标注。
 
+## [0.6.0] - 2026-12-16
+
+SetFit 前置路由落地（计划第 1–4 步）：真 SetFit 实测
+top1 0.855 / direct 53.5%@精度 0.956，GLiNER 灰区实测淘汰，
+组合锁定 SetFit 前置 + 灰区 Jev/LLM + 真实日志回流。
+
+- **SetFit Step 2 插件 + 产物包**：
+  ONNX 编码器（`intentkit[setfit]` extra，懒加载）+ 纯 Python
+  WordPiece + 逻辑回归头；manifest 含 toolset_hash/版本/阈值，
+  hash 漂移禁 direct 降 gray，模型损坏降 gray；
+  router_mode off/shadow/active 三档回滚（默认 shadow）。
+- **日志回流钩子**：`router_decision` JSONL +
+  `AsyncJsonlLogSink` 非阻塞有界队列。
+- 验收：增量 RSS 121MB、P50 11.6ms、四场景全过、469 测试；
+  详见 `docs/PIPELINE.md` Step 4。GLiNER 灰区实测淘汰
+  （P50 7.0s / RSS ~734MB）。
+
 ## [0.5.0] - 2026-12-15
 
 六步流水线定型（Step A/B/C）+ P0 补强：LLM 只兜底，
