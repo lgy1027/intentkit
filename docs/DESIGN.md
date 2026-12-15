@@ -1,6 +1,6 @@
 # intentkit 设计文档
 
-> 适用版本：**0.4.0**。本文描述当前版本的定位、契约、意图定义格式、
+> 适用版本：**0.6.0**。本文描述当前版本的定位、契约、意图定义格式、
 > 识别流程、状态机、置信度与校准、安全边界，以及关键架构决策的理由。
 > 使用方法见 [USAGE.md](USAGE.md)，多意图细节见
 > [MULTI-INTENT.md](MULTI-INTENT.md)，槽位规范化细节见
@@ -8,17 +8,23 @@
 > [VALIDATION-8-SCENARIOS.md](VALIDATION-8-SCENARIOS.md)，公平基准见
 > [BENCHMARK-FC.md](BENCHMARK-FC.md)。
 > [DESIGN-v1.md](DESIGN-v1.md) 是早期设计稿，保留作历史记录；
-> 与本文冲突时以本文和 0.4.0 代码为准。
+> 与本文冲突时以本文和 0.6.0 代码为准。
 
-![intentkit v0.4 架构](architecture.png)
+![intentkit 架构](architecture.png)
 
 **整体架构核心未变**：契约 + 意图定义格式 + 评估闭环、工具定义
 外置（意图在内、工具在外）、框架无状态（state 由调用方持久化）。
 v0.4 演进的是**生产级边界层**——安全（state 信封、allowed_intents
 白名单、ReplayGuard 防重放）、隔离（namespace 硬隔离）、热更新
-（不可变快照原子替换）、性能（整句优先、片段并行、max_llm_calls
-硬上限）——以及多轮机制补强（Pending 四态裁决、队头独立门控、
-结果实体投影）。核心不变、边界加固，是这一版的全部故事。
+（不可变快照原子替换）、性能与多轮机制补强。v0.5 架构翻转为
+**六步级联流水线**（会话短路 → 精确规则 → 粗筛 Top-K → 分层
+抽参 → LLM 只看 Top-K 兜底 → 状态机执行门），LLM 只兜底。
+v0.6 落地 **SetFit 前置路由**：ONNX 插件 + 产物包（manifest
+含 toolset_hash 绑定、hash 漂移降 gray、router_mode
+off/shadow/active 默认 shadow）+ router_decision 日志回流；
+GLiNER 灰区消歧实测淘汰（延迟约 7s、增量内存约 734MB），
+灰区走 Jev / LLM，真实日志回流重训是后续主线。流水线定稿
+与全部实测数字见 [PIPELINE.md](PIPELINE.md)。
 
 ## 1. 定位
 
