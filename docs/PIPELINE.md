@@ -1,0 +1,204 @@
+# intentkit 流水线定稿（一页纸）
+
+> 2026-12-15 定稿。定位：意图识别框架，只做一件事——把一句话变成
+> 「哪个工具 + 参数 + 要不要确认」。每一步缩小工具范围，
+> LLM 只兜底。状态归框架，理解归模型；确认门在代码里，不在 prompt 里。
+
+## 六步
+
+| 步 | 职责 | 输入 | 输出 | 成本 |
+|---|---|---|---|---|
+| 0 会话短路 + 作用域裁剪 | 等待态（补槽/确认/澄清）先检测取消与新意图（逃生舱）：命中则清状态、挂起旧流程、重进流水线；按 namespace 与 `allowed_intents` 裁掉无关工具组；补槽/确认/取消的确定性轮次在此解决 | text + state + namespace/allowed | 已解决的结果，或裁剪后的工具作用域 + 待识别文本 | µs–ms，0 LLM |
+| 1 精确规则 | 关键词/示例/正则高置信命中且槽齐、低风险 → 直接定工具；缺槽或有歧义不硬出，带候选往下走 | 文本 + 作用域内工具 | 定工具，或候选集 | µs，0 LLM |
+| 2 粗筛 Top-K（可插拔） | 把作用域缩到 Top-K（默认 K=5）并给校准置信：高置信 + margin 足够 → 定工具；灰区带 Top-K 往下；低置信 → 兜底/拒识 | 文本 + 作用域内工具 | Top-K 候选 + 置信 | 本地推理 ms 级，0 LLM |
+| 3 定工具后分层抽参 | 工具已定时才抽参：规则/类型解析（日期、金额、枚举、ID）→ 可选 NER 插件 → 轻量 LLM 只看这 1 个工具 schema 纯填参；必填被规则/NER 填满则 0 LLM | 文本 + 单工具 schema | 槽位 + missing_slots | 规则 0 LLM；模糊参数 1 次轻量调用 |
+| 4 LLM 兜底 | 只处理灰区消歧、复杂语义（多意图、强否定/转折、跨轮指代）；只看 Top-K，一次调用完成选工具 + 填参，不回头再调；绝不看全量工具集 | 文本 + Top-K schema | 工具 + 槽位，或澄清 | 1 次 LLM |
+| 5 状态机执行门 | 置信/margin/缺槽/风险 → execute / clarify / confirm / fallback；高风险强制 confirm，确认前不 execute；execute 原子清 pending | 工具 + 槽位 + 置信 + state | action + next_state | µs，0 LLM |
+
+抽参不在缩小范围的过程中做：工具未定前同一字符串归属不同
+（「下周五」在查订单是筛选日、在改预约是目标时间），边缩边抽
+产生脏槽位。前置只允许零歧义提取：Step 0 追问态定向抽参、
+UUID/标准日期/邮箱等格式特征缓存，Step 3 定完工具后复用。
+
+## 插件机制
+
+插件只换实现，不改流水线；默认包零重依赖（核心纯标准库）。
+
+- **Step 2 粗筛可插拔**：embedding、BM25、决策模型
+  （Jev / Laya / Julia 类）、BERT/SetFit 分类器同接口——
+  输入文本 + 候选工具集，输出带置信的 Top-K。现有
+  `EmbeddingRecognizer`、`DecisionModelRecognizer` 归入此类；
+  BM25 为零依赖实现，embedding/BERT/决策模型由调用方注入
+  模型或走 extras，不进默认依赖。Step B 定稿：首期砍 RRF
+  混合，先单上一个粗筛插件测基线；BM25 强制只输出
+  gray_zone/low_confidence、永不 direct_hit（词法不判语义）。
+  插件契约：截断 Top-K 前按 allowed_intents 裁剪（引擎后置
+  过滤防呆+warning）；三态结论归插件、阈值自带（分数跨插件
+  不可比），引擎只按三态分流且只许单向降级（高风险 direct
+  降 gray 交 LLM 复核、空候选/插件异常降 low）；embedding
+  索引键 = 种子文本内容指纹（不用 id(taxonomy)、不传
+  registry_version），无 examples 回退 name+description；
+  插件无状态，answers 随 StageResult 返回，索引原子替换。
+- **Step 3 NER 可选插件**：框架不自带 NER 训练；企业可接入
+  现成的人名/地名/型号等稳定实体识别器，排在规则之后、
+  单 schema LLM 之前。不接插件时该层跳过，行为不变。
+- 小模型分类器（Tier 2）等真实日志攒够（数百条
+  `(query, top_k, chosen_tool)`）再以插件形式接管 Step 2，
+  不阻塞定型。
+
+## 规模自适应
+
+按作用域内工具数自动短路，不教条走满六步：
+
+- **≤10 个工具**（`retrieval_min_tools=11` 默认）：跳过 Step 2
+  检索，Step 1 未定则 Step 4 直接在全集上选（小集检索是
+  过度设计、徒增误召回）。Step A 已落地此开关与 trace/metadata
+  报告，检索实现在 Step B。
+- **11–50**：Step 2 粗筛 Top-K 后再定工具/兜底；相似工具
+  冲突在注册期检测预警（相似比数量更伤准确率）。
+- **50+**：预筛选必需；namespace/分组先裁域再粗筛。
+
+## 验收指标（基线 → 目标）
+
+| 指标 | 现状（v0.4.1 本地） | Step A | Step B | Step C |
+|---|---|---|---|---|
+| 多轮整段（自有 320） | 255/320 = 79.7% | ≥88% 目标，如实报告差距 | — | — |
+| 单轮准确率（256） | 0.969 | ≥0.969 不退化 | ≥0.965 | 填参 ≥ 现基线 |
+| 前置拦截率（常规 / 盲测） | 39.8% / 26.6% | 报告口径不变 | ≥60% / ≥45% | 零 LLM 全链路 ≥50% |
+| LLM 调用/轮 | 0.77 | 不升 | ≤0.45，兜底 token −50% | 单 schema ≤ 原全量 40% |
+| 高风险误执行 / 漏确认 | 0 / 0 | 0 / 0 | 0 / 0 | 0 / 0 |
+| 前置 P99 | — | — | ≤25ms | — |
+
+每套验收逐段预测落盘；合成集数字是回归基线，不是线上承诺，
+真实数据校准阈值（τ_high / τ_low / margin）后才算数。
+
+## 明确不做
+
+- 通用小模型 NER/抽槽训练框架（NER 只留插件口）。
+- 复杂多轮 DAG / 可视化编排器；状态机只留确认、追问、逃生舱。
+- 默认依赖云端 embedding API（远程往返做路由是负优化）；
+  首期 BERT/SetFit 进默认依赖。
+- 每步一次 LLM 的深流水线；小工具集上强行检索；
+  几十个工具用分层检索。
+- 把确认状态放进 prompt；无标注管线硬训专用模型。
+- 影子路由、SlotValidator、trust_tier 等新抽象——真实数据
+  证明现有门禁不够再议（ADR-12）。
+
+## Step A 实测（2026-12-15）
+
+逃生舱 + 规模开关 + Step 5 门 trace 落地后复测
+（`examples/validation/results-step-a/`，逐段预测落盘）：
+多轮整段 257/320 = 80.3%（轮 603/674，漏确认 0，
+0.77 调用/轮；同日三跑 250/250/257，方差带内），单轮 0.9688（248/256，误执行 0），
+416 测试全过。**88% 目标未达**：逃生舱修好 asst-19 /
+office-09 / ecom-22 三段吞句，topic_switch 28→31/42，
+但 compound_queue 17/32、change_mind 30/42 与槽位继承
+缺口把总分压在 78–80% 方差带。88% 需要 Step B/C 的粗筛与分层抽参，
+不是 Step A 单独能到的——目标保留，差距如实记录。
+
+## Step B 实测（2026-12-15，本地无语义模型替代口径）
+
+插件契约五点 + BM25 + 引擎三态分流落地，433 测试全过。
+**本地 bge-small-zh 模型下载需审批、未执行**，验收用可注入
+embed_fn 的零依赖字符 n-gram hashing embedder（词法、非语义，
+是下限不是 bge 水平）+ 离线标定脚本
+`examples/calibrate_step_b.py` 替代验证；fastembed 已装、
+脚本支持 `--embed fastembed`，审批后可直接复跑。
+
+离线标定（2168 条单轮+盲测轮）：hashing embedding top1 0.746 /
+Top5 召回 0.952，direct≥0.65+margin≥0.03 时占比 13.4%、
+精度 0.948；BM25 top1 0.817 / Top5 0.967、P99 0.77ms
+（词法在合成集上强于 hashing，但按契约永不 direct_hit）。
+
+验收（`examples/validation/results-step-b/`，direct 0.65 /
+gray 0.55 / margin 0.03，逐段预测落盘）：多轮 252/320
+（基线 257，方差带内）、盲测 16/20、单轮 strict 0.9688
+与基线持平，误执行/漏确认 0。零 LLM 轮占比多轮 50.6%
+（基线 trace 口径 48.2%）、盲测 51.6%（≥45% 达标）；
+LLM 0.75 次/轮（基线 0.77），**离 ≥60% 拦截 / ≤0.45 次
+目标还远**——hashing direct 占比太低且缺槽 direct 被降级
+gray 交 LLM 填参（Step C 分层抽参未落地前的必然代价，
+首跑未降级时多轮掉到 238/320 已证伪）。灰区 Top-K 限制
+使单次 prompt token 3494（基线 5257，−34%）。
+Step 2 暖机单线程 P99：hashing(512 维) 8.5ms、BM25 0.5ms；
+验收并发 8 线程下 P99 被 GIL 放大，不作数。
+
+结论：机制与契约成立，拦截率目标要靠真语义模型（bge）
+direct 占比 + Step C 抽参后才能验；在此之前不宣称达标。
+
+## Step C 实测（2026-12-15，bge 真口径）
+
+定稿落地：bge 阈值取精度 0.95 档（direct ≥0.80 / margin ≥0.05，
+gray 下限 0.70——再低 Top-K 限制伤 LLM 准确率）；种子向量
+L2 归一化连续 float32 矩阵一次 matmul（numpy 可选加速，无则
+纯 Python 同口径；在线/离线共用同一插件与 models/ 缓存）；
+direct 缺槽分流（没说→零 LLM clarify，enum 带选项；说了规则
+没抽出→单 schema LLM 补抽，只传唯一工具 schema+原文，未提及
+返回 null 后 clarify，禁止回退重选）；规则抽参五类（pattern ID
+含通用 *_id token、enum+别名、单布尔开关词、数字+单位、显式/
+简单相对日期，另加低风险槽描述示例值抽取）；高风险 direct
+满足宽 margin（≥0.10）+无咨询触发词+关键槽确定性填满才跳过
+复核直达 confirm，其余保留复核；Step B 的 20 轮无 Step 2
+记录查清为 rule_upgrade 绕过粗筛，已收口为 coarse 交叉校验
+（一致→Step 3 分流，不一致→窄集复核），规则直出同样交叉校验；
+灰区与规则同 top（规则 conf ≥0.85、coarse margin ≥0.03）双信号
+一致按 direct 走 Step 3 门禁；边界邻居（enrich_boundary）
+薄 margin direct 降级复核。
+
+验收（`examples/validation/results-step-c/`，逐段预测落盘，
+全量/单 schema 调用分开统计）：
+
+| 套件 | 结果 | 零 LLM | 调用/轮（分类+填参） |
+|---|---|---|---|
+| 多轮 320 | 248/320，轮 588/674，漏确认 0 | 61.3% ✅ | 0.62（367+54） |
+| 园区盲测 20 | 17/20，轮 61/64，误执行 0 | 57.8% | 0.78（44+5） |
+| 单轮 256 | strict 0.9648，误执行 0 | 19.9% | 0.88（197+29） |
+
+Step 2 点积（420 种子 × 512 维，暖机单线程）：P50 0.06ms；
+共享 VM 调度抖动使 P99 测得 1.5–4.1ms 不稳定，点积本身远低于
+2ms。442 测试全过。
+
+**未达标如实记录**：单轮 strict 0.9648 距 ≥0.965 差 1 条；
+单轮零 LLM 19.9%（目标 ≥25%）、盲测零 LLM 57.8%（目标 ≥60%）、
+调用/轮三套均 >0.55。五轮迭代证明这组目标在 direct 精度
+0.95 档下互相挤压：放宽双信号门禁可涨零 LLM 但单轮 strict
+掉到 0.953 且出现误执行，已回退。安全线（误执行/漏确认双 0）
+与多轮零 LLM ≥60% 守住；其余差距留待真实日志标定/小模型
+插件，不靠降阈值凑数。
+
+## P0 补强（封板前必做，Gemini 定稿）
+
+1. **热更新版本 pin**：state 信封新增 `snapshot_id`
+   （`namespace:v{registry_version}:{schema_hash[:12]}`），会话
+   绑定发出时的注册表版本，请求全链路同一快照（入口 pin）。
+   热更新后 pending/队列引用的工具被删/改名 → 安全取消 +
+   clarify，绝不映射近似工具、绝不执行；引用仍有效且契约
+   未变 → 重建到新快照；过期/未知 pin 先查引用再重建。
+   reload 新增的未标定工具默认不 direct（粗筛与规则路径都
+   降级 LLM 复核，无 LLM 时压置信走 clarify）。不做版本
+   回滚树（保留既有 5 快照 rollback）。
+2. **参数来源 + 硬校验**：每槽记录
+   `slot_sources[slot] = {source: rule|entity|llm|user_clarify,
+   raw_span}`，随 pending/confirm state 持久化，confirm 结果
+   带 `metadata.confirm_display`（值+来源）供 UI 展示。
+   单 schema LLM 补抽过 pattern/enum/type/range/length 硬
+   校验，不合格丢弃回 missing → clarify。schema default
+   默认不算已填，仅 `allow_default=True`（导入器对工具
+   schema 自带 default 自动 opt-in）才填。
+3. **两个轻量手段**：clarify 追问下一轮直通填槽（单缺槽 +
+   规则命中覆盖 ≥60% + 硬校验过 → 跳过 probe 与 LLM 裁决；
+   否定/取消/切换/新动作标记一律回退原路径；
+   `probe_with_backend` opt-in 不直通）；embedding 前口语
+   去噪（清洗你好/请问一下/麻烦帮我看看/谢谢等虚词前后缀，
+   只剥词缀且保留 ≥2 字实义）。
+
+P0 验收（`examples/validation/results-p0/`，bge 真口径，
+逐段预测落盘，453 测试全过）：多轮 247/320（轮 584/674，
+零 LLM 61.6% ≥60% 不退化，0.61 调用/轮，漏确认 0）；
+园区盲测 17/20（轮 61/64，零 LLM 54.7%，0.78 调用/轮，
+高危 execute 1 次为明确确认，误执行 0）；单轮 strict
+0.9648（≥0.96，误执行 0，0.89 调用/轮）。首跑盲测曾掉到
+14/20，归因两处并已修：旧 enrich 产物 intents.json 的
+schema default 未带 `allow_default`（已按工具 schema 来源
+补标 17 处）；肯定答复（确认，就这样）被直通误填自由槽
+（已加 affirm 门禁）。

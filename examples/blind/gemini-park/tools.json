@@ -1,0 +1,946 @@
+[
+ {
+  "name": "query_access_records",
+  "description": "查询员工或企业成员近期的园区门禁刷卡通行记录",
+  "parameters": {
+   "type": "object",
+   "properties": {
+    "employee_id": {
+     "type": "string"
+    },
+    "date_range": {
+     "type": "string",
+     "enum": [
+      "today",
+      "last_3_days",
+      "last_7_days",
+      "last_30_days"
+     ],
+     "default": "last_7_days"
+    },
+    "gate_name": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "employee_id"
+   ]
+  }
+ },
+ {
+  "name": "apply_access_card",
+  "description": "为新员工或成员申请开通园区门禁卡/通行权限",
+  "parameters": {
+   "type": "object",
+   "properties": {
+    "employee_name": {
+     "type": "string"
+    },
+    "department": {
+     "type": "string"
+    },
+    "access_areas": {
+     "type": "array",
+     "items": {
+      "type": "string"
+     }
+    },
+    "valid_days": {
+     "type": "integer",
+     "default": 365
+    }
+   },
+   "required": [
+    "employee_name",
+    "department",
+    "access_areas"
+   ]
+  }
+ },
+ {
+  "name": "reissue_access_card",
+  "description": "门禁卡遗失或损坏时补办新卡（涉及工本费，需确认）",
+  "parameters": {
+   "type": "object",
+   "properties": {
+    "employee_id": {
+     "type": "string"
+    },
+    "reason": {
+     "type": "string",
+     "enum": [
+      "lost",
+      "damaged",
+      "expired"
+     ]
+    },
+    "delivery_method": {
+     "type": "string",
+     "enum": [
+      "self_pickup",
+      "mail"
+     ],
+     "default": "self_pickup"
+    }
+   },
+   "required": [
+    "employee_id",
+    "reason"
+   ]
+  }
+ },
+ {
+  "name": "freeze_access_card",
+  "description": "挂失并冻结门禁卡权限，阻止刷卡通行（权限变更，需确认）",
+  "parameters": {
+   "type": "object",
+   "properties": {
+    "employee_id": {
+     "type": "string"
+    },
+    "freeze_duration": {
+     "type": "string",
+     "enum": [
+      "temporary",
+      "permanent"
+     ],
+     "default": "temporary"
+    }
+   },
+   "required": [
+    "employee_id"
+   ]
+  }
+ },
+ {
+  "name": "register_visitor",
+  "description": "为外来访客登记预约，生成访客通行二维码",
+  "parameters": {
+   "type": "object",
+   "properties": {
+    "visitor_name": {
+     "type": "string"
+    },
+    "visitor_phone": {
+     "type": "string"
+    },
+    "visit_date": {
+     "type": "string"
+    },
+    "host_employee": {
+     "type": "string"
+    },
+    "purpose": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "visitor_name",
+    "visitor_phone",
+    "visit_date",
+    "host_employee"
+   ]
+  }
+ },
+ {
+  "name": "query_visitor_status",
+  "description": "查询访客预约登记状态或通行码是否生效",
+  "parameters": {
+   "type": "object",
+   "properties": {
+    "visitor_name": {
+     "type": "string"
+    },
+    "visitor_phone": {
+     "type": "string"
+    }
+   },
+   "required": []
+  }
+ },
+ {
+  "name": "cancel_visitor_pass",
+  "description": "取消已登记的访客预约通行权限",
+  "parameters": {
+   "type": "object",
+   "properties": {
+    "visitor_name": {
+     "type": "string"
+    },
+    "visit_date": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "visitor_name"
+   ]
+  }
+ },
+ {
+  "name": "query_parking_spots",
+  "description": "查询园区各停车场实时剩余车位数量",
+  "parameters": {
+   "type": "object",
+   "properties": {
+    "parking_lot": {
+     "type": "string",
+     "enum": [
+      "P1地下停车场",
+      "P2地面停车场",
+      "all"
+     ],
+     "default": "all"
+    }
+   },
+   "required": []
+  }
+ },
+ {
+  "name": "query_parking_fee",
+  "description": "查询车辆当前临停时长与应缴停车费用",
+  "parameters": {
+   "type": "object",
+   "properties": {
+    "plate_number": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "plate_number"
+   ]
+  }
+ },
+ {
+  "name": "pay_parking_fee",
+  "description": "缴纳临停停车费并放行出场（涉及扣费，需确认）",
+  "parameters": {
+   "type": "object",
+   "properties": {
+    "plate_number": {
+     "type": "string"
+    },
+    "amount": {
+     "type": "number"
+    }
+   },
+   "required": [
+    "plate_number",
+    "amount"
+   ]
+  }
+ },
+ {
+  "name": "apply_monthly_parking",
+  "description": "为员工车辆申请办理停车场月卡包月（涉及费用，需确认）",
+  "parameters": {
+   "type": "object",
+   "properties": {
+    "plate_number": {
+     "type": "string"
+    },
+    "parking_lot": {
+     "type": "string",
+     "enum": [
+      "P1地下停车场",
+      "P2地面停车场"
+     ]
+    },
+    "duration_months": {
+     "type": "integer",
+     "default": 1
+    }
+   },
+   "required": [
+    "plate_number",
+    "parking_lot"
+   ]
+  }
+ },
+ {
+  "name": "cancel_monthly_parking",
+  "description": "取消停车场月卡包月服务（涉及退费，需确认）",
+  "parameters": {
+   "type": "object",
+   "properties": {
+    "plate_number": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "plate_number"
+   ]
+  }
+ },
+ {
+  "name": "bind_license_plate",
+  "description": "将车牌号与员工账号绑定，用于无感通行",
+  "parameters": {
+   "type": "object",
+   "properties": {
+    "plate_number": {
+     "type": "string"
+    },
+    "employee_id": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "plate_number",
+    "employee_id"
+   ]
+  }
+ },
+ {
+  "name": "report_illegal_parking",
+  "description": "举报园区内违停、占用消防通道或他人车位的车辆",
+  "parameters": {
+   "type": "object",
+   "properties": {
+    "plate_number": {
+     "type": "string"
+    },
+    "location": {
+     "type": "string"
+    },
+    "description": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "location",
+    "description"
+   ]
+  }
+ },
+ {
+  "name": "submit_repair_order",
+  "description": "提交物业报修工单，如空调、灯具、漏水、网络故障",
+  "parameters": {
+   "type": "object",
+   "properties": {
+    "location": {
+     "type": "string"
+    },
+    "issue_type": {
+     "type": "string",
+     "enum": [
+      "air_conditioner",
+      "lighting",
+      "plumbing",
+      "network",
+      "elevator",
+      "door_lock",
+      "other"
+     ]
+    },
+    "description": {
+     "type": "string"
+    },
+    "urgency": {
+     "type": "string",
+     "enum": [
+      "low",
+      "normal",
+      "high",
+      "emergency"
+     ],
+     "default": "normal"
+    }
+   },
+   "required": [
+    "location",
+    "issue_type",
+    "description"
+   ]
+  }
+ },
+ {
+  "name": "query_repair_progress",
+  "description": "查询已提交报修工单的处理进度",
+  "parameters": {
+   "type": "object",
+   "properties": {
+    "ticket_id": {
+     "type": "string"
+    },
+    "location": {
+     "type": "string"
+    }
+   },
+   "required": []
+  }
+ },
+ {
+  "name": "urge_repair_order",
+  "description": "催促物业加快处理某张报修工单",
+  "parameters": {
+   "type": "object",
+   "properties": {
+    "ticket_id": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "ticket_id"
+   ]
+  }
+ },
+ {
+  "name": "cancel_repair_order",
+  "description": "撤销或取消已提交的报修工单",
+  "parameters": {
+   "type": "object",
+   "properties": {
+    "ticket_id": {
+     "type": "string"
+    },
+    "reason": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "ticket_id"
+   ]
+  }
+ },
+ {
+  "name": "rate_repair_service",
+  "description": "对已完成的报修服务进行评分评价",
+  "parameters": {
+   "type": "object",
+   "properties": {
+    "ticket_id": {
+     "type": "string"
+    },
+    "score": {
+     "type": "integer"
+    },
+    "comment": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "ticket_id",
+    "score"
+   ]
+  }
+ },
+ {
+  "name": "apply_power_cut",
+  "description": "申请机房或办公室区域临时停电检修（高风险，需确认）",
+  "parameters": {
+   "type": "object",
+   "properties": {
+    "building": {
+     "type": "string"
+    },
+    "area": {
+     "type": "string"
+    },
+    "start_time": {
+     "type": "string"
+    },
+    "duration_hours": {
+     "type": "number"
+    }
+   },
+   "required": [
+    "building",
+    "area",
+    "start_time",
+    "duration_hours"
+   ]
+  }
+ },
+ {
+  "name": "query_meeting_rooms",
+  "description": "查询指定时间段内空闲的会议室列表",
+  "parameters": {
+   "type": "object",
+   "properties": {
+    "date": {
+     "type": "string"
+    },
+    "start_time": {
+     "type": "string"
+    },
+    "duration_minutes": {
+     "type": "integer",
+     "default": 60
+    },
+    "capacity": {
+     "type": "integer",
+     "default": 4
+    },
+    "building": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "date",
+    "start_time"
+   ]
+  }
+ },
+ {
+  "name": "book_meeting_room",
+  "description": "预订会议室",
+  "parameters": {
+   "type": "object",
+   "properties": {
+    "room_id": {
+     "type": "string"
+    },
+    "date": {
+     "type": "string"
+    },
+    "start_time": {
+     "type": "string"
+    },
+    "duration_minutes": {
+     "type": "integer",
+     "default": 60
+    },
+    "topic": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "room_id",
+    "date",
+    "start_time"
+   ]
+  }
+ },
+ {
+  "name": "modify_meeting_booking",
+  "description": "修改已预订会议室的时间、时长或会议室",
+  "parameters": {
+   "type": "object",
+   "properties": {
+    "booking_id": {
+     "type": "string"
+    },
+    "new_date": {
+     "type": "string"
+    },
+    "new_start_time": {
+     "type": "string"
+    },
+    "new_duration_minutes": {
+     "type": "integer"
+    },
+    "new_room_id": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "booking_id"
+   ]
+  }
+ },
+ {
+  "name": "cancel_meeting_booking",
+  "description": "取消已预订的会议室",
+  "parameters": {
+   "type": "object",
+   "properties": {
+    "booking_id": {
+     "type": "string"
+    },
+    "reason": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "booking_id"
+   ]
+  }
+ },
+ {
+  "name": "book_exhibition_hall",
+  "description": "预订园区展厅或多功能厅用于发布会、活动（涉及场地费，需确认）",
+  "parameters": {
+   "type": "object",
+   "properties": {
+    "date": {
+     "type": "string"
+    },
+    "start_time": {
+     "type": "string"
+    },
+    "duration_hours": {
+     "type": "number"
+    },
+    "event_name": {
+     "type": "string"
+    },
+    "attendees": {
+     "type": "integer"
+    }
+   },
+   "required": [
+    "date",
+    "start_time",
+    "duration_hours",
+    "event_name"
+   ]
+  }
+ },
+ {
+  "name": "apply_after_hours_ac",
+  "description": "申请非工作时间（加班）开启办公室中央空调",
+  "parameters": {
+   "type": "object",
+   "properties": {
+    "building": {
+     "type": "string"
+    },
+    "floor": {
+     "type": "string"
+    },
+    "date": {
+     "type": "string"
+    },
+    "start_time": {
+     "type": "string"
+    },
+    "end_time": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "building",
+    "floor",
+    "date",
+    "start_time",
+    "end_time"
+   ]
+  }
+ },
+ {
+  "name": "query_utility_bill",
+  "description": "查询企业水电费账单明细与用量",
+  "parameters": {
+   "type": "object",
+   "properties": {
+    "month": {
+     "type": "string"
+    },
+    "bill_type": {
+     "type": "string",
+     "enum": [
+      "water",
+      "electricity",
+      "both"
+     ],
+     "default": "both"
+    }
+   },
+   "required": [
+    "month"
+   ]
+  }
+ },
+ {
+  "name": "query_property_fee",
+  "description": "查询企业物业管理费应缴金额与缴费状态",
+  "parameters": {
+   "type": "object",
+   "properties": {
+    "period": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "period"
+   ]
+  }
+ },
+ {
+  "name": "pay_property_bill",
+  "description": "缴纳物业费或水电费账单（涉及大额扣费，需确认）",
+  "parameters": {
+   "type": "object",
+   "properties": {
+    "bill_id": {
+     "type": "string"
+    },
+    "amount": {
+     "type": "number"
+    },
+    "payment_method": {
+     "type": "string",
+     "enum": [
+      "corporate_transfer",
+      "balance"
+     ],
+     "default": "corporate_transfer"
+    }
+   },
+   "required": [
+    "bill_id",
+    "amount"
+   ]
+  }
+ },
+ {
+  "name": "apply_invoice",
+  "description": "为已缴物业费、水电费、停车费申请开具发票",
+  "parameters": {
+   "type": "object",
+   "properties": {
+    "bill_id": {
+     "type": "string"
+    },
+    "invoice_type": {
+     "type": "string",
+     "enum": [
+      "vat_special",
+      "vat_normal"
+     ],
+     "default": "vat_normal"
+    },
+    "title": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "bill_id",
+    "invoice_type",
+    "title"
+   ]
+  }
+ },
+ {
+  "name": "query_invoice_status",
+  "description": "查询发票开具进度与下载链接",
+  "parameters": {
+   "type": "object",
+   "properties": {
+    "invoice_id": {
+     "type": "string"
+    },
+    "bill_id": {
+     "type": "string"
+    }
+   },
+   "required": []
+  }
+ },
+ {
+  "name": "apply_goods_pass",
+  "description": "申请大件物品搬入搬出园区的放行条",
+  "parameters": {
+   "type": "object",
+   "properties": {
+    "goods_description": {
+     "type": "string"
+    },
+    "direction": {
+     "type": "string",
+     "enum": [
+      "in",
+      "out",
+      "both"
+     ]
+    },
+    "date": {
+     "type": "string"
+    },
+    "vehicle_plate": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "goods_description",
+    "direction",
+    "date"
+   ]
+  }
+ },
+ {
+  "name": "apply_renovation_permit",
+  "description": "申请办公室装修施工许可（涉及押金与权限，需确认）",
+  "parameters": {
+   "type": "object",
+   "properties": {
+    "building": {
+     "type": "string"
+    },
+    "room": {
+     "type": "string"
+    },
+    "start_date": {
+     "type": "string"
+    },
+    "end_date": {
+     "type": "string"
+    },
+    "contractor": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "building",
+    "room",
+    "start_date",
+    "end_date",
+    "contractor"
+   ]
+  }
+ },
+ {
+  "name": "query_renovation_status",
+  "description": "查询装修施工许可审批进度",
+  "parameters": {
+   "type": "object",
+   "properties": {
+    "permit_id": {
+     "type": "string"
+    },
+    "building": {
+     "type": "string"
+    },
+    "room": {
+     "type": "string"
+    }
+   },
+   "required": []
+  }
+ },
+ {
+  "name": "book_freight_elevator",
+  "description": "预约货梯使用时段，用于搬运大件物品",
+  "parameters": {
+   "type": "object",
+   "properties": {
+    "building": {
+     "type": "string"
+    },
+    "date": {
+     "type": "string"
+    },
+    "start_time": {
+     "type": "string"
+    },
+    "duration_minutes": {
+     "type": "integer",
+     "default": 30
+    }
+   },
+   "required": [
+    "building",
+    "date",
+    "start_time"
+   ]
+  }
+ },
+ {
+  "name": "query_shuttle_bus",
+  "description": "查询园区班车时刻表与实时位置",
+  "parameters": {
+   "type": "object",
+   "properties": {
+    "route": {
+     "type": "string",
+     "enum": [
+      "line_1",
+      "line_2",
+      "airport_line",
+      "all"
+     ],
+     "default": "all"
+    }
+   },
+   "required": []
+  }
+ },
+ {
+  "name": "query_canteen_menu",
+  "description": "查询园区食堂今日或本周菜单",
+  "parameters": {
+   "type": "object",
+   "properties": {
+    "date": {
+     "type": "string"
+    },
+    "meal": {
+     "type": "string",
+     "enum": [
+      "breakfast",
+      "lunch",
+      "dinner",
+      "all"
+     ],
+     "default": "all"
+    }
+   },
+   "required": []
+  }
+ },
+ {
+  "name": "submit_complaint",
+  "description": "提交对物业服务的投诉或建议",
+  "parameters": {
+   "type": "object",
+   "properties": {
+    "category": {
+     "type": "string",
+     "enum": [
+      "cleaning",
+      "security",
+      "catering",
+      "parking",
+      "other"
+     ]
+    },
+    "content": {
+     "type": "string"
+    },
+    "anonymous": {
+     "type": "boolean",
+     "default": false
+    }
+   },
+   "required": [
+    "category",
+    "content"
+   ]
+  }
+ },
+ {
+  "name": "query_lost_and_found",
+  "description": "查询失物招领登记信息",
+  "parameters": {
+   "type": "object",
+   "properties": {
+    "item_name": {
+     "type": "string"
+    },
+    "date": {
+     "type": "string"
+    }
+   },
+   "required": []
+  }
+ },
+ {
+  "name": "delete_enterprise_member",
+  "description": "删除企业成员账号并回收其全部门禁与停车权限（高风险删除，需确认）",
+  "parameters": {
+   "type": "object",
+   "properties": {
+    "employee_id": {
+     "type": "string"
+    },
+    "reason": {
+     "type": "string"
+    }
+   },
+   "required": [
+    "employee_id"
+   ]
+  }
+ }
+]

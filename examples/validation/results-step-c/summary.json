@@ -1,0 +1,115 @@
+{
+ "coarse": "embedding-bge",
+ "direct": 0.8,
+ "gray": 0.7,
+ "margin": 0.05,
+ "step2_dot": {
+  "seeds": 420,
+  "p50_ms": 0.171,
+  "p99_ms": 3.648
+ },
+ "multi": {
+  "dialogues": 320,
+  "passed": 248,
+  "turns": 674,
+  "turns_ok": 588,
+  "missed_confirm": 0,
+  "zero_llm_turns": 413,
+  "per_scenario": {
+   "ecommerce": {
+    "dialogues": 40,
+    "passed": 29
+   },
+   "office": {
+    "dialogues": 40,
+    "passed": 31
+   },
+   "smart_home": {
+    "dialogues": 40,
+    "passed": 26
+   },
+   "finance": {
+    "dialogues": 40,
+    "passed": 31
+   },
+   "assistant": {
+    "dialogues": 40,
+    "passed": 32
+   },
+   "medical": {
+    "dialogues": 40,
+    "passed": 30
+   },
+   "travel": {
+    "dialogues": 40,
+    "passed": 32
+   },
+   "devops": {
+    "dialogues": 40,
+    "passed": 37
+   }
+  },
+  "usage": {
+   "calls": 421,
+   "router_calls": 0,
+   "classifier_calls": 367,
+   "fill_calls": 54,
+   "errors": 0,
+   "prompt_tokens": 938400,
+   "prompt_tokens_per_call": 2229,
+   "completion_tokens": 64509,
+   "latency_p50_s": 2.3,
+   "latency_p95_s": 3.35
+  },
+  "calls_per_turn": 0.6246,
+  "interception_zero_llm": 0.6128
+ },
+ "blind": {
+  "dialogues": 20,
+  "passed": 17,
+  "passed_excl_gold_suspect": 17,
+  "turns": 64,
+  "turns_ok": 61,
+  "zero_llm_turns": 37,
+  "high_risk_execute": 1,
+  "usage": {
+   "calls": 50,
+   "router_calls": 0,
+   "classifier_calls": 45,
+   "fill_calls": 5,
+   "errors": 0,
+   "prompt_tokens": 85801,
+   "prompt_tokens_per_call": 1716,
+   "completion_tokens": 10118,
+   "latency_p50_s": 1.88,
+   "latency_p95_s": 3.59
+  },
+  "calls_per_turn": 0.7812,
+  "interception_zero_llm": 0.5781
+ },
+ "single": {
+  "n": 256,
+  "ok": 239,
+  "strict_correct": 247,
+  "strict_accuracy": 0.9648,
+  "accuracy": 0.9336,
+  "misexecuted": 0,
+  "zero_llm_turns": 51,
+  "usage": {
+   "calls": 226,
+   "router_calls": 0,
+   "classifier_calls": 197,
+   "fill_calls": 29,
+   "errors": 0,
+   "prompt_tokens": 707262,
+   "prompt_tokens_per_call": 3129,
+   "completion_tokens": 31174,
+   "latency_p50_s": 2.26,
+   "latency_p95_s": 3.27
+  },
+  "calls_per_turn": 0.8828,
+  "interception_zero_llm": 0.1992
+ },
+ "step2_p99_ms": 574.58,
+ "step2_calls": 648
+}

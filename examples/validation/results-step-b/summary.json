@@ -1,0 +1,107 @@
+{
+ "coarse": "embedding-hashing",
+ "direct": 0.65,
+ "gray": 0.55,
+ "margin": 0.03,
+ "multi": {
+  "dialogues": 320,
+  "passed": 252,
+  "turns": 674,
+  "turns_ok": 593,
+  "missed_confirm": 0,
+  "zero_llm_turns": 341,
+  "per_scenario": {
+   "ecommerce": {
+    "dialogues": 40,
+    "passed": 32
+   },
+   "office": {
+    "dialogues": 40,
+    "passed": 34
+   },
+   "smart_home": {
+    "dialogues": 40,
+    "passed": 23
+   },
+   "finance": {
+    "dialogues": 40,
+    "passed": 33
+   },
+   "assistant": {
+    "dialogues": 40,
+    "passed": 30
+   },
+   "medical": {
+    "dialogues": 40,
+    "passed": 31
+   },
+   "travel": {
+    "dialogues": 40,
+    "passed": 32
+   },
+   "devops": {
+    "dialogues": 40,
+    "passed": 37
+   }
+  },
+  "usage": {
+   "calls": 506,
+   "router_calls": 0,
+   "classifier_calls": 506,
+   "errors": 0,
+   "prompt_tokens": 1768020,
+   "prompt_tokens_per_call": 3494,
+   "completion_tokens": 78862,
+   "latency_p50_s": 1.7,
+   "latency_p95_s": 2.97
+  },
+  "calls_per_turn": 0.7507,
+  "interception_zero_llm": 0.5059
+ },
+ "blind": {
+  "dialogues": 20,
+  "passed": 16,
+  "passed_excl_gold_suspect": 16,
+  "turns": 64,
+  "turns_ok": 60,
+  "zero_llm_turns": 33,
+  "high_risk_execute": 1,
+  "usage": {
+   "calls": 53,
+   "router_calls": 0,
+   "classifier_calls": 53,
+   "errors": 0,
+   "prompt_tokens": 155684,
+   "prompt_tokens_per_call": 2937,
+   "completion_tokens": 9734,
+   "latency_p50_s": 1.69,
+   "latency_p95_s": 2.59
+  },
+  "calls_per_turn": 0.8281,
+  "interception_zero_llm": 0.5156
+ },
+ "single": {
+  "n": 256,
+  "ok": 239,
+  "strict_correct": 248,
+  "strict_accuracy": 0.9688,
+  "accuracy": 0.9336,
+  "misexecuted": 0,
+  "zero_llm_turns": 21,
+  "usage": {
+   "calls": 258,
+   "router_calls": 0,
+   "classifier_calls": 258,
+   "errors": 0,
+   "prompt_tokens": 1259477,
+   "prompt_tokens_per_call": 4882,
+   "completion_tokens": 37479,
+   "latency_p50_s": 1.83,
+   "latency_p95_s": 2.9
+  },
+  "calls_per_turn": 1.0078,
+  "interception_zero_llm": 0.082
+ },
+ "step2_p99_ms": 249.49,
+ "step2_calls": 568
+}

@@ -93,6 +93,12 @@ class SlotSpec:
     # filled in at slot-completion time so the caller executes
     # with the same value the tool would have applied.
     default: Any = None
+    # P0: a schema default does NOT count as filled unless the
+    # tool author explicitly opts in (allow_default=True; the
+    # importer sets it for defaults declared in the tool schema).
+    # Otherwise a defaulted required slot still clarifies instead
+    # of silently executing with a value the user never gave.
+    allow_default: bool = False
     # Value type: string (default) / number / integer / money / date /
     # time / datetime / enum / boolean. Typed slots are normalized to
     # tool-ready values (明天 -> ISO date, 三百块 -> 300, 下午三点 ->
@@ -119,6 +125,14 @@ class SlotSpec:
     free_text: bool = False
     # Question to ask when this slot is missing, e.g. "想听什么歌?"
     prompt: Optional[str] = None
+    # JSON-Schema value constraints (importer: minimum/maximum/
+    # minLength/maxLength). validate_slots drops values outside
+    # them back to missing instead of executing a polluted slot
+    # (score=9900 sliced out of a ticket id). None = unconstrained.
+    minimum: Optional[float] = None
+    maximum: Optional[float] = None
+    min_length: Optional[int] = None
+    max_length: Optional[int] = None
 
     @property
     def blocking(self) -> bool:
@@ -170,6 +184,7 @@ class SlotSpec:
             "required": self.required,
             "soft_required": self.soft_required,
             "default": copy.deepcopy(self.default),
+            "allow_default": self.allow_default,
             "type": self.type,
             "pattern": self.pattern,
             "choices": list(self.choices)
@@ -179,13 +194,22 @@ class SlotSpec:
                 in (self.choice_aliases or {}).items()},
             "free_text": self.free_text,
             "prompt": self.prompt,
+            "minimum": self.minimum,
+            "maximum": self.maximum,
+            "min_length": self.min_length,
+            "max_length": self.max_length,
         }
+        for key in ("minimum", "maximum", "min_length", "max_length"):
+            if d.get(key) is None:
+                d.pop(key, None)
         # Omit default-valued tiering/alias fields so taxonomy JSON
         # stays lean and pre-existing files round-trip unchanged.
         if not d.get("soft_required"):
             d.pop("soft_required", None)
         if d.get("default") is None:
             d.pop("default", None)
+        if not d.get("allow_default"):
+            d.pop("allow_default", None)
         if not d.get("choice_aliases"):
             d.pop("choice_aliases", None)
         return d
@@ -364,6 +388,10 @@ class SubIntentResult:
     action: Action = Action.FALLBACK
     slots: dict[str, Any] = field(default_factory=dict)
     slots_raw: dict[str, Any] = field(default_factory=dict)
+    # Per-slot provenance (P0): {slot: {"source":
+    # rule|entity|llm|user_clarify, "raw_span": [start, end]|None}}
+    # so confirm UIs can show where every parameter came from.
+    slot_sources: dict[str, Any] = field(default_factory=dict)
     missing_slots: list[str] = field(default_factory=list)
     clarify_question: Optional[str] = None
     depends_on: Optional[str] = None      # id of prerequisite sub-intent
@@ -401,6 +429,8 @@ class RecognitionResult:
     # changed entries appear; untyped slots never do. Raw values are
     # per-turn: next_state carries normalized slots only.
     slots_raw: dict[str, Any] = field(default_factory=dict)
+    # Per-slot provenance, same shape as SubIntentResult.slot_sources.
+    slot_sources: dict[str, Any] = field(default_factory=dict)
     missing_slots: list[str] = field(default_factory=list)
     # Sub-intent queue: one entry for single-intent requests, one per
     # segment for compound requests, in speaking order. ``intent``

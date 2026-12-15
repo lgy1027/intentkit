@@ -3,6 +3,54 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循语义化版本。0.x 阶段 API 可能有破坏性变更，会在此标注。
 
+## [0.5.0] - 2026-12-15
+
+六步流水线定型（Step A/B/C）+ P0 补强：LLM 只兜底，
+前置逐级缩小工具范围。
+
+- **流水线**：0 会话短路+作用域裁剪 → 1 精确规则 →
+  2 粗筛 Top-K 可插拔（embedding/BM25/决策模型/BERT 同接口，
+  三态结论归插件、阈值自带，引擎只许单向降级）→
+  3 定工具后分层抽参（规则 → 可选 NER → 单 schema LLM）→
+  4 LLM 只看 Top-K 兜底 → 5 状态机执行门。工具 ≤10 跳过
+  粗筛。详见 `docs/PIPELINE.md`。
+- **热更新版本 pin**：state 信封新增 `snapshot_id`；pending/
+  队列工具被删/改名安全取消+clarify，不映射近似工具；
+  过期 pin 查引用后重建；新增未标定工具默认不 direct。
+- **参数来源+硬校验**：`slot_sources`（source+raw_span）
+  随结果与 pending state，confirm 带 `confirm_display`；
+  LLM 补抽硬校验不合格丢弃转 clarify；schema default
+  需 `allow_default` 才算已填（导入器自动 opt-in）。
+- **轻量手段**：clarify 单缺槽直通填槽（规则命中+硬校验，
+  标记词回退）；embedding 前口语去噪。
+
+验收（合成集，bge + deepseek-flash，`results-p0/` 逐段落盘）：
+多轮 247/320、零 LLM 61.6%、漏确认 0；盲测 17/20、误执行 0；
+单轮 strict 0.9648、误执行 0；453 测试全过。
+
+## [0.4.1] - 2026-12-15
+
+机制补丁（与 Gemini 定稿，只做四项）：
+
+- **clarify 候选入 pending**：state 新增有界 `clarify_candidates`
+  （上限 5，随信封 TTL/`schema_hash`/HMAC 保护）；短答先按
+  `allowed_intents` 过滤候选再解析（槽位命中 / 合并重探）；
+  显式回答填齐后按确认+槽齐重估置信，不沿用首轮低分。
+  模糊/低置信首轮以 intent=None clarify 并保留候选集。
+- **复合 margin 豁免**：队头 Top-2 竞争者已在 `queue[1:]` 时
+  不再 margin clarify；队外第三方仍 clarify，绝对置信与高风险
+  confirm 不动。
+- **规则升级 LLM 通用门禁**（无反义词硬编码）：缺必填槽且有
+  未消费文本时窄候选集轻量补抽；高风险/构建期高混淆对的模糊
+  规则命中（非精确模板）不直出；无必填/抽齐低风险保持 0 调用。
+- **槽位继承池统一有界版**：读取顺序 本轮抽取 > pending 已填 >
+  复合共享 > `recent_entities`，仅同活跃意图/同轮复合队列，
+  话题切换隔离（显式恢复 suspended 除外）。
+
+验收（合成集，deepseek-flash）：多轮最佳 256/320（80.0%），
+最新 253/320，漏确认 0；单轮严格/任务 0.965，误执行 0；
+P95 与调用增幅见 `docs/MULTI-TURN-ATTRIBUTION.md` v0.4.1 节。
+
 ## [0.4.0] - 2026-12-14
 
 ### 新增

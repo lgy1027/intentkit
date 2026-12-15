@@ -1,0 +1,3610 @@
+{
+  "name": "gemini-park",
+  "version": "blind",
+  "intents": [
+    {
+      "name": "query_access_records",
+      "description": "查询员工或企业成员近期的园区门禁刷卡通行记录【边界】与apply_access_card的区别:本意图是查已有刷卡通行记录,申请开通门禁权限用对方;与freeze_access_card的区别:本意图只查看记录,挂失冻结权限用对方;与reissue_access_card的区别:本意图查询记录,补办新卡用对方",
+      "display_name": null,
+      "examples": [
+        "查门禁记录",
+        "刷卡记录查一下",
+        "帮我查下我这两天进出园区刷卡的记录吧",
+        "那个门禁通行记录帮我调出来看看",
+        "上周刷卡进出记录麻烦瞅一眼",
+        "员工E1023近三天的门禁刷卡记录查一下",
+        "查一下张伟10月1号到7号的通行刷卡记录",
+        "刷咔记录帮我查查",
+        "门禁记录咋还没查到啊",
+        "东门闸机最近的刷卡通行明细调出来"
+      ],
+      "keywords": [
+        "查门禁记录",
+        "查刷卡记录",
+        "门禁通行记录",
+        "出入记录",
+        "门禁记录",
+        "刷卡记录",
+        "记录",
+        "刷卡"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "employee_id",
+          "description": "",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": "([A-Za-z]?\\d{3,8})",
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供employee_id"
+        },
+        {
+          "name": "date_range",
+          "description": "",
+          "display_name": null,
+          "required": false,
+          "default": "last_7_days",
+          "type": "enum",
+          "pattern": null,
+          "choices": [
+            "today",
+            "last_3_days",
+            "last_7_days",
+            "last_30_days"
+          ],
+          "choice_aliases": {
+            "today": [
+              "今天",
+              "今日"
+            ],
+            "last_3_days": [
+              "近三天",
+              "最近三天"
+            ],
+            "last_7_days": [
+              "近一周",
+              "最近七天",
+              "这周"
+            ],
+            "last_30_days": [
+              "近一个月",
+              "最近三十天"
+            ]
+          },
+          "free_text": false,
+          "prompt": null,
+          "allow_default": true
+        },
+        {
+          "name": "gate_name",
+          "description": "",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "query_access_records",
+      "rule_fast_path": true,
+      "group": null,
+      "metadata": {
+        "imported_from_tool": "query_access_records",
+        "enrich_boundary": {
+          "neighbors": [
+            "apply_access_card",
+            "freeze_access_card",
+            "reissue_access_card"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 10,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 1.0,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "apply_access_card",
+      "description": "为新员工或成员申请开通园区门禁卡/通行权限【边界】与freeze_access_card:开通权限非挂失冻结；与query_access_records:申请开通非查记录；与reissue_access_card:新开通非补办；与apply_goods_pass:门禁卡非物品放行条",
+      "display_name": null,
+      "examples": [
+        "申请门禁卡",
+        "开通门禁权限",
+        "办张门禁卡",
+        "帮我给新来的同事申请一张门禁卡吧",
+        "麻烦开通一下这个新员工的门禁权限",
+        "那个新入职的，门禁卡帮他申请开通一下",
+        "给实习生办一个园区通行权限呗",
+        "给研发部李明的门禁卡开通A座和B座实验区权限，有效期30天",
+        "市场部的王小红申请园区门禁权限，需要能进3号楼和仓库，先开90天",
+        "麻烦给新来的同事申请一下门近卡权限"
+      ],
+      "keywords": [
+        "申请门禁卡",
+        "开通门禁权限",
+        "门禁权限申请",
+        "园区通行权限",
+        "门禁卡",
+        "通行权限",
+        "门禁",
+        "权限",
+        "禁卡"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "employee_name",
+          "description": "",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供employee_name"
+        },
+        {
+          "name": "department",
+          "description": "",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供department"
+        },
+        {
+          "name": "access_areas",
+          "description": "",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供access_areas"
+        },
+        {
+          "name": "valid_days",
+          "description": "",
+          "display_name": null,
+          "required": false,
+          "default": 365,
+          "type": "integer",
+          "pattern": "(\\d+)",
+          "choices": null,
+          "free_text": false,
+          "prompt": null,
+          "allow_default": true
+        }
+      ],
+      "risk": "low",
+      "tool": "apply_access_card",
+      "rule_fast_path": true,
+      "group": null,
+      "metadata": {
+        "imported_from_tool": "apply_access_card",
+        "enrich_boundary": {
+          "neighbors": [
+            "freeze_access_card",
+            "query_access_records",
+            "reissue_access_card",
+            "apply_goods_pass"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 10,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 1.0,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "reissue_access_card",
+      "description": "门禁卡遗失或损坏时补办新卡（涉及工本费，需确认）【边界】与freeze_access_card的区别：本意图是卡遗失损坏后补办新卡并确认工本费，对方是挂失冻结原卡权限；与apply_access_card的区别：本意图是已有卡补新，对方是新员工首次申请开通；与query_access_records的区别：本意图是补办卡，对方是查刷卡记录",
+      "display_name": null,
+      "examples": [
+        "补办门禁卡",
+        "门禁卡补一张",
+        "重办门禁卡",
+        "我门禁卡丢了，帮我补办一张吧",
+        "那个门禁卡摔坏了，麻烦重新办一张新的",
+        "麻烦补办下门禁卡，工本费多少啊",
+        "工号 E1023 的门禁卡丢了，帮我补一张，我自己去取",
+        "员工编号 S2087 门禁卡损坏，补办后寄给我吧",
+        "门径卡丢了，帮忙补办一张",
+        "门禁卡找不到啦，补办要多少钱？能快点吗"
+      ],
+      "keywords": [
+        "补办门禁卡",
+        "门禁卡补办",
+        "重办门禁卡",
+        "补一张门禁卡",
+        "门禁卡换新",
+        "门禁卡",
+        "门禁",
+        "禁卡",
+        "补办"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "employee_id",
+          "description": "",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": "([A-Za-z0-9_-]{2,20})",
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供employee_id"
+        },
+        {
+          "name": "reason",
+          "description": "",
+          "display_name": null,
+          "required": true,
+          "soft_required": true,
+          "type": "enum",
+          "pattern": null,
+          "choices": [
+            "lost",
+            "damaged",
+            "expired"
+          ],
+          "choice_aliases": {
+            "lost": [
+              "丢了",
+              "遗失",
+              "找不着了"
+            ],
+            "damaged": [
+              "损坏",
+              "摔坏了",
+              "坏了"
+            ],
+            "expired": [
+              "过期",
+              "到期",
+              "失效了"
+            ]
+          },
+          "free_text": false,
+          "prompt": null
+        },
+        {
+          "name": "delivery_method",
+          "description": "",
+          "display_name": null,
+          "required": false,
+          "default": "self_pickup",
+          "type": "enum",
+          "pattern": null,
+          "choices": [
+            "self_pickup",
+            "mail"
+          ],
+          "choice_aliases": {
+            "self_pickup": [
+              "自取",
+              "自己去拿",
+              "上门领"
+            ],
+            "mail": [
+              "邮寄",
+              "快递寄给我",
+              "寄到公司"
+            ]
+          },
+          "free_text": false,
+          "prompt": null,
+          "allow_default": true
+        }
+      ],
+      "risk": "high",
+      "tool": "reissue_access_card",
+      "rule_fast_path": "guarded",
+      "group": null,
+      "metadata": {
+        "imported_from_tool": "reissue_access_card",
+        "enrich_boundary": {
+          "neighbors": [
+            "freeze_access_card",
+            "apply_access_card",
+            "query_access_records"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 1,
+          "total": 10,
+          "crossfire": 9,
+          "rate": 0.1,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "freeze_access_card",
+      "description": "挂失并冻结门禁卡权限，阻止刷卡通行（权限变更，需确认）【边界】与reissue_access_card的区别：本意图只挂失冻结现有卡的通行权限，补办新卡找对方；与apply_access_card的区别：本意图冻结已有卡，新开通申请找对方；与query_access_records的区别：本意图改权限，查刷卡记录找对方",
+      "display_name": null,
+      "examples": [
+        "冻结门禁卡",
+        "挂失门禁卡",
+        "门禁卡挂失",
+        "帮我挂失一下门禁卡吧",
+        "那个门禁卡丢了，麻烦先给我冻结一下",
+        "我卡丢了，赶紧把门禁权限冻了吧",
+        "工号 E10245 的门禁卡挂失，先冻结",
+        "把 A2033 这个工号的门禁权限冻成永久的",
+        "门静卡挂失冻结一下，别让人刷了",
+        "门禁卡丢了，能不能马上帮我冻结啊？"
+      ],
+      "keywords": [
+        "冻结门禁卡",
+        "挂失门禁卡",
+        "门禁卡挂失",
+        "冻结门禁权限",
+        "门禁卡",
+        "挂失冻结",
+        "门禁",
+        "禁卡",
+        "挂失"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "employee_id",
+          "description": "",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": "([A-Za-z]{0,3}\\d{3,10})",
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供employee_id"
+        },
+        {
+          "name": "freeze_duration",
+          "description": "",
+          "display_name": null,
+          "required": false,
+          "default": "temporary",
+          "type": "enum",
+          "pattern": null,
+          "choices": [
+            "temporary",
+            "permanent"
+          ],
+          "choice_aliases": {
+            "temporary": [
+              "临时",
+              "暂时",
+              "先冻一下"
+            ],
+            "permanent": [
+              "永久",
+              "长期",
+              "一直冻结"
+            ]
+          },
+          "free_text": false,
+          "prompt": null,
+          "allow_default": true
+        }
+      ],
+      "risk": "high",
+      "tool": "freeze_access_card",
+      "rule_fast_path": "guarded",
+      "group": null,
+      "metadata": {
+        "imported_from_tool": "freeze_access_card",
+        "enrich_boundary": {
+          "neighbors": [
+            "reissue_access_card",
+            "apply_access_card",
+            "query_access_records"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 2,
+          "total": 10,
+          "crossfire": 8,
+          "rate": 0.2,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "register_visitor",
+      "description": "为外来访客登记预约，生成访客通行二维码【边界】与query_visitor_status的区别:本意图是新增登记生成通行码,查已有预约或通行码是否生效用对方;与cancel_visitor_pass的区别:本意图是登记新访客,取消已有访客通行权限用对方",
+      "display_name": null,
+      "examples": [
+        "访客登记",
+        "登记访客",
+        "办个访客通行码",
+        "帮我登记个外来访客，明天来公司",
+        "麻烦给访客预约一下，通行码发他手机",
+        "那个访客来访的事帮我登记下吧",
+        "张三明天下午来访，电话13800138000，对接人是李工",
+        "帮王小明登记访客预约，手机13912345678，6月18号来",
+        "访客登级帮忙弄一下，通行码要发给他",
+        "访客预约还没弄好吗？人已经在门口了"
+      ],
+      "keywords": [
+        "访客登记",
+        "登记访客",
+        "访客预约",
+        "办访客通行码",
+        "访客通行码",
+        "访客",
+        "登记"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "visitor_name",
+          "description": "",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供visitor_name"
+        },
+        {
+          "name": "visitor_phone",
+          "description": "",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": "1[3-9]\\d{9}",
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供visitor_phone"
+        },
+        {
+          "name": "visit_date",
+          "description": "",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供visit_date"
+        },
+        {
+          "name": "host_employee",
+          "description": "",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供host_employee"
+        },
+        {
+          "name": "purpose",
+          "description": "",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "register_visitor",
+      "rule_fast_path": "guarded",
+      "group": null,
+      "metadata": {
+        "imported_from_tool": "register_visitor",
+        "enrich_boundary": {
+          "neighbors": [
+            "query_visitor_status",
+            "cancel_visitor_pass"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 6,
+          "total": 10,
+          "crossfire": 3,
+          "rate": 0.6,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "query_visitor_status",
+      "description": "查询访客预约登记状态或通行码是否生效【边界】与register_visitor的区别：本意图只查访客预约状态或通行码是否生效，不登记生成二维码；与cancel_visitor_pass的区别：只查不取消；与query_invoice_status、query_renovation_status的区别：查的是访客预约而非发票或装修",
+      "display_name": null,
+      "examples": [
+        "查访客状态",
+        "查通行码",
+        "看访客预约",
+        "帮我查一下那个访客的预约状态吧",
+        "麻烦看看访客通行码生效了没",
+        "访客登记状态帮忙瞅一眼",
+        "张伟的访客预约状态查一下",
+        "手机号13800138000的访客通行码生效没",
+        "查一下访客预约装态",
+        "访客通行码怎么还没生效，快帮我查下"
+      ],
+      "keywords": [
+        "查访客状态",
+        "查访客预约",
+        "查通行码",
+        "看通行码生效",
+        "访客预约",
+        "通行码",
+        "访客"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "visitor_name",
+          "description": "",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        },
+        {
+          "name": "visitor_phone",
+          "description": "",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": "(1[3-9]\\d{9})",
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "query_visitor_status",
+      "rule_fast_path": "guarded",
+      "group": null,
+      "metadata": {
+        "imported_from_tool": "query_visitor_status",
+        "enrich_boundary": {
+          "neighbors": [
+            "register_visitor",
+            "cancel_visitor_pass",
+            "query_invoice_status",
+            "query_renovation_status"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 2,
+          "total": 10,
+          "crossfire": 8,
+          "rate": 0.2,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "cancel_visitor_pass",
+      "description": "取消已登记的访客预约通行权限",
+      "display_name": null,
+      "examples": [
+        "取消访客",
+        "撤销访客预约",
+        "取消访客通行",
+        "帮我取消一下明天那个访客的预约通行吧",
+        "那个访客预约麻烦撤一下，人来不了了",
+        "访客通行权限不用了，帮忙取消掉啊",
+        "把张三的访客预约取消掉，他明天不来了",
+        "10月8号李四的访客通行权限帮我撤了",
+        "取消访客预越",
+        "访客预约还没取消吗，快点帮我撤了"
+      ],
+      "keywords": [
+        "取消访客预约",
+        "撤销访客通行",
+        "取消访客通行权限",
+        "取消访客预约登记",
+        "访客预约",
+        "访客通行",
+        "访客",
+        "取消",
+        "预约"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "visitor_name",
+          "description": "",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供visitor_name"
+        },
+        {
+          "name": "visit_date",
+          "description": "",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": "((?:\\d{4}-\\d{1,2}-\\d{1,2})|(?:\\d{1,2}月\\d{1,2}[日号])|(?:今天|明天|后天|下周[一二三四五六日天]?))",
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "cancel_visitor_pass",
+      "rule_fast_path": true,
+      "group": null,
+      "metadata": {
+        "imported_from_tool": "cancel_visitor_pass",
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 8,
+          "total": 10,
+          "crossfire": 1,
+          "rate": 0.8,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "query_parking_spots",
+      "description": "查询园区各停车场实时剩余车位数量【边界】与query_parking_fee的区别:本意图问车位剩余数量,对方算临停时长与费用;与query_shuttle_bus的区别:本意图查停车场车位,对方查班车时刻位置;与cancel_monthly_parking、pay_parking_fee的区别:本意图不涉及月卡退费或缴费放行",
+      "display_name": null,
+      "examples": [
+        "查车位",
+        "还剩多少车位",
+        "帮我看看那个停车场还有没有空位",
+        "园区车位现在剩几个啊",
+        "P2地面停车场还有空位吗",
+        "P1地下停车场现在剩多少车位",
+        "麻烦查下车为剩余数量",
+        "车位还有空的吗，我马上到",
+        "各个停车场实时空位帮我瞅一眼",
+        "P1地下车位满没满"
+      ],
+      "keywords": [
+        "查车位",
+        "剩余车位",
+        "空车位",
+        "车位数量",
+        "车位",
+        "停车场余位"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "parking_lot",
+          "description": "",
+          "display_name": null,
+          "required": false,
+          "default": "all",
+          "type": "enum",
+          "pattern": null,
+          "choices": [
+            "P1地下停车场",
+            "P2地面停车场",
+            "all"
+          ],
+          "choice_aliases": {
+            "P1地下停车场": [
+              "P1",
+              "地下停车场",
+              "P1地下"
+            ],
+            "P2地面停车场": [
+              "P2",
+              "地面停车场",
+              "P2地面"
+            ],
+            "all": [
+              "全部",
+              "所有停车场",
+              "各个停车场"
+            ]
+          },
+          "free_text": false,
+          "prompt": null,
+          "allow_default": true
+        }
+      ],
+      "risk": "low",
+      "tool": "query_parking_spots",
+      "rule_fast_path": true,
+      "group": null,
+      "metadata": {
+        "imported_from_tool": "query_parking_spots",
+        "enrich_boundary": {
+          "neighbors": [
+            "query_parking_fee",
+            "query_shuttle_bus",
+            "cancel_monthly_parking",
+            "pay_parking_fee"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 6,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 0.6,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "query_parking_fee",
+      "description": "查询车辆当前临停时长与应缴停车费用【边界】与pay_parking_fee区别:本意图只查临停时长和费用不扣费,对方缴费放行;与query_parking_spots区别:本意图查停车费,对方查剩余车位;与query_property_fee区别:本意图查临停费,对方查物业费;与apply_monthly_parking区别:本意图查临停,对方办月卡",
+      "display_name": null,
+      "examples": [
+        "查停车费",
+        "临停多少钱",
+        "看停车时长",
+        "帮我查一下这辆车临停多久了",
+        "那个车牌停车费是多少啊",
+        "我车停多久了，要交多少停车费",
+        "查一下沪A12345的临停时长和费用",
+        "京B88888停车费多少",
+        "查寻一下停车费",
+        "停车费还没出来吗，快点帮我看看"
+      ],
+      "keywords": [
+        "查停车费",
+        "查临停时长",
+        "查询停车时长",
+        "临停费用",
+        "停车费",
+        "临停",
+        "停车",
+        "车费"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "plate_number",
+          "description": "",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": "([京津沪渝冀豫云辽黑湘皖鲁新苏浙赣鄂桂甘晋蒙陕吉闽贵粤青藏川宁琼][A-Z][A-Z0-9]{5,6})",
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供plate_number"
+        }
+      ],
+      "risk": "low",
+      "tool": "query_parking_fee",
+      "rule_fast_path": true,
+      "group": null,
+      "metadata": {
+        "imported_from_tool": "query_parking_fee",
+        "enrich_boundary": {
+          "neighbors": [
+            "pay_parking_fee",
+            "query_parking_spots",
+            "query_property_fee",
+            "apply_monthly_parking"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 10,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 1.0,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "pay_parking_fee",
+      "description": "缴纳临停停车费并放行出场（涉及扣费，需确认）【边界】与query_parking_fee区别：本意图缴费放行，查费用用对方；与cancel_monthly_parking区别：本意图临停缴费，取消月卡退费用对方；与apply_monthly_parking区别：本意图临停缴费，办月卡用对方；与pay_property_bill区别：本意图停车费，物业水电费用对方",
+      "display_name": null,
+      "examples": [
+        "缴停车费",
+        "付临停费",
+        "交停车费",
+        "帮我把临停的停车费缴了吧，车要出场了",
+        "那个停车费帮我付一下哈，我马上出去",
+        "临停费用结一下，出口这边等着放行呢",
+        "京A12345的临停费18块，帮我缴掉放行",
+        "车牌沪B67890，停车费25元，交一下",
+        "停车废帮我缴一下，车在出口",
+        "临停费还没缴吗？我赶着出场，快点帮我付一下"
+      ],
+      "keywords": [
+        "缴停车费",
+        "付临停费",
+        "交停车费",
+        "结清停车费",
+        "停车费",
+        "临停费",
+        "停车",
+        "车费",
+        "临停"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "plate_number",
+          "description": "",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": "([京津沪渝冀豫云辽黑湘皖鲁新苏浙赣鄂桂甘晋蒙陕吉闽贵粤青藏川宁琼][A-Z][A-Z0-9]{5,6})",
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供plate_number"
+        },
+        {
+          "name": "amount",
+          "description": "",
+          "display_name": null,
+          "required": true,
+          "type": "number",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": "请提供amount"
+        }
+      ],
+      "risk": "high",
+      "tool": "pay_parking_fee",
+      "rule_fast_path": "guarded",
+      "group": null,
+      "metadata": {
+        "imported_from_tool": "pay_parking_fee",
+        "enrich_boundary": {
+          "neighbors": [
+            "query_parking_fee",
+            "cancel_monthly_parking",
+            "apply_monthly_parking",
+            "pay_property_bill"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 3,
+          "total": 10,
+          "crossfire": 6,
+          "rate": 0.3,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "apply_monthly_parking",
+      "description": "为员工车辆申请办理停车场月卡包月（涉及费用，需确认）【边界】与cancel_monthly_parking:新办包月,对方取消退费;与pay_parking_fee:办月卡,对方缴临停费;与query_parking_fee:申请办理,对方查临停费;与query_parking_spots:办月卡,对方查余位",
+      "display_name": null,
+      "examples": [
+        "办月卡",
+        "停车月卡申请",
+        "申请包月",
+        "帮我办张停车场月卡吧",
+        "我车牌那个月卡能办一下吗",
+        "想给车弄个包月的，停P1地下停车场",
+        "京A88888办张P2地面停车场的月卡，先办3个月",
+        "沪B12345申请P1地下停车场的月卡",
+        "办张停车月咔",
+        "月卡啥时候能办好，麻烦快一点"
+      ],
+      "keywords": [
+        "办月卡",
+        "申请月卡",
+        "停车月卡",
+        "包月停车",
+        "月卡",
+        "停车场月卡",
+        "停车"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "plate_number",
+          "description": "",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": "[京津沪渝冀豫云辽黑湘皖鲁新苏浙赣鄂桂甘晋蒙陕吉闽贵粤青藏川宁琼][A-Z][A-Z0-9]{5,6}",
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供plate_number"
+        },
+        {
+          "name": "parking_lot",
+          "description": "",
+          "display_name": null,
+          "required": true,
+          "type": "enum",
+          "pattern": null,
+          "choices": [
+            "P1地下停车场",
+            "P2地面停车场"
+          ],
+          "choice_aliases": {
+            "P1地下停车场": [
+              "P1地下",
+              "地下停车场",
+              "P1"
+            ],
+            "P2地面停车场": [
+              "P2地面",
+              "地面停车场",
+              "P2"
+            ]
+          },
+          "free_text": false,
+          "prompt": "请提供parking_lot"
+        },
+        {
+          "name": "duration_months",
+          "description": "",
+          "display_name": null,
+          "required": false,
+          "default": 1,
+          "type": "integer",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": null,
+          "allow_default": true
+        }
+      ],
+      "risk": "high",
+      "tool": "apply_monthly_parking",
+      "rule_fast_path": true,
+      "group": null,
+      "metadata": {
+        "imported_from_tool": "apply_monthly_parking",
+        "enrich_boundary": {
+          "neighbors": [
+            "cancel_monthly_parking",
+            "pay_parking_fee",
+            "query_parking_fee",
+            "query_parking_spots"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 7,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 0.7,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "cancel_monthly_parking",
+      "description": "取消停车场月卡包月服务（涉及退费，需确认）",
+      "display_name": null,
+      "examples": [
+        "取消月卡",
+        "退月卡",
+        "月卡停了它",
+        "帮我把停车场月卡取消一下",
+        "包月停车那个不续了，帮我取消了吧",
+        "麻烦把月卡服务取消掉啊",
+        "我的月卡退掉，车牌沪A88888",
+        "取消京B12345的月卡包月",
+        "包月停车要退费吗，沪C66666那个",
+        "月卡取消得确认吧，快点弄一下"
+      ],
+      "keywords": [
+        "取消月卡",
+        "退月卡",
+        "取消包月",
+        "退订月卡",
+        "月卡",
+        "包月停车",
+        "取消"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "plate_number",
+          "description": "",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": "([京津沪渝冀豫云辽黑湘皖鲁新苏浙赣鄂桂甘晋蒙陕吉闽贵粤青藏川宁琼][A-Z][A-Z0-9]{4,5})",
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供plate_number"
+        }
+      ],
+      "risk": "high",
+      "tool": "cancel_monthly_parking",
+      "rule_fast_path": "guarded",
+      "group": null,
+      "metadata": {
+        "imported_from_tool": "cancel_monthly_parking",
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 5,
+          "total": 10,
+          "crossfire": 5,
+          "rate": 0.5,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "bind_license_plate",
+      "description": "将车牌号与员工账号绑定，用于无感通行",
+      "display_name": null,
+      "examples": [
+        "绑车牌",
+        "车牌绑定",
+        "绑定车牌号",
+        "帮我把车牌绑一下到账号上",
+        "我车牌想绑到工号下面，怎么操作啊",
+        "那个车牌号麻烦帮我绑一下呗",
+        "把车牌绑到员工账号里，快点弄一下",
+        "京A12345 绑定到工号 E1024",
+        "车牌沪B88888 绑员工账号 10086",
+        "车牌还没绑上吗，快点帮我处理一下"
+      ],
+      "keywords": [
+        "绑定车牌",
+        "车牌绑定",
+        "绑车牌",
+        "车牌号绑定",
+        "员工账号"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "plate_number",
+          "description": "",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供plate_number"
+        },
+        {
+          "name": "employee_id",
+          "description": "",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供employee_id"
+        }
+      ],
+      "risk": "low",
+      "tool": "bind_license_plate",
+      "rule_fast_path": true,
+      "group": null,
+      "metadata": {
+        "imported_from_tool": "bind_license_plate",
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 5,
+          "total": 10,
+          "crossfire": 1,
+          "rate": 0.5,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "report_illegal_parking",
+      "description": "举报园区内违停、占用消防通道或他人车位的车辆【边界】与query_parking_spots的区别:本意图是举报已有车辆违停、占消防通道或占他人车位，对方是查询各停车场实时剩余车位数量",
+      "display_name": null,
+      "examples": [
+        "举报违停",
+        "有人占车位",
+        "违停举报",
+        "帮我举报一下B2地库有车占消防通道",
+        "那个消防通道被车堵了，麻烦举报一下",
+        "有辆车停我车位上了，帮我举报",
+        "举报A栋楼下消防通道违停，车牌京A12345",
+        "C区停车场3号位被占了，车牌沪B88888，帮我举报",
+        "举保一下地下车库违停的车",
+        "消防通道都堵死了还没人管吗，我要举报"
+      ],
+      "keywords": [
+        "举报违停",
+        "违停举报",
+        "占用消防通道",
+        "占用他人车位",
+        "消防通道",
+        "举报"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "location",
+          "description": "",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供location"
+        },
+        {
+          "name": "description",
+          "description": "",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供description"
+        },
+        {
+          "name": "plate_number",
+          "description": "",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "report_illegal_parking",
+      "rule_fast_path": "guarded",
+      "group": null,
+      "metadata": {
+        "imported_from_tool": "report_illegal_parking",
+        "enrich_boundary": {
+          "neighbors": [
+            "query_parking_spots"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 7,
+          "total": 10,
+          "crossfire": 2,
+          "rate": 0.7,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "submit_repair_order",
+      "description": "提交物业报修工单，如空调、灯具、漏水、网络故障",
+      "display_name": null,
+      "examples": [
+        "报修空调",
+        "提交报修",
+        "帮我报修一下，办公室的灯不亮了",
+        "那个，茶水间有点漏水，麻烦提交个报修工单",
+        "网络连不上，报修工单帮我建一下吧",
+        "空调不制冷了，帮我报个修呗",
+        "A座5楼会议室空调不制冷，报修工单提交一下，紧急",
+        "3楼男卫生间水管漏水，麻烦报修，加急处理",
+        "报休一下，走廊灯坏了",
+        "报修工单怎么提交啊？办公室空调坏了"
+      ],
+      "keywords": [
+        "提交报修",
+        "报修工单",
+        "报修空调",
+        "报修漏水",
+        "报修网络",
+        "报修"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "location",
+          "description": "",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供location"
+        },
+        {
+          "name": "issue_type",
+          "description": "",
+          "display_name": null,
+          "required": true,
+          "type": "enum",
+          "pattern": null,
+          "choices": [
+            "air_conditioner",
+            "lighting",
+            "plumbing",
+            "network",
+            "elevator",
+            "door_lock",
+            "other"
+          ],
+          "choice_aliases": {
+            "air_conditioner": [
+              "空调"
+            ],
+            "lighting": [
+              "灯",
+              "照明",
+              "灯具"
+            ],
+            "plumbing": [
+              "漏水",
+              "水管",
+              "下水道"
+            ],
+            "network": [
+              "网络",
+              "网线",
+              "断网"
+            ],
+            "elevator": [
+              "电梯"
+            ],
+            "door_lock": [
+              "门锁",
+              "锁"
+            ],
+            "other": [
+              "其他",
+              "别的"
+            ]
+          },
+          "free_text": false,
+          "prompt": "请提供issue_type"
+        },
+        {
+          "name": "description",
+          "description": "",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供description"
+        },
+        {
+          "name": "urgency",
+          "description": "",
+          "display_name": null,
+          "required": false,
+          "default": "normal",
+          "type": "enum",
+          "pattern": null,
+          "choices": [
+            "low",
+            "normal",
+            "high",
+            "emergency"
+          ],
+          "choice_aliases": {
+            "low": [
+              "不急",
+              "低"
+            ],
+            "normal": [
+              "一般",
+              "正常"
+            ],
+            "high": [
+              "紧急",
+              "加急"
+            ],
+            "emergency": [
+              "特急",
+              "非常紧急",
+              "十万火急"
+            ]
+          },
+          "free_text": false,
+          "prompt": null,
+          "allow_default": true
+        }
+      ],
+      "risk": "low",
+      "tool": "submit_repair_order",
+      "rule_fast_path": "guarded",
+      "group": null,
+      "metadata": {
+        "imported_from_tool": "submit_repair_order",
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 7,
+          "total": 10,
+          "crossfire": 2,
+          "rate": 0.7,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "query_repair_progress",
+      "description": "查询已提交报修工单的处理进度【边界】与cancel_repair_order:查进度,撤销用对方;与urge_repair_order:只问进度不催办;与submit_repair_order:已报修查进度;与query_renovation_status:维修单非装修审批",
+      "display_name": null,
+      "examples": [
+        "查报修进度",
+        "看维修进度",
+        "帮我查下那个报修单处理到哪了",
+        "我昨天报的修，现在啥进度了",
+        "麻烦看下维修工单走到哪一步了",
+        "工单 BX20240512 那个进度帮我瞅瞅",
+        "A栋3楼空调那个报修，处理完了没",
+        "查报休进度到哪了",
+        "报修进度还没出来吗？",
+        "维修单进展怎么样了呀"
+      ],
+      "keywords": [
+        "查报修进度",
+        "查维修进度",
+        "报修进度",
+        "维修进度",
+        "报修单",
+        "维修工单",
+        "进度"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "ticket_id",
+          "description": "",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        },
+        {
+          "name": "location",
+          "description": "",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "query_repair_progress",
+      "rule_fast_path": "guarded",
+      "group": null,
+      "metadata": {
+        "imported_from_tool": "query_repair_progress",
+        "enrich_boundary": {
+          "neighbors": [
+            "cancel_repair_order",
+            "urge_repair_order",
+            "submit_repair_order",
+            "query_renovation_status"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 7,
+          "total": 10,
+          "crossfire": 3,
+          "rate": 0.7,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "urge_repair_order",
+      "description": "催促物业加快处理某张报修工单",
+      "display_name": null,
+      "examples": [
+        "催一下报修单",
+        "工单催催吧",
+        "帮我催下那个报修工单",
+        "维修单麻烦快点处理一下",
+        "那个报修单能不能催一催啊",
+        "催一下工单 物业那边还没动静呢",
+        "工单 RP20240315001 帮我催一下",
+        "报修单 BX-20240602 拖好几天了，催催",
+        "报休单帮我催一下",
+        "工单都提交两天了还没人管吗，快点催催"
+      ],
+      "keywords": [
+        "催工单",
+        "催报修单",
+        "催维修单",
+        "加快处理",
+        "报修工单",
+        "维修单",
+        "工单"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "ticket_id",
+          "description": "",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供ticket_id"
+        }
+      ],
+      "risk": "low",
+      "tool": "urge_repair_order",
+      "rule_fast_path": "guarded",
+      "group": null,
+      "metadata": {
+        "imported_from_tool": "urge_repair_order",
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 4,
+          "total": 10,
+          "crossfire": 5,
+          "rate": 0.4,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "cancel_repair_order",
+      "description": "撤销或取消已提交的报修工单",
+      "display_name": null,
+      "examples": [
+        "撤报修",
+        "取消报修单",
+        "把那张报修单撤了吧",
+        "帮我取消一下报修工单",
+        "之前提的报修单不修了，麻烦撤掉",
+        "报修单麻烦给我取消一下啊",
+        "工单BX20240512那个报修帮我取消了",
+        "报修单号10086撤了吧，不用来修了",
+        "取消抱修工单",
+        "报修单还能取消吗，赶紧帮我撤掉"
+      ],
+      "keywords": [
+        "取消报修",
+        "撤销报修单",
+        "取消报修工单",
+        "撤回报修单",
+        "报修单",
+        "报修工单",
+        "报修",
+        "取消",
+        "修单"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "ticket_id",
+          "description": "",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供ticket_id"
+        },
+        {
+          "name": "reason",
+          "description": "",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "cancel_repair_order",
+      "rule_fast_path": true,
+      "group": null,
+      "metadata": {
+        "imported_from_tool": "cancel_repair_order",
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 8,
+          "total": 10,
+          "crossfire": 1,
+          "rate": 0.8,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "rate_repair_service",
+      "description": "对已完成的报修服务进行评分评价【边界】与近义意图区别:本意图是对已完成维修评分评价；cancel_repair_order是撤销工单，urge_repair_order是催办，query_repair_progress是查进度，submit_repair_order是提新报修",
+      "display_name": null,
+      "examples": [
+        "评价报修",
+        "给维修打分",
+        "报修评分",
+        "帮我给这个报修打个分吧",
+        "修完了，那个报修评价一下",
+        "麻烦把上次的报修单评价了",
+        "工单BX20240512评4分，师傅挺快",
+        "报修单20240618-003给个5分吧",
+        "给报休打个分",
+        "修完了怎么评价报修啊"
+      ],
+      "keywords": [
+        "给维修打分",
+        "维修评价"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "ticket_id",
+          "description": "",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": "((?:[A-Za-z]{1,4})?\\d{6,12}(?:-\\d{1,3})?)",
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供ticket_id"
+        },
+        {
+          "name": "score",
+          "description": "",
+          "display_name": null,
+          "required": true,
+          "type": "integer",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": "请提供score"
+        },
+        {
+          "name": "comment",
+          "description": "",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "rate_repair_service",
+      "rule_fast_path": "guarded",
+      "group": null,
+      "metadata": {
+        "imported_from_tool": "rate_repair_service",
+        "enrich_boundary": {
+          "neighbors": [
+            "cancel_repair_order",
+            "urge_repair_order",
+            "query_repair_progress",
+            "submit_repair_order"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 2,
+          "total": 10,
+          "crossfire": 3,
+          "rate": 0.2,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "apply_power_cut",
+      "description": "申请机房或办公室区域临时停电检修（高风险，需确认）",
+      "display_name": null,
+      "examples": [
+        "申请停电",
+        "临时停电申请",
+        "停电检修申请",
+        "帮我申请个停电检修吧，机房那边",
+        "麻烦安排一下临时停电，办公室区域要检修",
+        "那个机房要停电检修，帮我提个申请",
+        "停电检修申请帮我弄一下，明天上午",
+        "A座3层机房明天上午9点停电4小时，申请一下",
+        "B栋2楼办公区周六下午2点开始停电检修，时长2小时",
+        "机房停电捡修申请还没提交吗，快点帮我报一下"
+      ],
+      "keywords": [
+        "申请停电",
+        "申请临时停电",
+        "停电检修申请",
+        "报停电检修",
+        "停电",
+        "停电检修",
+        "检修",
+        "停电检"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "building",
+          "description": "",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供building"
+        },
+        {
+          "name": "area",
+          "description": "",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供area"
+        },
+        {
+          "name": "start_time",
+          "description": "",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": "((?:今天|明天|后天|周[一二三四五六日]|星期[一二三四五六日])?\\s*(?:上午|下午|晚上)?\\s*\\d{1,2}(?:点|时|:\\d{2})(?:\\d{1,2}分)?)",
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供start_time"
+        },
+        {
+          "name": "duration_hours",
+          "description": "",
+          "display_name": null,
+          "required": true,
+          "type": "number",
+          "pattern": "(\\d+(?:\\.\\d+)?)\\s*(?:个)?小时",
+          "choices": null,
+          "free_text": false,
+          "prompt": "请提供duration_hours"
+        }
+      ],
+      "risk": "high",
+      "tool": "apply_power_cut",
+      "rule_fast_path": true,
+      "group": null,
+      "metadata": {
+        "imported_from_tool": "apply_power_cut",
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 10,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 1.0,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "query_meeting_rooms",
+      "description": "查询指定时间段内空闲的会议室列表【边界】与book_meeting_room的区别:本意图只查空闲会议室，预订用对方；与cancel_meeting_booking:取消已订用对方；与modify_meeting_booking:改已订时间/会议室用对方；与query_parking_fee:本意图不涉及停车费",
+      "display_name": null,
+      "examples": [
+        "查空会议室",
+        "空闲会议室",
+        "看空会议室",
+        "帮我看看明天下午有没有空会议室",
+        "那个，下周三上午十点想找间空闲的会议室",
+        "查一下15号下午两点到四点有没有空会议室，要能坐8个人的",
+        "3月20号上午十点起，找间1小时的空会议室，汇智楼",
+        "查寻一下空闲会议室",
+        "今天上午十点的空会议室还有吗",
+        "明天下午两点，要能坐10人的空会议室，帮我看看有没有"
+      ],
+      "keywords": [
+        "查空会议室",
+        "空闲会议室",
+        "空会议室",
+        "查会议室",
+        "会议室空闲",
+        "会议室",
+        "议室",
+        "会议",
+        "空会"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "date",
+          "description": "",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供date"
+        },
+        {
+          "name": "start_time",
+          "description": "",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供start_time"
+        },
+        {
+          "name": "duration_minutes",
+          "description": "",
+          "display_name": null,
+          "required": false,
+          "default": 60,
+          "type": "integer",
+          "pattern": "(\\d+(?:\\.\\d+)?\\s*(?:分钟|小时|个?钟头))",
+          "choices": null,
+          "free_text": false,
+          "prompt": null,
+          "allow_default": true
+        },
+        {
+          "name": "capacity",
+          "description": "",
+          "display_name": null,
+          "required": false,
+          "default": 4,
+          "type": "integer",
+          "pattern": "((?:能坐|可坐|容纳|容量)?\\s*\\d{1,3}\\s*(?:人|人左右|人以内))",
+          "choices": null,
+          "free_text": false,
+          "prompt": null,
+          "allow_default": true
+        },
+        {
+          "name": "building",
+          "description": "",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "query_meeting_rooms",
+      "rule_fast_path": true,
+      "group": null,
+      "metadata": {
+        "imported_from_tool": "query_meeting_rooms",
+        "enrich_boundary": {
+          "neighbors": [
+            "book_meeting_room",
+            "cancel_meeting_booking",
+            "modify_meeting_booking",
+            "query_parking_fee"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 10,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 1.0,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "book_meeting_room",
+      "description": "预订会议室【边界】与cancel_meeting_booking的区别:本意图是订新会议室，取消已订用对方;与modify_meeting_booking的区别:本意图新订，改时间/时长/会议室用对方;与query_meeting_rooms的区别:本意图直接订，查空闲列表用对方",
+      "display_name": null,
+      "examples": [
+        "约会议室",
+        "帮我订个会议室吧，明天上午十点开始",
+        "那个会议室麻烦帮我约一下，下午两点到三点",
+        "订个会议室，周三下午要用，开一小时",
+        "麻烦订一下会议室，主题是项目周会，A301",
+        "帮我订A301会议室，3月5号下午两点，开一小时",
+        "订room-102，明天9:30，半小时，主题是周会",
+        "帮我定个会议室，周四上午十点",
+        "会议室还能订吗，今天下午两点要用的"
+      ],
+      "keywords": [
+        "订会议室",
+        "预订会议室",
+        "约会议室",
+        "订个会议室",
+        "会议室",
+        "会议室预订",
+        "议室",
+        "会议"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "room_id",
+          "description": "",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供room_id"
+        },
+        {
+          "name": "date",
+          "description": "",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": "((?:(?:\\d{4}年)?\\d{1,2}月\\d{1,2}[日号])|(?:\\d{4}[-/]\\d{1,2}[-/]\\d{1,2})|(?:今天|明天|后天|下周[一二三四五六日天]))",
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供date"
+        },
+        {
+          "name": "start_time",
+          "description": "",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": "((?:(?:上午|下午|早上|中午|晚上)?\\s*(?:\\d{1,2}|[一二两三四五六七八九十]{1,3})[点:：时](?:\\d{1,2}分?|半)?))",
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供start_time"
+        },
+        {
+          "name": "duration_minutes",
+          "description": "",
+          "display_name": null,
+          "required": false,
+          "default": 60,
+          "type": "integer",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": null,
+          "allow_default": true
+        },
+        {
+          "name": "topic",
+          "description": "",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "book_meeting_room",
+      "rule_fast_path": "exact",
+      "group": null,
+      "metadata": {
+        "imported_from_tool": "book_meeting_room",
+        "enrich_boundary": {
+          "neighbors": [
+            "cancel_meeting_booking",
+            "modify_meeting_booking",
+            "query_meeting_rooms"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 0,
+          "total": 10,
+          "crossfire": 9,
+          "rate": 0.0,
+          "gate_threshold": 0.8,
+          "level": "exact"
+        }
+      }
+    },
+    {
+      "name": "modify_meeting_booking",
+      "description": "修改已预订会议室的时间、时长或会议室【边界】与book_meeting_room的区别:本意图修改已有预订,对方新建预订;与cancel_meeting_booking的区别:本意图调整时间/时长/会议室,对方取消预订;与query_meeting_rooms的区别:本意图针对已有预订做变更,对方查空闲会议室列表",
+      "display_name": null,
+      "examples": [
+        "改预订",
+        "换会议室",
+        "改会议时间",
+        "帮我把那个会议室预订改一下时间",
+        "我那个预订想换个会议室呢",
+        "麻烦把预订往后延半小时吧",
+        "预订 B20240315 改到明天上午十点",
+        "把 B12345 这个预订换到 5 楼大会议室",
+        "帮我改下会议预定",
+        "我的会议室预订能改到下午吗"
+      ],
+      "keywords": [
+        "改预订",
+        "换会议室",
+        "调整预订",
+        "改会议时间",
+        "会议室预订",
+        "预订号",
+        "预订"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "booking_id",
+          "description": "",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供booking_id"
+        },
+        {
+          "name": "new_date",
+          "description": "",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        },
+        {
+          "name": "new_start_time",
+          "description": "",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        },
+        {
+          "name": "new_duration_minutes",
+          "description": "",
+          "display_name": null,
+          "required": false,
+          "type": "integer",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": null
+        },
+        {
+          "name": "new_room_id",
+          "description": "",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "modify_meeting_booking",
+      "rule_fast_path": "guarded",
+      "group": null,
+      "metadata": {
+        "imported_from_tool": "modify_meeting_booking",
+        "enrich_boundary": {
+          "neighbors": [
+            "book_meeting_room",
+            "cancel_meeting_booking",
+            "query_meeting_rooms"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 4,
+          "total": 10,
+          "crossfire": 5,
+          "rate": 0.4,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "cancel_meeting_booking",
+      "description": "取消已预订的会议室",
+      "display_name": null,
+      "examples": [
+        "取消会议室预订",
+        "退订会议室",
+        "会议室预订取消一下",
+        "帮我取消一下会议室的预订吧",
+        "那个会议室预订我不用了，麻烦取消掉",
+        "之前订的会议室帮我撤了吧，临时不开会了",
+        "取消预订号 BK20240513001 的会议室",
+        "帮我取消 MR-88231 这个会议室预订，时间冲突了",
+        "把预订编号 20240513A 的会议室预定取消掉",
+        "会议室预订还没取消吗？快点帮我弄一下"
+      ],
+      "keywords": [
+        "退订会议室",
+        "撤销会议室预订",
+        "会议室",
+        "议室",
+        "会议",
+        "预订"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "booking_id",
+          "description": "",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供booking_id"
+        },
+        {
+          "name": "reason",
+          "description": "",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "cancel_meeting_booking",
+      "rule_fast_path": "exact",
+      "group": null,
+      "metadata": {
+        "imported_from_tool": "cancel_meeting_booking",
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 0,
+          "total": 10,
+          "crossfire": 10,
+          "rate": 0.0,
+          "gate_threshold": 0.8,
+          "level": "exact"
+        }
+      }
+    },
+    {
+      "name": "book_exhibition_hall",
+      "description": "预订园区展厅或多功能厅用于发布会、活动（涉及场地费，需确认）",
+      "display_name": null,
+      "examples": [
+        "订展厅",
+        "约多功能厅",
+        "订发布会场地",
+        "帮我订个展厅吧，下周办发布会",
+        "多功能厅能订吗，搞活动那种",
+        "展厅帮我订一个，办新品发布会",
+        "订10月18号上午9点的展厅，两小时，活动叫新品发布会",
+        "10月20号下午2点订多功能厅3小时，来200人，名称叫年度答谢会",
+        "订展听，9月30号上午10点，3小时，公司年会",
+        "展厅还能订吗，快点帮我确认下费用，周五就用"
+      ],
+      "keywords": [
+        "订展厅",
+        "预订展厅",
+        "租多功能厅",
+        "订发布会场地",
+        "展厅",
+        "多功能厅"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "date",
+          "description": "",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供date"
+        },
+        {
+          "name": "start_time",
+          "description": "",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": "(\\d{1,2}[:：]\\d{2}|\\d{1,2}点(?:半|\\d{1,2}分)?)",
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供start_time"
+        },
+        {
+          "name": "duration_hours",
+          "description": "",
+          "display_name": null,
+          "required": true,
+          "type": "number",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": "请提供duration_hours"
+        },
+        {
+          "name": "event_name",
+          "description": "",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供event_name"
+        },
+        {
+          "name": "attendees",
+          "description": "",
+          "display_name": null,
+          "required": false,
+          "type": "integer",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": null
+        }
+      ],
+      "risk": "high",
+      "tool": "book_exhibition_hall",
+      "rule_fast_path": true,
+      "group": null,
+      "metadata": {
+        "imported_from_tool": "book_exhibition_hall",
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 9,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 0.9,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "apply_after_hours_ac",
+      "description": "申请非工作时间（加班）开启办公室中央空调【边界】与apply_power_cut的区别：本意图是申请非工作时间开启办公室中央空调；对方是申请机房或办公室区域临时停电检修，涉及断电和高风险确认",
+      "display_name": null,
+      "examples": [
+        "加班开空调",
+        "申请开空调",
+        "开中央空调",
+        "晚上加班，帮我把空调开一下吧",
+        "周末来公司加班，那个中央空调麻烦开一下",
+        "今晚加班要开空调，麻烦帮我申请一下呗",
+        "A座12楼明天晚上7点到10点开空调",
+        "B栋3层周六18:30到22:00申请开启中央空调",
+        "晚上加班申请开中央空掉",
+        "今晚加班空调还没开，能赶紧帮我申请吗"
+      ],
+      "keywords": [
+        "开空调",
+        "申请开空调",
+        "开启中央空调",
+        "加班开空调",
+        "中央空调",
+        "空调",
+        "加班"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "building",
+          "description": "",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供building"
+        },
+        {
+          "name": "floor",
+          "description": "",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供floor"
+        },
+        {
+          "name": "date",
+          "description": "",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供date"
+        },
+        {
+          "name": "start_time",
+          "description": "",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供start_time"
+        },
+        {
+          "name": "end_time",
+          "description": "",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供end_time"
+        }
+      ],
+      "risk": "low",
+      "tool": "apply_after_hours_ac",
+      "rule_fast_path": true,
+      "group": null,
+      "metadata": {
+        "imported_from_tool": "apply_after_hours_ac",
+        "enrich_boundary": {
+          "neighbors": [
+            "apply_power_cut"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 10,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 1.0,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "query_utility_bill",
+      "description": "查询企业水电费账单明细与用量【边界】与pay_property_bill的区别：本意图只查水电账单明细和用量，不涉及缴费扣费；与query_property_fee的区别：本意图查水电费，不查物业管理费；与query_shuttle_bus的区别：本意图查水电账单，不查班车时刻或位置",
+      "display_name": null,
+      "examples": [
+        "查水电费",
+        "查电费",
+        "查用水量",
+        "帮我查一下这个月的水电费",
+        "上个月水电用了多少啊",
+        "水电费明细给我瞅瞅",
+        "那个电费账单帮我发一下呗",
+        "查一下2024年3月的水电账单",
+        "帮我查6月份电费用了多少",
+        "查一下水电废明细"
+      ],
+      "keywords": [
+        "查水电费",
+        "查水电账单",
+        "水电费明细",
+        "查电费",
+        "查用水量",
+        "水电账单",
+        "电费",
+        "水电"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "month",
+          "description": "",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供month"
+        },
+        {
+          "name": "bill_type",
+          "description": "",
+          "display_name": null,
+          "required": false,
+          "default": "both",
+          "type": "enum",
+          "pattern": null,
+          "choices": [
+            "water",
+            "electricity",
+            "both"
+          ],
+          "choice_aliases": {
+            "water": [
+              "水费",
+              "用水",
+              "水"
+            ],
+            "electricity": [
+              "电费",
+              "用电",
+              "电"
+            ],
+            "both": [
+              "水电",
+              "水电费",
+              "水电一起"
+            ]
+          },
+          "free_text": false,
+          "prompt": null,
+          "allow_default": true
+        }
+      ],
+      "risk": "low",
+      "tool": "query_utility_bill",
+      "rule_fast_path": true,
+      "group": null,
+      "metadata": {
+        "imported_from_tool": "query_utility_bill",
+        "enrich_boundary": {
+          "neighbors": [
+            "pay_property_bill",
+            "query_property_fee",
+            "query_shuttle_bus"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 8,
+          "total": 10,
+          "crossfire": 2,
+          "rate": 0.8,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "query_property_fee",
+      "description": "查询企业物业管理费应缴金额与缴费状态【边界】与query_parking_fee:本=物业管理费,对=临停停车费;与pay_property_bill:本只查不缴,对=实缴扣费;与query_utility_bill:本=物业费,对=水电明细;与query_repair_progress:本=费用,对=报修进度",
+      "display_name": null,
+      "examples": [
+        "查物业费",
+        "物业费多少",
+        "物业费应缴金额",
+        "帮我查一下这个月的物业费应缴多少",
+        "物业费缴费状态帮我看看呗",
+        "那个物业管理费账单查一下，看交没交",
+        "我们公司物业费现在啥状态啊",
+        "查一下2025年3月的物业费应缴金额",
+        "2024年第四季度物业费缴了没有，快点帮我查下",
+        "物业弗帮我查下应缴金额是多少"
+      ],
+      "keywords": [
+        "查物业费",
+        "物业费应缴金额",
+        "物业费缴费状态",
+        "物业管理费查询",
+        "物业费账单",
+        "物业费",
+        "物业",
+        "业费"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "period",
+          "description": "",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供period"
+        }
+      ],
+      "risk": "low",
+      "tool": "query_property_fee",
+      "rule_fast_path": true,
+      "group": null,
+      "metadata": {
+        "imported_from_tool": "query_property_fee",
+        "enrich_boundary": {
+          "neighbors": [
+            "query_parking_fee",
+            "pay_property_bill",
+            "query_utility_bill",
+            "query_repair_progress"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 10,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 1.0,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "pay_property_bill",
+      "description": "缴纳物业费或水电费账单（涉及大额扣费，需确认）【边界】与query_utility_bill的区别:实际缴费，非查水电明细；与pay_parking_fee的区别:缴物业/水电费，非临停费放行；与query_property_fee的区别:实际支付物业费，非查应缴金额",
+      "display_name": null,
+      "examples": [
+        "缴物业费",
+        "交水电费",
+        "付物业账单",
+        "帮我缴一下这个月水电费吧",
+        "物业费账单帮我交了吧",
+        "那个水电费麻烦缴一下",
+        "水电费账单编号 B202406-8891 帮我缴一下",
+        "物业费账单 B202405-1203 金额 1280.5 元帮我缴了",
+        "物业费帐单帮我缴一下",
+        "水电费账单还没扣吗，麻烦赶紧缴一下"
+      ],
+      "keywords": [
+        "缴物业费",
+        "交水电费",
+        "付物业账单",
+        "缴纳水电费",
+        "物业费",
+        "水电费",
+        "账单",
+        "电费",
+        "水电"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "bill_id",
+          "description": "",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供bill_id"
+        },
+        {
+          "name": "amount",
+          "description": "",
+          "display_name": null,
+          "required": true,
+          "type": "number",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": "请提供amount"
+        },
+        {
+          "name": "payment_method",
+          "description": "",
+          "display_name": null,
+          "required": false,
+          "default": "corporate_transfer",
+          "type": "enum",
+          "pattern": null,
+          "choices": [
+            "corporate_transfer",
+            "balance"
+          ],
+          "choice_aliases": {
+            "corporate_transfer": [
+              "对公转账",
+              "公司转账",
+              "企业转账"
+            ],
+            "balance": [
+              "余额",
+              "账户余额"
+            ]
+          },
+          "free_text": false,
+          "prompt": null,
+          "allow_default": true
+        }
+      ],
+      "risk": "high",
+      "tool": "pay_property_bill",
+      "rule_fast_path": "guarded",
+      "group": null,
+      "metadata": {
+        "imported_from_tool": "pay_property_bill",
+        "enrich_boundary": {
+          "neighbors": [
+            "query_utility_bill",
+            "pay_parking_fee",
+            "query_property_fee"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 6,
+          "total": 10,
+          "crossfire": 4,
+          "rate": 0.6,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "apply_invoice",
+      "description": "为已缴物业费、水电费、停车费申请开具发票【边界】与query_invoice_status的区别:本意图是提交开票申请(需账单和抬头)，查进度或下载链接用对方;与apply_access_card的区别:本意图针对物业水电停车费发票，门禁通行权限用对方",
+      "display_name": null,
+      "examples": [
+        "开发票",
+        "申请开票",
+        "物业费开票",
+        "帮我开张物业费发票吧",
+        "水电费那个发票麻烦开一下",
+        "停车费发票给我开一张呗",
+        "账单B20240512开一张发票，抬头写北京云启科技有限公司",
+        "发票抬头就写上海星河科技，开增值税专票",
+        "帮我开张发漂，物业费的",
+        "能帮我开张水电费发票吗"
+      ],
+      "keywords": [
+        "开发票",
+        "申请开票",
+        "开物业费发票",
+        "开水电费发票",
+        "发票"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "bill_id",
+          "description": "",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供bill_id"
+        },
+        {
+          "name": "title",
+          "description": "",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供title"
+        },
+        {
+          "name": "invoice_type",
+          "description": "",
+          "display_name": null,
+          "required": true,
+          "soft_required": true,
+          "default": "vat_normal",
+          "type": "enum",
+          "pattern": null,
+          "choices": [
+            "vat_special",
+            "vat_normal"
+          ],
+          "choice_aliases": {
+            "vat_special": [
+              "增值税专用发票",
+              "专票",
+              "增值税专票"
+            ],
+            "vat_normal": [
+              "增值税普通发票",
+              "普票",
+              "普通发票"
+            ]
+          },
+          "free_text": false,
+          "prompt": null,
+          "allow_default": true
+        }
+      ],
+      "risk": "low",
+      "tool": "apply_invoice",
+      "rule_fast_path": "guarded",
+      "group": null,
+      "metadata": {
+        "imported_from_tool": "apply_invoice",
+        "enrich_boundary": {
+          "neighbors": [
+            "query_invoice_status",
+            "apply_access_card"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 3,
+          "total": 10,
+          "crossfire": 7,
+          "rate": 0.3,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "query_invoice_status",
+      "description": "查询发票开具进度与下载链接",
+      "display_name": null,
+      "examples": [
+        "发票进度",
+        "查发票进度",
+        "发票开好了没",
+        "帮我查一下发票开到哪了",
+        "那个发票开好没有啊 看下进度",
+        "发票下载链接在哪",
+        "发票编号 FP20241108 开好了吗",
+        "账单 B20240915 的发票进度查下",
+        "查一下发票进渡",
+        "发票怎么还没开出来啊"
+      ],
+      "keywords": [
+        "查发票进度",
+        "发票进度",
+        "发票开具进度",
+        "下载发票",
+        "发票状态",
+        "发票"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "invoice_id",
+          "description": "",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        },
+        {
+          "name": "bill_id",
+          "description": "",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "query_invoice_status",
+      "rule_fast_path": "guarded",
+      "group": null,
+      "metadata": {
+        "imported_from_tool": "query_invoice_status",
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 3,
+          "total": 10,
+          "crossfire": 7,
+          "rate": 0.3,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "apply_goods_pass",
+      "description": "申请大件物品搬入搬出园区的放行条【边界】与apply_access_card的区别:本意图是为大件物品搬入搬出园区开物品放行条,对象是物品;对方是为新员工或成员开通门禁卡/通行权限,对象是人",
+      "display_name": null,
+      "examples": [
+        "办放行条",
+        "大件物品放行",
+        "申请放行条",
+        "帮我办个物品搬出的放行条吧",
+        "那个大件物品要搬进园区，放行条咋弄啊",
+        "搬入搬出一起，放行条帮我弄一张",
+        "10月15号搬出一台旧冰箱，车牌沪B88990，开张放行条",
+        "明天上午要搬入一张会议桌，车牌粤C12345，申请放行条",
+        "申请方行条，大件物品要搬出去",
+        "放行条申请了怎么还没批下来啊"
+      ],
+      "keywords": [
+        "申请放行条",
+        "办放行条",
+        "大件物品放行",
+        "物品搬入搬出",
+        "放行条",
+        "大件物品",
+        "行条",
+        "放行"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "goods_description",
+          "description": "",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供goods_description"
+        },
+        {
+          "name": "direction",
+          "description": "",
+          "display_name": null,
+          "required": true,
+          "type": "enum",
+          "pattern": null,
+          "choices": [
+            "in",
+            "out",
+            "both"
+          ],
+          "choice_aliases": {
+            "in": [
+              "搬入",
+              "进园区",
+              "搬进来"
+            ],
+            "out": [
+              "搬出",
+              "运出园区",
+              "搬出去"
+            ],
+            "both": [
+              "搬入搬出",
+              "进出都要",
+              "一起搬"
+            ]
+          },
+          "free_text": false,
+          "prompt": "请提供direction"
+        },
+        {
+          "name": "date",
+          "description": "",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": "(\\d{1,4}[-/年]\\d{1,2}[-/月]\\d{1,2}[日号]?|\\d{1,2}月\\d{1,2}[日号]?)",
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供date"
+        },
+        {
+          "name": "vehicle_plate",
+          "description": "",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "apply_goods_pass",
+      "rule_fast_path": true,
+      "group": null,
+      "metadata": {
+        "imported_from_tool": "apply_goods_pass",
+        "enrich_boundary": {
+          "neighbors": [
+            "apply_access_card"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 10,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 1.0,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "apply_renovation_permit",
+      "description": "申请办公室装修施工许可（涉及押金与权限，需确认）【边界】与query_renovation_status的区别：本意图首次提交装修施工许可申请（含楼栋房间工期施工方），查审批进度用对方；与apply_power_cut的区别：本意图办装修许可，不申请停电检修，停电检修用对方；与apply_monthly_parking的区别：本意图不办停车月卡，月卡用对方",
+      "display_name": null,
+      "examples": [
+        "办装修许可",
+        "申请装修施工许可",
+        "报装修施工许可",
+        "帮我申请一下办公室装修施工许可吧",
+        "那个办公室装修施工许可麻烦办一下",
+        "装修施工许可帮我提交一个呗",
+        "我想办办公室装修的施工许可，需要啥材料啊",
+        "A座12层1203室申请装修施工许可，5月10日到5月30日，施工队宏达装饰",
+        "在B栋3楼302办装修施工许可，6月1日开工6月20日完工，承包方中建装饰",
+        "申请装修施工需可，麻烦快点"
+      ],
+      "keywords": [
+        "申请装修施工许可",
+        "办装修施工许可",
+        "提交装修施工许可",
+        "装修施工许可",
+        "装修许可",
+        "施工许可",
+        "装修",
+        "许可",
+        "施工"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "building",
+          "description": "",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供building"
+        },
+        {
+          "name": "room",
+          "description": "",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供room"
+        },
+        {
+          "name": "start_date",
+          "description": "",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供start_date"
+        },
+        {
+          "name": "end_date",
+          "description": "",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供end_date"
+        },
+        {
+          "name": "contractor",
+          "description": "",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供contractor"
+        }
+      ],
+      "risk": "high",
+      "tool": "apply_renovation_permit",
+      "rule_fast_path": true,
+      "group": null,
+      "metadata": {
+        "imported_from_tool": "apply_renovation_permit",
+        "enrich_boundary": {
+          "neighbors": [
+            "query_renovation_status",
+            "apply_power_cut",
+            "apply_monthly_parking"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 10,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 1.0,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "query_renovation_status",
+      "description": "查询装修施工许可审批进度",
+      "display_name": null,
+      "examples": [
+        "查装修进度",
+        "装修许可审批到哪了",
+        "施工许可进度查一下",
+        "帮我看看装修施工许可审批到哪一步了",
+        "那个装修许可的审批进度麻烦查一下呗",
+        "装修报审的批下来没有啊",
+        "查一下装修许可编号ZX20240315的审批进度",
+        "3号楼502的施工许可审批通过了没",
+        "装修许可审批进度帮我查寻一下",
+        "施工许可还没批下来吗，帮我催催进度"
+      ],
+      "keywords": [
+        "查装修进度",
+        "装修许可审批进度",
+        "施工许可进度",
+        "装修审批查询",
+        "装修许可",
+        "施工许可",
+        "许可",
+        "装修",
+        "进度"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "permit_id",
+          "description": "",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        },
+        {
+          "name": "building",
+          "description": "",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        },
+        {
+          "name": "room",
+          "description": "",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "query_renovation_status",
+      "rule_fast_path": "guarded",
+      "group": null,
+      "metadata": {
+        "imported_from_tool": "query_renovation_status",
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 1,
+          "total": 10,
+          "crossfire": 9,
+          "rate": 0.1,
+          "gate_threshold": 0.8,
+          "level": "guarded"
+        }
+      }
+    },
+    {
+      "name": "book_freight_elevator",
+      "description": "预约货梯使用时段，用于搬运大件物品",
+      "display_name": null,
+      "examples": [
+        "约货梯",
+        "预约货梯",
+        "货梯帮我约一下",
+        "那个搬大件要用货梯，帮我订个时段吧",
+        "大件搬东西，货梯时间能不能约一下",
+        "A栋明天上午9点预约货梯",
+        "帮我约B座3月15日下午2点的货梯，用一小时",
+        "约货梯，在2号楼",
+        "货梯预约怎么弄啊，还没约上吗",
+        "麻烦约个货梯，搬大件用的，谢谢"
+      ],
+      "keywords": [
+        "约货梯",
+        "订货梯",
+        "货梯",
+        "大件搬运"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "building",
+          "description": "",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供building"
+        },
+        {
+          "name": "date",
+          "description": "",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供date"
+        },
+        {
+          "name": "start_time",
+          "description": "",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": "(\\d{1,2}[:：]\\d{2}|\\d{1,2}点(?:半|\\d{1,2}分)?)",
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供start_time"
+        },
+        {
+          "name": "duration_minutes",
+          "description": "",
+          "display_name": null,
+          "required": false,
+          "default": 30,
+          "type": "integer",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": null,
+          "allow_default": true
+        }
+      ],
+      "risk": "low",
+      "tool": "book_freight_elevator",
+      "rule_fast_path": true,
+      "group": null,
+      "metadata": {
+        "imported_from_tool": "book_freight_elevator",
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 9,
+          "total": 10,
+          "crossfire": 1,
+          "rate": 0.9,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "query_shuttle_bus",
+      "description": "查询园区班车时刻表与实时位置",
+      "display_name": null,
+      "examples": [
+        "班车时刻表",
+        "园区班车",
+        "查一下班车位置",
+        "班车到哪了帮我看看",
+        "那个园区班车几点发车啊",
+        "班车实时位置麻烦查一下",
+        "1号线班车现在开到哪了",
+        "机场线班车时刻表发我看看",
+        "班车时课表在哪看",
+        "班车是不是还没来啊"
+      ],
+      "keywords": [
+        "班车时刻表",
+        "园区班车",
+        "查班车",
+        "班车到站",
+        "班车"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "route",
+          "description": "",
+          "display_name": null,
+          "required": false,
+          "default": "all",
+          "type": "enum",
+          "pattern": null,
+          "choices": [
+            "line_1",
+            "line_2",
+            "airport_line",
+            "all"
+          ],
+          "choice_aliases": {
+            "line_1": [
+              "1号线",
+              "一号线",
+              "一线"
+            ],
+            "line_2": [
+              "2号线",
+              "二号线",
+              "二线"
+            ],
+            "airport_line": [
+              "机场线",
+              "机场班车",
+              "去机场的班车"
+            ],
+            "all": [
+              "全部线路",
+              "所有班车",
+              "所有线路"
+            ]
+          },
+          "free_text": false,
+          "prompt": null,
+          "allow_default": true
+        }
+      ],
+      "risk": "low",
+      "tool": "query_shuttle_bus",
+      "rule_fast_path": true,
+      "group": null,
+      "metadata": {
+        "imported_from_tool": "query_shuttle_bus",
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 9,
+          "total": 10,
+          "crossfire": 1,
+          "rate": 0.9,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "query_canteen_menu",
+      "description": "查询园区食堂今日或本周菜单【边界】与query_shuttle_bus区别:问菜单而非班车;与query_meeting_rooms区别:问菜单而非会议室;与query_parking_spots区别:问菜单而非车位;与query_lost_and_found区别:问菜单而非失物",
+      "display_name": null,
+      "examples": [
+        "食堂菜单",
+        "今日菜单",
+        "查菜单",
+        "帮我看看今天食堂有啥菜呗",
+        "食堂这周菜单发我一下啊",
+        "今天中午食堂吃啥啊帮我瞅瞅",
+        "明天食堂菜单查一下",
+        "帮我查下3月5号的食堂午餐菜单",
+        "食堂今天的采单帮我看看",
+        "食堂今天菜单出来了没"
+      ],
+      "keywords": [
+        "查食堂菜单",
+        "看今日菜单",
+        "食堂菜单",
+        "本周菜单",
+        "食堂菜谱",
+        "食堂",
+        "菜单"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "date",
+          "description": "",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        },
+        {
+          "name": "meal",
+          "description": "",
+          "display_name": null,
+          "required": false,
+          "default": "all",
+          "type": "enum",
+          "pattern": null,
+          "choices": [
+            "breakfast",
+            "lunch",
+            "dinner",
+            "all"
+          ],
+          "choice_aliases": {
+            "breakfast": [
+              "早餐",
+              "早饭"
+            ],
+            "lunch": [
+              "午餐",
+              "中饭",
+              "中午饭"
+            ],
+            "dinner": [
+              "晚餐",
+              "晚饭"
+            ],
+            "all": [
+              "全天",
+              "三餐",
+              "整天"
+            ]
+          },
+          "free_text": false,
+          "prompt": null,
+          "allow_default": true
+        }
+      ],
+      "risk": "low",
+      "tool": "query_canteen_menu",
+      "rule_fast_path": true,
+      "group": null,
+      "metadata": {
+        "imported_from_tool": "query_canteen_menu",
+        "enrich_boundary": {
+          "neighbors": [
+            "query_shuttle_bus",
+            "query_meeting_rooms",
+            "query_parking_spots",
+            "query_lost_and_found"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 10,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 1.0,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "submit_complaint",
+      "description": "提交对物业服务的投诉或建议【边界】与submit_repair_order的区别：投诉物业服务态度、卫生、餐饮、停车管理等用本意图；空调、灯具、漏水、网络故障等报修工单用报修意图",
+      "display_name": null,
+      "examples": [
+        "投诉保洁",
+        "提个建议",
+        "帮我投诉一下保洁，走廊好几天没拖了",
+        "麻烦提交个投诉，晚上保安巡逻太吵",
+        "那个食堂饭菜有问题我想反映一下",
+        "停车场管理太乱我想提个建议",
+        "投诉餐饮，饭菜里有异物",
+        "匿名投诉停车管理，出入口经常没人管",
+        "我要投述保洁，卫生太差",
+        "投诉怎么还没受理啊，快点处理一下"
+      ],
+      "keywords": [
+        "投诉物业",
+        "提交投诉",
+        "投诉建议",
+        "投诉保洁",
+        "投诉安保",
+        "物业投诉",
+        "投诉"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "category",
+          "description": "",
+          "display_name": null,
+          "required": true,
+          "type": "enum",
+          "pattern": null,
+          "choices": [
+            "cleaning",
+            "security",
+            "catering",
+            "parking",
+            "other"
+          ],
+          "choice_aliases": {
+            "cleaning": [
+              "保洁",
+              "清洁",
+              "卫生"
+            ],
+            "security": [
+              "安保",
+              "保安",
+              "安全"
+            ],
+            "catering": [
+              "餐饮",
+              "食堂",
+              "伙食"
+            ],
+            "parking": [
+              "停车",
+              "停车场",
+              "车位"
+            ],
+            "other": [
+              "其他",
+              "其它",
+              "别的"
+            ]
+          },
+          "free_text": false,
+          "prompt": "请提供category"
+        },
+        {
+          "name": "content",
+          "description": "",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供content"
+        },
+        {
+          "name": "anonymous",
+          "description": "",
+          "display_name": null,
+          "required": false,
+          "default": false,
+          "type": "boolean",
+          "pattern": null,
+          "choices": null,
+          "free_text": false,
+          "prompt": null,
+          "allow_default": true
+        }
+      ],
+      "risk": "low",
+      "tool": "submit_complaint",
+      "rule_fast_path": true,
+      "group": null,
+      "metadata": {
+        "imported_from_tool": "submit_complaint",
+        "enrich_boundary": {
+          "neighbors": [
+            "submit_repair_order"
+          ]
+        },
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 7,
+          "total": 10,
+          "crossfire": 1,
+          "rate": 0.7,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "query_lost_and_found",
+      "description": "查询失物招领登记信息",
+      "display_name": null,
+      "examples": [
+        "查失物招领",
+        "失物招领查询",
+        "帮我查一下失物招领登记吧",
+        "麻烦看看有没有失物招领信息",
+        "那个失物招领处有登记吗，帮我瞅瞅",
+        "我想查查园区失物招领有没有人捡到物品",
+        "我上周三丢了个黑色背包，帮我查查失物招领有没有登记",
+        "9月12日有没有捡到一把车钥匙的失物招领记录",
+        "查寻失物招领登记",
+        "失物招领还没查到吗，快点帮我看看"
+      ],
+      "keywords": [
+        "查失物招领",
+        "失物招领查询",
+        "查失物登记",
+        "查丢失物品",
+        "失物招领",
+        "遗失物品",
+        "物招领",
+        "失物招"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "item_name",
+          "description": "",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        },
+        {
+          "name": "date",
+          "description": "",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "low",
+      "tool": "query_lost_and_found",
+      "rule_fast_path": true,
+      "group": null,
+      "metadata": {
+        "imported_from_tool": "query_lost_and_found",
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 10,
+          "total": 10,
+          "crossfire": 0,
+          "rate": 1.0,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    },
+    {
+      "name": "delete_enterprise_member",
+      "description": "删除企业成员账号并回收其全部门禁与停车权限（高风险删除，需确认）",
+      "display_name": null,
+      "examples": [
+        "删员工账号",
+        "移除企业成员",
+        "删掉这个成员",
+        "帮我把离职那个人的账号删一下吧",
+        "有个成员不在了，麻烦把他账号和门禁权限都清掉",
+        "那个员工的账号给我删了呗，停车权限也一起收掉",
+        "员工E1024的账号删了吧，原因写离职",
+        "工号A2201这个人已经走了，把他账号删掉",
+        "删出企业成员账号",
+        "E1024的成员还没删掉吗，赶紧帮我处理一下"
+      ],
+      "keywords": [
+        "删员工账号",
+        "删除企业成员",
+        "移除成员账号",
+        "删除员工账号",
+        "成员账号",
+        "企业成员",
+        "账号",
+        "成员"
+      ],
+      "patterns": [],
+      "slots": [
+        {
+          "name": "employee_id",
+          "description": "",
+          "display_name": null,
+          "required": true,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": "请提供employee_id"
+        },
+        {
+          "name": "reason",
+          "description": "",
+          "display_name": null,
+          "required": false,
+          "type": "string",
+          "pattern": null,
+          "choices": null,
+          "free_text": true,
+          "prompt": null
+        }
+      ],
+      "risk": "high",
+      "tool": "delete_enterprise_member",
+      "rule_fast_path": true,
+      "group": null,
+      "metadata": {
+        "imported_from_tool": "delete_enterprise_member",
+        "enriched_by": "llm",
+        "enrich_self_check": {
+          "passed": 8,
+          "total": 10,
+          "crossfire": 2,
+          "rate": 0.8,
+          "gate_threshold": 0.8,
+          "level": "full"
+        }
+      }
+    }
+  ]
+}

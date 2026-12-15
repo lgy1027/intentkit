@@ -41,12 +41,16 @@ STATE_VERSION = 1
 # Keys owned by the queue namespace; everything else flat belongs to
 # the context namespace.
 _QUEUE_KEY = "queue"
-ENVELOPE_KEYS = ("ns", "schema_hash", "exp", "nonce")
+ENVELOPE_KEYS = ("ns", "schema_hash", "exp", "nonce", "snapshot_id")
 _RESERVED_KEYS = frozenset({"v", "context", "queue", "_sig", *ENVELOPE_KEYS})
 
 DEFAULT_NAMESPACE = "default"
 DEFAULT_STATE_TTL_SECONDS = 1800.0
 DEFAULT_PENDING_CONFIRM_TTL_SECONDS = 300.0
+# Bounded clarify candidate set kept in state so a short answer
+# ("客厅灯" / "第二个" / "订机票") can be resolved against the
+# candidates the clarify question was about (v0.4.1).
+MAX_CLARIFY_CANDIDATES = 5
 
 
 @dataclass
@@ -117,10 +121,12 @@ class SessionState:
         # list) must discard the state, never crash recognize().
         _str_keys = ("active_intent", "last_intent", "awaiting_slot",
                      "origin_text", "clarify_question",
+                     "clarify_origin_text",
                      "pending_confirm_intent")
         _dict_keys = ("slots", "last_slots", "pending_confirm",
-                      "pending_clarify", "suspended")
-        _list_keys = ("recent_entities", "pending_clarify_intents")
+                      "pending_clarify", "suspended", "slot_sources")
+        _list_keys = ("recent_entities", "pending_clarify_intents",
+                      "clarify_candidates")
         _num_keys = ("attempts", "confidence", "last_confidence")
         for key in _str_keys:
             if key in context and context[key] is not None and \
@@ -139,6 +145,19 @@ class SessionState:
                     (isinstance(context[key], bool) or
                      not isinstance(context[key], (int, float))):
                 return cls(), f"malformed context {key}"
+        # Clarify candidates are bounded (v0.4.1): a forged/corrupt
+        # oversized list is truncated, never trusted wholesale.
+        # They ride inside context, so the envelope TTL/schema_hash
+        # and HMAC signature protect them like every other flow key.
+        if isinstance(context.get("clarify_candidates"), list):
+            context = dict(context)
+            context["clarify_candidates"] = [
+                c for c in context["clarify_candidates"]
+                if isinstance(c, dict)
+                and isinstance(c.get("intent"), str)
+            ][:MAX_CLARIFY_CANDIDATES]
+            if not context["clarify_candidates"]:
+                context.pop("clarify_candidates", None)
         queue = raw.get(_QUEUE_KEY)
         if queue is not None and not isinstance(queue, dict):
             return cls(), "malformed queue namespace"
@@ -146,7 +165,7 @@ class SessionState:
                 not isinstance(queue["items"], list):
             return cls(), "malformed queue items"
         envelope: dict[str, Any] = {}
-        for key in ("ns", "schema_hash", "nonce"):
+        for key in ("ns", "schema_hash", "nonce", "snapshot_id"):
             if key in raw:
                 if not isinstance(raw[key], str) or not raw[key]:
                     return cls(), f"malformed envelope {key}"
@@ -264,11 +283,17 @@ def schema_hash(taxonomy: Any) -> str:
     for spec in sorted(taxonomy.all(), key=lambda s: s.name):
         slots = []
         for slot in sorted(spec.slots, key=lambda s: s.name):
-            slots.append([
+            entry = [
                 slot.name, slot.type, bool(slot.required),
                 bool(slot.soft_required),
                 sorted(slot.choices) if slot.choices else None,
-            ])
+            ]
+            constraints = [getattr(slot, key, None) for key in
+                           ("minimum", "maximum",
+                            "min_length", "max_length")]
+            if any(c is not None for c in constraints):
+                entry.append(constraints)
+            slots.append(entry)
         contract.append([spec.name, spec.risk, slots])
     payload = json.dumps(
         contract, ensure_ascii=False, sort_keys=True,

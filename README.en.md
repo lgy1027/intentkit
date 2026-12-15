@@ -136,7 +136,7 @@ Full report: [docs/VALIDATION-8-SCENARIOS.md](docs/VALIDATION-8-SCENARIOS.md)
 |---|---|
 | Single-turn accuracy (rule + LLM) | 0.957–0.992 across scenarios |
 | Single-turn accuracy (rules only, after enrich) | 0.385–0.498 (0.515 overall) |
-| Multi-turn dialogues fully passing (LLM) | 153/320 (was 65/320 before fixes) |
+| Multi-turn dialogues fully passing (LLM) | 236/320 = 73.8% (v0.4; was 65/320 before fixes) |
 | High-risk missed confirmations | 0 (all tiers) |
 | Two-stage routing prompt tokens | −45.1%, accuracy delta ≤ 0.004 |
 | Feedback-loop in-sample repair rate | 0.77–0.94 |

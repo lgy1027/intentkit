@@ -67,6 +67,131 @@ class QueueManager:
                     return whole_result
                 return (yield ("single", text, history, state, metadata))
             result = entries[0][1]
+            # Compound margin exemption, unsplit form: the whole
+            # utterance clarified only because Top-2 are close, and
+            # the runner-up's own keyword/example evidence is in the
+            # text -- that is a second request, not ambiguity.
+            # Queue [head execute/confirm, runner clarify]; a
+            # runner-up with no textual evidence still clarifies.
+            if result.action == Action.CLARIFY \
+                    and not result.missing_slots \
+                    and result.intent \
+                    and result.confidence \
+                    >= self.policy.execute_threshold \
+                    and self.policy.is_ambiguous(result.candidates):
+                ranked = [c for c in result.candidates
+                          if c.intent and c.intent != "unknown"]
+                if len(ranked) >= 2 \
+                        and ranked[0].intent == result.intent \
+                        and ranked[1].intent != result.intent:
+                    runner_spec = self.taxonomy.get(ranked[1].intent)
+                    head_spec0 = self.taxonomy.get(result.intent)
+                    head_surface = set(
+                        [head_spec0.label] + list(head_spec0.keywords)
+                        + list(head_spec0.examples)) \
+                        if head_spec0 else set()
+                    evidence = [
+                        w for w in ([runner_spec.label]
+                                    + list(runner_spec.keywords)
+                                    + list(runner_spec.examples))
+                        if w and len(w) >= 2 and w in text
+                        and w not in head_surface] \
+                        if runner_spec else []
+                    if not evidence and runner_spec:
+                        # Bigram evidence: "这单评价五星" shares
+                        # 评价 with submit_review's surface even
+                        # though no full keyword appears verbatim.
+                        surface = "".join(
+                            [runner_spec.label]
+                            + list(runner_spec.keywords)
+                            + list(runner_spec.examples))
+                        head_text = "".join(head_surface)
+                        bigrams = {
+                            surface[i:i + 2]
+                            for i in range(len(surface) - 1)
+                            if surface[i:i + 2] in text
+                            and surface[i:i + 2] not in head_text}
+                        if len(bigrams) >= 2:
+                            evidence = sorted(bigrams)
+                    if evidence:
+                        head_spec = self.taxonomy.get(result.intent)
+                        head_action = Action.CONFIRM if (
+                            head_spec is not None
+                            and self.policy.needs_confirm(
+                                head_spec, result.confidence)) \
+                            else Action.EXECUTE
+                        base = uuid.uuid4().hex[:6]
+                        head = SubIntentResult(
+                            id=f"{base}-1", text=text,
+                            intent=result.intent,
+                            confidence=result.confidence,
+                            action=head_action, slots=result.slots,
+                            slots_raw=result.slots_raw,
+                            missing_slots=[],
+                            clarify_question=(
+                                f"确认要执行「{head_spec.label}」吗?"
+                                if head_action == Action.CONFIRM
+                                and head_spec else None))
+                        head_flow = {"pending_confirm": {
+                            "intent": result.intent,
+                            "slots": result.slots,
+                            "confidence": result.confidence}} \
+                            if head_action == Action.CONFIRM else {
+                            "last_intent": result.intent,
+                            "last_slots": result.slots,
+                            "last_confidence": result.confidence}
+                        runner_slots = {}
+                        if runner_spec is not None:
+                            runner_slots = {
+                                n: v for n, (v, _r, _s) in
+                                extract_slots_detailed(
+                                    runner_spec, text,
+                                    self.now_fn()).items()}
+                            for slot in runner_spec.required_slots():
+                                if slot.name not in runner_slots \
+                                        and slot.name in result.slots:
+                                    runner_slots[slot.name] = \
+                                        result.slots[slot.name]
+                            from .slots import validate_slots as _vs
+                            runner_slots = _vs(
+                                runner_spec, runner_slots)
+                        runner_missing = missing_required(
+                            runner_spec, runner_slots) \
+                            if runner_spec else []
+                        runner = SubIntentResult(
+                            id=f"{base}-2", text=text,
+                            intent=ranked[1].intent,
+                            confidence=ranked[1].confidence,
+                            action=Action.CLARIFY,
+                            slots=runner_slots,
+                            missing_slots=runner_missing,
+                            clarify_question=(
+                                f"你是不是还想{runner_spec.label}?"
+                                if runner_spec else None))
+                        runner_flow = {"pending_clarify": {
+                            "candidates": [{
+                                "intent": ranked[1].intent,
+                                "confidence": ranked[1].confidence,
+                                "slots": runner_slots}],
+                            "text": text},
+                            "clarify_candidates": [{
+                                "intent": ranked[1].intent,
+                                "confidence": ranked[1].confidence,
+                                "slots": runner_slots}],
+                            "clarify_origin_text": text}
+                        trace = [TraceStep(
+                            "multi",
+                            "margin exemption: runner-up "
+                            f"{ranked[1].intent} evidence "
+                            f"{evidence[0]!r} in text -> queued")]
+                        allowed = (metadata or {}).get(
+                            "allowed_intents")
+                        return self.queue_result(
+                            [(head, head_flow),
+                             (runner, runner_flow)],
+                            trace, completed=[],
+                            allowed=set(allowed) if isinstance(
+                                allowed, (list, tuple)) else None)
             if probe_notes:
                 result.trace = list(result.trace) + [
                     TraceStep("residual_probe",
@@ -137,7 +262,9 @@ class QueueManager:
                     "intent": sub.intent, "slots": sub.slots,
                     "confidence": sub.confidence}}
             items.append((sub, flow))
-        items = self._inherit_across_items(items)
+        items = self._margin_exemption(items, entries)
+        items = self._inherit_across_items(
+            items, state=state, metadata=metadata)
         overflow_ids = []
         if len(items) > MAX_QUEUE_DEPTH:
             overflow = items[MAX_QUEUE_DEPTH:]
@@ -314,9 +441,56 @@ class QueueManager:
                    "departure_city"}),
         frozenset({"amount", "money", "price", "total_amount"}),
         frozenset({"order_id", "order_no", "order_number"}),
+        frozenset({"document_id", "title", "keyword", "file_name"}),
     )
 
-    def _inherit_across_items(self, items):
+    def _margin_exemption(self, items, entries):
+        """Compound margin exemption (v0.4.1): once a split is
+        accepted, the head item must not be clarify-blocked merely
+        because its Top-2 competitor is the queue's own second
+        request -- that competitor is already queued, it is not
+        ambiguity evidence. Exemption is narrow: only when the
+        runner-up intent sits in queue[1:], slots are complete,
+        and absolute confidence clears the execute bar. A third
+        party outside the queue still clarifies; high-risk heads
+        still confirm (needs_confirm untouched)."""
+        if len(items) < 2:
+            return items
+        later_intents = {s.intent for s, _f in items[1:] if s.intent}
+        out = []
+        for i, (sub, flow) in enumerate(items):
+            result = entries[i][1] if i < len(entries) else None
+            candidates = list(getattr(result, "candidates", []) or [])
+            ranked = [c for c in candidates
+                      if c.intent and c.intent != "unknown"]
+            if sub.action == Action.CLARIFY \
+                    and not sub.missing_slots \
+                    and len(ranked) >= 2 \
+                    and ranked[0].intent == sub.intent \
+                    and ranked[1].intent in later_intents \
+                    and ranked[1].intent != sub.intent \
+                    and self.policy.is_ambiguous(candidates) \
+                    and sub.confidence \
+                    >= self.policy.execute_threshold:
+                spec = self.taxonomy.get(sub.intent)
+                if spec is not None and self.policy.needs_confirm(
+                        spec, sub.confidence):
+                    sub.action = Action.CONFIRM
+                    sub.clarify_question = \
+                        f"确认要执行「{spec.label}」吗?"
+                    flow = {"pending_confirm": {
+                        "intent": sub.intent, "slots": sub.slots,
+                        "confidence": sub.confidence}}
+                else:
+                    sub.action = Action.EXECUTE
+                    sub.clarify_question = None
+                    flow = {"last_intent": sub.intent,
+                            "last_slots": sub.slots,
+                            "last_confidence": sub.confidence}
+            out.append((sub, flow))
+        return out
+
+    def _inherit_across_items(self, items, state=None, metadata=None):
         """Slot inheritance across queue items: a later item
         missing a required slot an earlier item already established
         （这单评价五星 -> order_id from the invoice item) inherits it
@@ -329,7 +503,20 @@ class QueueManager:
         action rules: high-risk confirms, confident low-risk
         executes, otherwise it stays clarify with its collecting
         flow updated."""
+        # Unified pool order (v0.4.1): item's own extraction >
+        # earlier queue items (compound-shared, updated below) >
+        # recent_entities (seeded here, lowest).
         pool: dict = {}
+        if isinstance(state, dict):
+            for entity in state.get("recent_entities") or []:
+                if isinstance(entity, dict) and entity.get("type"):
+                    pool[entity["type"]] = entity.get("value")
+        supplied = (metadata or {}).get("context_entities") \
+            if isinstance(metadata, dict) else None
+        if isinstance(supplied, list):
+            for entity in supplied:
+                if isinstance(entity, dict) and entity.get("type"):
+                    pool[entity["type"]] = entity.get("value")
         prior_texts: list[str] = []
         out = []
         for sub, flow in items:
@@ -539,8 +726,60 @@ class QueueManager:
                 items, trace, completed,
                 top_index=1 if len(items) > 1 else 0,
                 in_flight=in_flight, allowed=allowed)
+        # Margin exemption on a queue turn too: the head's runner-up
+        # is already queued behind it, not ambiguity evidence.
+        if single.action == Action.CLARIFY \
+                and not single.missing_slots \
+                and single.intent in {s.intent for s, _f in items}:
+            ranked = [c for c in single.candidates
+                      if c.intent and c.intent != "unknown"]
+            later = {s.intent for s, _f in items if s.intent}
+            if len(ranked) >= 2 \
+                    and ranked[1].intent in later \
+                    and ranked[1].intent != single.intent \
+                    and self.policy.is_ambiguous(single.candidates) \
+                    and single.confidence \
+                    >= self.policy.execute_threshold:
+                spec = self.taxonomy.get(single.intent)
+                if spec is not None and self.policy.needs_confirm(
+                        spec, single.confidence):
+                    single.action = Action.CONFIRM
+                    single.clarify_question = \
+                        f"确认要执行「{spec.label}」吗?"
+                    single.next_state = {"pending_confirm": {
+                        "intent": single.intent,
+                        "slots": single.slots,
+                        "confidence": single.confidence}}
+                else:
+                    single.action = Action.EXECUTE
+                    single.clarify_question = None
         if single.intent == current.intent \
                 or single.intent in clarify_options:
+            # Queue-shared slots survive a progression turn that
+            # restates the intent without its values ("消息发了，
+            # 设提醒吧"): merge the head's established slots under
+            # this turn's, recompute missing, and re-enter policy.
+            if single.intent == current.intent and current.slots:
+                from .slots import missing_required as _missing_req
+                merged = {**current.slots, **single.slots}
+                spec = self.taxonomy.get(single.intent)
+                if spec is not None and merged != single.slots:
+                    single.slots = merged
+                    single.missing_slots = _missing_req(spec, merged)
+                    if not single.missing_slots \
+                            and single.action == Action.CLARIFY \
+                            and single.confidence \
+                            >= self.policy.execute_threshold:
+                        if self.policy.needs_confirm(
+                                spec, single.confidence):
+                            single.action = Action.CONFIRM
+                            single.next_state = {"pending_confirm": {
+                                "intent": single.intent,
+                                "slots": single.slots,
+                                "confidence": single.confidence}}
+                        else:
+                            single.action = Action.EXECUTE
+                        single.clarify_question = None
             updated = SubIntentResult(
                 id=current.id, text=current.text, intent=single.intent,
                 confidence=single.confidence, action=single.action,
