@@ -22,7 +22,7 @@ from typing import Optional
 from ...models import Candidate, RecognitionRequest
 from ...taxonomy import Taxonomy
 from ..base import GRAY_ZONE, LOW_CONFIDENCE, StageResult
-from .common import scoped_specs, seed_fingerprint
+from .common import expand_answers, scoped_specs, seed_fingerprint
 
 _ASCII_WORD = re.compile(r"[a-z0-9]+")
 _CJK_RUN = re.compile(r"[一-鿿]+")
@@ -116,4 +116,7 @@ class BM25Recognizer:
         ]
         decision = GRAY_ZONE if top_score >= self.gray_min_score \
             else LOW_CONFIDENCE
-        return StageResult(candidates=candidates, decision=decision)
+        return StageResult(
+            candidates=candidates, decision=decision,
+            answers=expand_answers(
+                scored, self.top_k, self.gray_min_score))

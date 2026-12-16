@@ -25,7 +25,7 @@ from typing import Any, Callable, Optional
 from ...models import Candidate, RecognitionRequest
 from ...taxonomy import UNKNOWN, Taxonomy
 from ..base import LOW_CONFIDENCE, StageResult
-from .common import scoped_specs, three_state
+from .common import expand_answers, scoped_specs, three_state
 
 DecisionClient = Callable[[Any, dict], dict]
 
@@ -154,5 +154,8 @@ class DecisionModelRecognizer:
             direct_threshold=self.direct_threshold,
             gray_threshold=self.gray_threshold,
             direct_margin=self.direct_margin)
-        return StageResult(candidates=candidates[: self.top_k],
-                           decision=decision, answers=answers)
+        return StageResult(
+            candidates=candidates[: self.top_k], decision=decision,
+            answers={**answers, **expand_answers(
+                [(c.intent, c.confidence) for c in ranked],
+                self.top_k, self.gray_threshold)})

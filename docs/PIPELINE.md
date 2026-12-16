@@ -248,3 +248,46 @@ shadow 与无插件路由逐条一致；469 测试全过（453+16 新增）。
 成本）：不退化证据为 shadow/off 路由恒等（构造保证）+
 Step 1 direct 精度 0.956；切 active 前应先 shadow 跑真实
 流量、用回流日志重标阈值，再决定是否跑三套验收。
+
+## P1 最小补强（2026-12-16，未发版，等批准）
+
+五能力评审 P1/P2 三项只做一项半，防臃肿：队列依赖执行
+明确不做（见下），只补 Top-K 扩容出口与同类实体纠正。
+
+- **Top-K `none_of_above` 出口**：Step 4 LLM 看窄子集时多一个
+  出口——明确请求但子集都不匹配填 `none_of_above`，与
+  `unknown`（闲聊/域外）区分，不再硬选最接近的。粗筛插件
+  契约新增第 5 点：随 Top-K 返回 Rank 6–10 尾巴 + 插件自有
+  `min_score` 阈值（分数跨插件不可比，阈值随尾巴走；
+  embedding/SetFit 用 gray 下限，BM25 用 gray_min_score，
+  决策模型用 gray_threshold）。扩容条件全满足才扩：首轮
+  top 明确 `none_of_above` + Rank 6 原始分达阈值；增量调用
+  只传 Rank 6–10（+ 出口），最多扩 1 次；二次仍
+  `none_of_above` 落 unknown/clarify，不第三次、不回头硬选
+  Top-K；总排名 ≤5（无尾巴）不扩。trace 记
+  `expanded=true/false` 与 `expand_skip_reason`
+  （`rank6_below_threshold` / `candidates_le_5`）。
+  `none_of_above` 是保留名，永不作为结果 intent 泄漏
+  （决策层按 unknown 处理）。
+- **同类实体纠正**：活跃补槽/待确认中，裸类型实体
+  （「后天」「200块」「不是100，是200块」）满足全条件才
+  单槽原子覆盖，零 LLM：槽位类型强锁定（typed/enum/pattern，
+  纯自由文本不锁）、无新意图强动作信号、无缺失同类槽
+  （有则那是补槽不是纠正）、值硬校验过且主导整句（或带
+  显式纠正标记）。待确认中覆盖后重新 confirm，旧的「好」
+  不覆盖新参数。多同类已填槽（出发/结束日期）无标记 →
+  clarify 问哪个、什么都不覆盖；点名（「结束日期改成后天」）
+  只覆盖该槽。trace 记 `slot_overwritten 槽: 旧 -> 新`，
+  来源记 `user_clarify` + raw_span。
+- **队列依赖不做**：框架只输出有序结构化子意图 +
+  `depends_on`/`pending_slots` 标记与未解析占位；依赖解析、
+  DAG 调度、结果映射、事务/回滚归 Agent 规划层。理由同
+  「明确不做」的复杂多轮 DAG——意图识别框架不长成编排器。
+
+验收：扩容四路径（扩成功/ Rank6 未达阈值/ ≤5 不扩/二次
+none 落 unknown）+ 纠正四类（补槽覆盖/待确认重确认/强动作
+阻断/多同类 clarify 与点名覆盖）单测 13 条
+（`tests/test_p1_expand_correction.py`，含异步扩容与 BM25
+尾巴契约），482 测试全过（469+13）。三套 LLM 验收未重跑：
+扩容只在首轮明确 none 时多一次增量调用、纠正是确定性
+Step 0 路径，离线数字待真实日志验证 none 触发率后评估。

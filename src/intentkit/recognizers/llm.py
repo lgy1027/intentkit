@@ -57,7 +57,7 @@ from ..groups import IntentGroup, resolve_groups
 from ..models import Candidate, RecognitionRequest, TraceStep
 from ..multi import request_like
 from ..slots import is_scalar
-from ..taxonomy import UNKNOWN, Taxonomy
+from ..taxonomy import NONE_OF_ABOVE, UNKNOWN, Taxonomy
 from .base import StageResult
 
 ChatFn = Callable[[str, str], str]
@@ -334,8 +334,10 @@ class LLMRecognizer:
         # answering unknown (smart_home validation: negation and
         # injection samples). The fallback then never triggers,
         # because the force-fit looks confident.
-        lines = ["意图列表(仅候选子集;都不明确匹配时填 unknown,"
-                 "不要硬套子集里最接近的):" if restrict_set
+        lines = ["意图列表(仅候选子集;不要硬套子集里最接近的。"
+                 "用户是明确请求、但子集里没有匹配的意图时填 "
+                 "none_of_above;闲聊/知识问答/子集外也无对应动作"
+                 "时填 unknown):" if restrict_set
                  else "意图列表:"]
         for spec in taxonomy.all():
             if restrict_set and spec.name not in restrict_set:
@@ -697,11 +699,12 @@ class LLMRecognizer:
                 and not self._has_explicit_action(request, taxonomy):
             return False
         top = stage.top()
-        if top is None or top.intent == UNKNOWN \
+        if top is None or top.intent in (UNKNOWN, NONE_OF_ABOVE) \
                 or top.confidence < self.routing_fallback_confidence:
             return True
         return any(
-            cand.intent == UNKNOWN and cand.confidence >= 0.30
+            cand.intent in (UNKNOWN, NONE_OF_ABOVE)
+            and cand.confidence >= 0.30
             and top.confidence - cand.confidence < 0.35
             for cand in stage.candidates[1:]
         )
@@ -938,9 +941,11 @@ class LLMRecognizer:
                 name = item.get("intent")
                 if not isinstance(name, str):
                     continue
-                if name != UNKNOWN and name not in taxonomy:
+                if name not in (UNKNOWN, NONE_OF_ABOVE) \
+                        and name not in taxonomy:
                     continue  # hallucinated label -> drop, never propagate
-                if request is not None and name != UNKNOWN \
+                if request is not None \
+                        and name not in (UNKNOWN, NONE_OF_ABOVE) \
                         and not request.allows(name):
                     continue  # whitelist: unreachable, never propagate
                 confidence = item.get("confidence", 0)

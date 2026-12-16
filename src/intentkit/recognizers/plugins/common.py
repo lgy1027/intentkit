@@ -18,6 +18,14 @@ BERT classifier) must honour:
 4. Failure = exception: the engine catches plugin errors and
    downgrades to low_confidence (Step 4 LLM, full scope). A
    coarse-stage fault must never become a recognition failure.
+5. Expand tail (P1 none_of_above): alongside the Top-K candidates
+   the plugin returns ``answers["expand"]`` = Rank K+1..K+5 with
+   raw scores plus its OWN ``min_score`` bar for Rank K+1 (scores
+   are incomparable across plugins, so the bar travels with the
+   tail). The engine expands at most once, only when the Step 4
+   LLM explicitly answers none_of_above on the Top-K subset and
+   Rank K+1 clears the bar; the incremental call sees only the
+   tail. No tail (<= K ranked) means no expansion.
 """
 from __future__ import annotations
 
@@ -111,3 +119,16 @@ def three_state(top_score: float, second_score: float, *,
     if top_score >= gray_threshold:
         return GRAY_ZONE
     return LOW_CONFIDENCE
+
+
+def expand_answers(ranked_pairs, top_k: int, min_score: float) -> dict:
+    """answers["expand"] payload: Rank top_k+1 .. top_k+5 (the
+    default Top-5 -> Rank 6-10) with raw plugin scores, plus the
+    plugin-owned bar Rank top_k+1 must clear for the engine to
+    spend the one incremental LLM call. ``ranked_pairs`` is the
+    full scope-cropped ranking as (intent, raw_score) pairs."""
+    tail = [
+        {"intent": name, "score": round(float(score), 6)}
+        for name, score in ranked_pairs[top_k:top_k + 5]
+    ]
+    return {"expand": {"tail": tail, "min_score": float(min_score)}}

@@ -58,7 +58,7 @@ from .slots import (
     normalize_slots,
     validate_slots,
 )
-from .taxonomy import UNKNOWN, Taxonomy
+from .taxonomy import NONE_OF_ABOVE, UNKNOWN, Taxonomy
 
 CANCEL_PHRASES = ("算了", "取消", "不用了", "不要了", "没事了", "不听了", "不查了")
 # Confirmation replies are matched against the pending intent, never as
@@ -866,7 +866,7 @@ class ContextHandler:
         flow is really a new command (switch/change target), so a
         tie among keyword hints must not hijack the flow."""
         top = stage.top() if stage else None
-        if top is None or top.intent in (exclude, UNKNOWN):
+        if top is None or top.intent in (exclude, UNKNOWN, NONE_OF_ABOVE):
             return None
         if top.confidence < 0.86:
             return None
@@ -1192,6 +1192,198 @@ class ContextHandler:
                     state, spec, prior_slots, missing, confidence)}
         return ContextOutcome(result=result)
 
+    # ------------------------------------- P1 same-type entity correction
+    # Strong new-intent action signal: a correction carrying one of
+    # these is a new command, not a bare entity swap. Politeness /
+    # change markers （帮我/改成/换成） are deliberately absent --
+    # "帮我改成后天" is still a correction.
+    _STRONG_NEW_ACTION = re.compile(
+        r"(查一下|查查|订一下|订张|订个|退掉|退款|打开|关掉|发给|"
+        r"发消息|提醒我|取消订单|搜一下|转给|打电话|买一下|卖掉|"
+        r"删除|分享给|挂号|预约|申请|放一首|放首|绑定|开票|登记|"
+        r"冻结|冻住|挂失|投诉|举报|缴费|交费|顺便|另外|先查|先看|"
+        r"看看|看一下)")
+
+    @staticmethod
+    def _slot_type_key(slot) -> tuple:
+        """Type identity for same-type ambiguity: two date slots
+        collide, a date and a money slot never do; enum slots
+        collide only on the same choice set, pattern slots on the
+        same pattern."""
+        if slot.choices:
+            return ("enum", tuple(slot.choices))
+        if slot.type == "string" and slot.pattern:
+            return ("pattern", slot.pattern)
+        return (slot.type,)
+
+    @staticmethod
+    def _type_locked(slot) -> bool:
+        """Strong type lock: the value's shape alone identifies the
+        slot class (typed / enum / pattern). Plain free-text string
+        slots are NOT locked -- a bare noun could belong anywhere,
+        so they keep the existing change/adjudication paths."""
+        return slot.type != "string" or bool(slot.choices) \
+            or bool(slot.pattern)
+
+    def _entity_correction(self, spec, prior_slots, text, state,
+                           confidence, *, confirm=False):
+        """Same-type entity correction in an active pending /
+        pending-confirm flow （后天 / 不是明天，是后天 / 200块 while
+        another slot is awaited). Deterministic, zero LLM, and
+        deliberately narrow -- ALL must hold:
+
+        - no strong new-intent action signal, no cancel/deny/topic
+          lead-in (those keep their existing paths);
+        - the reply extracts a type-locked value for an ALREADY
+          FILLED slot, different from the current value, hard-valid,
+          and dominating the reply (or behind an explicit
+          correction marker);
+        - no MISSING slot shares that type (then the value is that
+          slot's fill, not a correction);
+        - exactly one filled slot of that type is in play, or the
+          reply names it （结束日期改成后天）: single-slot atomic
+          overwrite, other slots untouched;
+        - multiple filled same-type slots with no marker -> clarify
+          which one, overwrite nothing.
+
+        Returns ContextOutcome or None (fall through unchanged)."""
+        if self._strong_cancel(text) or cancel_kind(text) is not None \
+                or _TOPIC_LEAD.search(text) \
+                or self._STRONG_NEW_ACTION.search(text):
+            return None
+        # Correction segment: extract from after the marker so the
+        # negated old value ("不是明天，是后天") is not re-found.
+        # An explicit correction marker also exempts the deny guard
+        # below: "不是100，是200" corrects, it does not deny.
+        source, marked = text, False
+        segment = _change_segment(text)
+        if segment:
+            source, marked = segment, True
+        else:
+            m = re.search(r"(?:不是|不对|错了)[^，。；;]*[，,]?\s*"
+                          r"(?:而是|是)\s*(.+)$", text)
+            if m:
+                source, marked = m.group(1), True
+        if _normalize_reply(text) in AFFIRM_PHRASES \
+                or (not marked and _is_deny(text, spec, loose=False)):
+            return None
+        detailed = extract_slots_detailed(spec, source, self._now())
+        declared = {s.name: s for s in spec.slots}
+        missing = missing_required(spec, prior_slots)
+        missing_types = {self._slot_type_key(declared[n])
+                         for n in missing if n in declared}
+        compact = _PUNCT.sub("", source)
+        candidates = []  # (slot, value, raw, span)
+        for name, (value, raw, span) in detailed.items():
+            slot = declared.get(name)
+            if slot is None or name not in prior_slots:
+                continue
+            if prior_slots[name] == value or not self._type_locked(slot):
+                continue
+            if self._slot_type_key(slot) in missing_types:
+                continue  # value fills the missing same-type slot
+            if not hard_validate_value(slot, value, self._now()):
+                continue
+            covered = max(span[1] - span[0], 0) if span else 0
+            if not marked and covered < 0.6 * max(len(compact), 1):
+                continue  # entity does not dominate: not a bare swap
+            candidates.append((slot, value, raw, span))
+        if not candidates:
+            return None
+        # Group by type: same-type candidates are one ambiguous
+        # entity; different types in one reply is a multi-slot
+        # change -- not atomic-single, existing paths decide.
+        by_type: dict[tuple, list] = {}
+        for cand in candidates:
+            by_type.setdefault(
+                self._slot_type_key(cand[0]), []).append(cand)
+        if len(by_type) > 1:
+            return None
+        group = next(iter(by_type.values()))
+        # Same-type filled slots the extractor did not surface
+        # (e.g. pattern variants) still count for ambiguity.
+        type_key = self._slot_type_key(group[0][0])
+        same_type_filled = [
+            s for s in spec.slots
+            if s.name in prior_slots and self._type_locked(s)
+            and self._slot_type_key(s) == type_key]
+        named = [c for c in group
+                 if (c[0].display_name and c[0].display_name in text)
+                 or c[0].name in text]
+        if len(same_type_filled) > 1 and len(named) != 1:
+            labels = "还是".join(
+                f"「{s.display_name or s.name}」"
+                for s in same_type_filled)
+            result = build_result(
+                spec=spec, confidence=confidence,
+                action=Action.CLARIFY,
+                candidates=[Candidate(
+                    spec.name, confidence, "state",
+                    "same-type correction ambiguous")],
+                slots=dict(prior_slots), missing=missing,
+                question=f"你说的是{labels}？",
+                source="state",
+                trace=[TraceStep(
+                    "context",
+                    "slot_overwrite_ambiguous "
+                    f"{[s.name for s in same_type_filled]}: "
+                    "clarify, nothing overwritten")],
+                prior_state=state,
+                clarify_text=state.get("origin_text") or ""
+                if isinstance(state, dict) else "")
+            if confirm:
+                # Keep the confirm alive under the question.
+                result.next_state = {
+                    "pending_confirm": {
+                        "intent": spec.name,
+                        "slots": dict(prior_slots),
+                        "confidence": confidence}}
+            elif not missing:
+                result.next_state = {
+                    "active_intent": spec.name,
+                    "slots": dict(prior_slots),
+                    "missing_slots": [],
+                    "awaiting_slot": None,
+                    "confidence": confidence}
+            return ContextOutcome(result=result)
+        slot, value, raw, span = named[0] if named else group[0]
+        old = prior_slots[slot.name]
+        slots = {**prior_slots, slot.name: value}
+        slots, clean_raw = self._clean(spec, slots)
+        if slots.get(slot.name) != value:
+            return None  # validation rejected: never half-apply
+        detail = (f"slot_overwritten {slot.name}: {old!r} -> "
+                  f"{value!r} for {spec.name}")
+        if confirm and not missing_required(spec, slots):
+            # Corrected at confirm: the old yes does not cover the
+            # new value -- re-confirm, never execute directly.
+            result = build_result(
+                spec=spec, confidence=confidence,
+                action=Action.CONFIRM,
+                candidates=[Candidate(spec.name, confidence,
+                                      "state", detail)],
+                slots=slots, missing=[],
+                question=f"确认要执行「{spec.label}」吗?",
+                source="state",
+                trace=[TraceStep("context", detail)],
+                prior_state=state)
+        else:
+            result = self._decide_filled(
+                spec, slots, confidence, state, detail=detail,
+                slots_raw=clean_raw, explicit=True)
+            result.trace.insert(0, TraceStep("context", detail))
+        # Provenance: user-stated correction, span in the reply.
+        idx = text.find(str(raw)) if raw else -1
+        source_entry = {
+            "source": "user_clarify",
+            "raw_span": [idx, idx + len(str(raw))] if idx >= 0
+            else (list(span) if span else None)}
+        result.slot_sources = {
+            **result.slot_sources, slot.name: source_entry}
+        if result.intents:
+            result.intents[0].slot_sources = dict(result.slot_sources)
+        return ContextOutcome(result=result)
+
     # ---------------------------------------------------------- confirm
     def _handle_confirm_gen(self, pending, text, state, request, cache):
         spec = self.taxonomy.get(pending.get("intent"))
@@ -1207,6 +1399,14 @@ class ContextHandler:
         if _is_affirm(text, spec) and not _CHANGE_HINT.search(text):
             return ContextOutcome(result=self._confirmed(
                 spec, prior_slots, prior_raw, state))
+
+        # Same-type entity correction at confirm （后天 / 200块）:
+        # deterministic single-slot overwrite + re-confirm, before
+        # adjudication/probe spend anything on it.
+        corrected = self._entity_correction(
+            spec, prior_slots, text, state, confidence, confirm=True)
+        if corrected is not None:
+            return corrected
 
         # Change / switch / topic / deny all need the probe to tell
         # "算了换成牛肉面" (change) from "算了不订了" (deny) from
@@ -1809,6 +2009,16 @@ class ContextHandler:
             # Explanatory residual （已经交了/他改期了） is a plain
             # cancel even though cancel_kind reads it as switch.
             return ContextOutcome(result=self._cancelled(spec.name))
+
+        # Same-type entity correction while collecting: a bare
+        # type-locked entity for an already-filled slot (no missing
+        # slot of that type, no strong new-action signal) overwrites
+        # that one slot atomically instead of being swallowed as
+        # the awaiting slot's value or sent to adjudication.
+        corrected = self._entity_correction(
+            spec, prior_slots, text, state, confidence)
+        if corrected is not None:
+            return corrected
 
         # Clarify direct-through (P0 lightweight): exactly one
         # missing slot + deterministic rule fill (only that slot)

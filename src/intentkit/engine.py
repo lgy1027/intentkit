@@ -78,6 +78,7 @@ from __future__ import annotations
 import asyncio
 import contextvars
 import copy
+import math
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -159,7 +160,7 @@ from .state import (
     pending_confirm_intents,
     schema_hash,
 )
-from .taxonomy import UNKNOWN, Taxonomy
+from .taxonomy import NONE_OF_ABOVE, UNKNOWN, Taxonomy
 
 # The snapshot serving the current request, set once at recognize
 # entry (owner id + snapshot, so nested calls into another engine
@@ -1998,7 +1999,8 @@ class Engine:
     ) -> RecognitionResult:
         # Step 4: slots + decision policy (on calibrated confidences
         # when a calibrator is configured)
-        candidates = normalize_candidates(stage.candidates)
+        candidates = normalize_candidates(
+            self._none_as_unknown(stage.candidates))
         if request.allowed_intents is not None:
             candidates = [
                 c for c in candidates
@@ -2411,7 +2413,7 @@ class Engine:
                 trace=list(stage.trace),
             )
         return StageResult(
-            candidates=stage.candidates,
+            candidates=self._none_as_unknown(stage.candidates),
             slots={**fast_stage.slots, **stage.slots},
             slots_raw={**fast_stage.slots_raw, **stage.slots_raw},
             trace=list(stage.trace),
@@ -2945,6 +2947,111 @@ class Engine:
             trace=list(fast_stage.trace),
             answers=fast_stage.answers), False, None
 
+
+    # --------------------------------------- P1 none_of_above expand
+    @staticmethod
+    def _none_as_unknown(candidates):
+        """none_of_above is a Step 4 subset exit, never a result
+        intent: anywhere past the expansion decision it reads as
+        UNKNOWN (policy then clarifies/falls back, never executes)."""
+        return [
+            Candidate(UNKNOWN, c.confidence, c.source, c.evidence,
+                      dict(c.slots or {}))
+            if c.intent == NONE_OF_ABOVE else c
+            for c in candidates or []]
+
+    def _expand_tail(self, request, coarse_stage, restrict, stage,
+                     trace):
+        """Expansion decision after the first narrow Step 4 call.
+
+        Returns the Rank 6-10 tail intent list when ALL hold: the
+        LLM top candidate is explicitly none_of_above, the coarse
+        plugin supplied a tail (total ranked > Top-K; <=5 ranked
+        never expands), and Rank 6 raw score clears the plugin's
+        own min_score bar. Otherwise None, with the skip reason in
+        trace. At most one expansion per turn -- the caller never
+        re-enters this for the second call."""
+        top = stage.top() if isinstance(stage, StageResult) else None
+        if top is None or top.intent != NONE_OF_ABOVE:
+            return None
+        expand = (coarse_stage.answers or {}).get("expand") \
+            if isinstance(coarse_stage, StageResult) else None
+        tail, min_score = [], None
+        if isinstance(expand, dict):
+            raw_tail = expand.get("tail")
+            if isinstance(raw_tail, list):
+                seen = set(restrict or [])
+                for item in raw_tail[:5]:
+                    if not isinstance(item, dict):
+                        continue
+                    name, score = item.get("intent"), item.get("score")
+                    if not isinstance(name, str) or name in seen \
+                            or name not in self.taxonomy \
+                            or not request.allows(name):
+                        continue
+                    if isinstance(score, bool) or not isinstance(
+                            score, (int, float)) \
+                            or not math.isfinite(score):
+                        continue
+                    seen.add(name)
+                    tail.append((name, float(score)))
+            raw_min = expand.get("min_score")
+            if isinstance(raw_min, (int, float)) \
+                    and not isinstance(raw_min, bool) \
+                    and math.isfinite(raw_min):
+                min_score = float(raw_min)
+        if not tail:
+            # Empty tail from a contract-honouring plugin means
+            # total ranked <= Top-K (<=5 by default); a plugin
+            # that supplies no expand payload at all is distinct.
+            reason = "candidates_le_5" if isinstance(expand, dict) \
+                else "no_expand_tail"
+            trace.append(TraceStep(
+                "step4",
+                "none_of_above expanded=false "
+                f"expand_skip_reason={reason}"))
+            return None
+        if min_score is None or tail[0][1] < min_score:
+            trace.append(TraceStep(
+                "step4",
+                "none_of_above expanded=false "
+                "expand_skip_reason=rank6_below_threshold "
+                f"rank6={tail[0][0]} score={tail[0][1]:.4f} "
+                f"min_score={min_score}"))
+            return None
+        names = [name for name, _score in tail]
+        trace.append(TraceStep(
+            "step4",
+            f"none_of_above expanded=true tail={names} "
+            f"rank6_score={tail[0][1]:.4f} min_score={min_score:.4f}"))
+        return names
+
+    def _expand_result(self, stage, tail, trace):
+        """Second (incremental) call result, fenced to the tail:
+        candidates outside Rank 6-10 / unknown / none_of_above are
+        dropped; a second none_of_above lands as UNKNOWN (clarify/
+        fallback downstream), never a third call, never a forced
+        pick from the first Top-K."""
+        if not isinstance(stage, StageResult):
+            stage = StageResult()
+        trace += list(stage.trace)
+        allowed = set(tail) | {UNKNOWN, NONE_OF_ABOVE}
+        candidates = [c for c in stage.candidates
+                      if c.intent in allowed]
+        top = candidates[0] if candidates else None
+        if top is not None and top.intent == NONE_OF_ABOVE:
+            trace.append(TraceStep(
+                "step4",
+                "expanded=true second none_of_above; unknown"))
+        if not candidates:
+            candidates = [Candidate(
+                UNKNOWN, 0.90, "step4",
+                "none_of_above expansion found nothing")]
+        return StageResult(
+            candidates=self._none_as_unknown(candidates),
+            slots=stage.slots, slots_raw=stage.slots_raw,
+            trace=list(stage.trace), answers=stage.answers)
+
     def _recognize_backend(
         self, request: RecognitionRequest, trace: list[TraceStep]
     ) -> StageResult:
@@ -3012,6 +3119,7 @@ class Engine:
         if decided:
             return fast_stage
         restrict = None
+        coarse_stage = None
         if self._coarse_enabled(request):
             start = time.perf_counter()
             try:
@@ -3023,6 +3131,7 @@ class Engine:
             except Exception as exc:
                 decision, coarse, restrict, stepc = \
                     self._coarse_stage(request, trace, error=exc)
+            coarse_stage = coarse
             trace[-1].latency_ms = round(
                 (time.perf_counter() - start) * 1000, 2)
             if decision == DIRECT_HIT:
@@ -3045,6 +3154,24 @@ class Engine:
                 f"backend error: {type(exc).__name__}; using fast-path candidates",
             ))
             return fast_stage
+        if restrict and coarse_stage is not None:
+            tail = self._expand_tail(
+                request, coarse_stage, restrict, stage, trace)
+            if tail:
+                # Incremental call: ONLY Rank 6-10 (+ the
+                # none_of_above exit in the subset prompt).
+                try:
+                    stage = self._expand_result(
+                        self._recognize_narrow(request, tail),
+                        tail, trace)
+                except Exception as exc:
+                    trace.append(TraceStep(
+                        "step4",
+                        f"expanded=true expand error: "
+                        f"{type(exc).__name__}; unknown"))
+                    stage = StageResult(candidates=[Candidate(
+                        UNKNOWN, 0.90, "step4",
+                        "none_of_above expansion failed")])
         return self._merge_backend_stage(fast_stage, stage, trace, start)
 
     async def _recognize_backend_async(
@@ -3120,6 +3247,7 @@ class Engine:
         if decided:
             return fast_stage
         restrict = None
+        coarse_stage = None
         if self._coarse_enabled(request):
             start = time.perf_counter()
             try:
@@ -3134,6 +3262,7 @@ class Engine:
             except Exception as exc:
                 decision, coarse, restrict, stepc = \
                     self._coarse_stage(request, trace, error=exc)
+            coarse_stage = coarse
             trace[-1].latency_ms = round(
                 (time.perf_counter() - start) * 1000, 2)
             if decision == DIRECT_HIT:
@@ -3165,6 +3294,31 @@ class Engine:
                 f"backend error: {type(exc).__name__}; using fast-path candidates",
             ))
             return fast_stage
+        if restrict and coarse_stage is not None:
+            tail = self._expand_tail(
+                request, coarse_stage, restrict, stage, trace)
+            if tail:
+                try:
+                    stage = self._expand_result(
+                        await asyncio.wait_for(
+                            self._call_recognizer_async(
+                                request, restrict_to=tail), timeout),
+                        tail, trace)
+                except asyncio.TimeoutError:
+                    trace.append(TraceStep(
+                        "step4",
+                        "expanded=true expand timeout; unknown"))
+                    stage = StageResult(candidates=[Candidate(
+                        UNKNOWN, 0.90, "step4",
+                        "none_of_above expansion timed out")])
+                except Exception as exc:
+                    trace.append(TraceStep(
+                        "step4",
+                        f"expanded=true expand error: "
+                        f"{type(exc).__name__}; unknown"))
+                    stage = StageResult(candidates=[Candidate(
+                        UNKNOWN, 0.90, "step4",
+                        "none_of_above expansion failed")])
         return self._merge_backend_stage(fast_stage, stage, trace, start)
 
     async def _call_recognizer_async(

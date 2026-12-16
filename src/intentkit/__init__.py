@@ -45,9 +45,9 @@ from .state import (
     InMemoryReplayGuard,
     ReplayGuard,
 )
-from .taxonomy import UNKNOWN, Taxonomy
+from .taxonomy import NONE_OF_ABOVE, UNKNOWN, Taxonomy
 
-__version__ = "0.6.0"
+__version__ = "0.6.1"
 
 __all__ = [
     "Action",
@@ -66,6 +66,7 @@ __all__ = [
     "LogSink",
     "MaskFn",
     "META_IMPORT_WARNINGS",
+    "NONE_OF_ABOVE",
     "NamespaceNotFoundError",
     "Outcome",
     "RecognitionRequest",
