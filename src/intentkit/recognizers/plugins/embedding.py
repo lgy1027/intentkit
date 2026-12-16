@@ -34,8 +34,8 @@ from ...models import Candidate, RecognitionRequest
 from ...taxonomy import Taxonomy
 from ..base import LOW_CONFIDENCE, StageResult
 from .common import (
-    clean_query, scoped_specs, seed_fingerprint, seed_texts,
-    three_state)
+    clean_query, expand_answers, scoped_specs, seed_fingerprint,
+    seed_texts, three_state)
 
 EmbedFn = Callable[[list[str]], list[list[float]]]
 
@@ -153,4 +153,8 @@ class EmbeddingRecognizer:
             direct_threshold=self.direct_threshold,
             gray_threshold=self.gray_threshold,
             direct_margin=self.direct_margin)
-        return StageResult(candidates=candidates, decision=decision)
+        return StageResult(
+            candidates=candidates, decision=decision,
+            answers=expand_answers(
+                [(c.intent, c.confidence) for c in ranked],
+                self.top_k, self.gray_threshold))

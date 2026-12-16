@@ -20,6 +20,12 @@ from .normalize import SLOT_TYPES
 from .slots import check_pattern
 
 UNKNOWN = "unknown"
+# Step 4 narrow-subset exit (P1): the request is real but none of
+# the Top-K subset matches -- distinct from UNKNOWN (chitchat /
+# out-of-domain). Only offered when the LLM sees a narrowed subset;
+# the engine may expand once to Rank 6-10, else it lands as
+# UNKNOWN. Reserved like UNKNOWN: never a real intent name.
+NONE_OF_ABOVE = "none_of_above"
 _RISK_LEVELS = ("low", "medium", "high")
 
 
@@ -126,7 +132,8 @@ class Taxonomy:
         # bad regexes fail here with the intent named, not per-request.
         if not isinstance(spec, IntentSpec):
             raise ValueError(f"expected IntentSpec, got {type(spec).__name__}")
-        if not isinstance(spec.name, str) or not spec.name or spec.name == UNKNOWN:
+        if not isinstance(spec.name, str) or not spec.name \
+                or spec.name in (UNKNOWN, NONE_OF_ABOVE):
             raise ValueError(f"invalid intent name: {spec.name!r}")
         if spec.name in self._intents:
             raise ValueError(f"duplicate intent: {spec.name}")

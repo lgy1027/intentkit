@@ -62,7 +62,7 @@ from ...feedback import build_router_log_entry
 from ...models import Candidate, RecognitionRequest, TraceStep
 from ...taxonomy import Taxonomy
 from ..base import DIRECT_HIT, GRAY_ZONE, LOW_CONFIDENCE, StageResult
-from .common import clean_query, scoped_specs, three_state
+from .common import clean_query, expand_answers, scoped_specs, three_state
 
 ARTIFACT_SCHEMA_VERSION = 1
 ROUTER_MODES = ("off", "shadow", "active")
@@ -490,11 +490,16 @@ class SetFitRecognizer:
             live_hash=live_hash, manifest_hash=manifest_hash,
             hash_match=hash_match, start=start,
             raw_decision=raw_decision,
-            model_version=manifest.get("model_version"))
+            model_version=manifest.get("model_version"),
+            expand=expand_answers(
+                [(intent, p) for p, intent in ranked],
+                self.top_k,
+                float(thresholds["gray_threshold"]))["expand"])
 
     def _finish(self, request, decision, candidates, *, mode, status,
                 live_hash, manifest_hash, hash_match, start,
-                raw_decision, error=None, model_version=None):
+                raw_decision, error=None, model_version=None,
+                expand=None):
         latency_ms = (time.perf_counter() - start) * 1000
         info = {
             "status": status,
@@ -533,5 +538,8 @@ class SetFitRecognizer:
                     mask_fn=self._mask_fn, error=error))
             except Exception:
                 pass  # logging must never break recognition
+        answers = {"setfit": info}
+        if expand is not None:
+            answers["expand"] = expand
         return StageResult(candidates=candidates, decision=decision,
-                           answers={"setfit": info}, trace=trace)
+                           answers=answers, trace=trace)

@@ -3,6 +3,25 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循语义化版本。0.x 阶段 API 可能有破坏性变更，会在此标注。
 
+## [0.6.1] - 2026-12-16
+
+P1 最小补强（Gemini 定稿）：只补一项半，防臃肿。
+
+- **Top-K `none_of_above` 扩容出口**：Step 4 窄子集 LLM 可明确
+  回答「都不匹配」；Rank 6 原始分达插件自有阈值才增量扩容
+  一次（只传 Rank 6–10），二次仍 none 落 unknown/clarify，
+  总排名 ≤5 不扩；trace 记 `expanded`/`expand_skip_reason`。
+  粗筛插件契约新增扩容尾巴（embedding/BM25/SetFit/决策模型）。
+- **同类实体纠正**：补槽/待确认中裸类型实体单槽原子覆盖
+  （类型强锁定 + 无强动作信号 + 无缺失同类槽），待确认覆盖
+  后重新 confirm；多同类无标记 clarify 不覆盖。trace 记
+  `slot_overwritten`。
+- **队列依赖执行明确不做**：只输出有序子意图 +
+  `depends_on`/`pending_slots` 标记，DAG 调度/结果映射/事务
+  归 Agent 规划层（文档边界注明）。
+- 验收：新增 13 条单测，482 测试全过。详见
+  `docs/PIPELINE.md` P1 节。
+
 ## [0.6.0] - 2026-12-16
 
 SetFit 前置路由落地（计划第 1–4 步）：真 SetFit 实测

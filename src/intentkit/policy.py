@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from typing import Optional
 
 from .models import Action, Candidate, IntentSpec
-from .taxonomy import UNKNOWN
+from .taxonomy import NONE_OF_ABOVE, UNKNOWN
 
 
 @dataclass
@@ -59,7 +59,7 @@ class DecisionPolicy:
         """Top two real intents too close to call (audit #9: the engine
         uses this to save disambiguation state and to ask about the
         ambiguity before asking about missing slots)."""
-        ranked = [c for c in candidates if c.intent != UNKNOWN]
+        ranked = [c for c in candidates if c.intent not in (UNKNOWN, NONE_OF_ABOVE)]
         if len(ranked) < 2:
             return False
         top = ranked[0]
@@ -87,7 +87,7 @@ class DecisionPolicy:
         it (audit #13): unknown only wins when it beats the best real
         intent by at least the margin threshold; a near-tie adopts the
         real intent and lets the normal bars decide."""
-        ranked = [c for c in candidates if c.intent != UNKNOWN]
+        ranked = [c for c in candidates if c.intent not in (UNKNOWN, NONE_OF_ABOVE)]
         if not ranked or spec is None:
             return self.fallback_action, None, []
 
@@ -101,7 +101,7 @@ class DecisionPolicy:
             return spec.label if spec is not None and intent == spec.name else intent
 
         unknown_conf = max(
-            (c.confidence for c in candidates if c.intent == UNKNOWN),
+            (c.confidence for c in candidates if c.intent in (UNKNOWN, NONE_OF_ABOVE)),
             default=None,
         )
         if (

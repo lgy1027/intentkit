@@ -799,7 +799,9 @@ GC。同 ns 的 reload/rollback 持 per-ns 写锁串行化。
   去北京的天气，顺便订机票」的明天/北京）由队列推进时同名/
   槽名族唯一值继承补齐，补齐后高风险仍 confirm。
 - **依赖**：槽位依赖（"订最便宜的那班"）标 `depends_on` +
-  `pending_slots`，框架只标记排队、不解析依赖；Agent 执行完前置项
+  `pending_slots`，框架只标记排队、不解析依赖；队列依赖执行
+  明确不做——依赖解析、DAG 调度、结果映射、事务/回滚归 Agent
+  规划层，框架只输出有序结构化子意图与未解析占位。Agent 执行完前置项
   后用 `metadata={"queue_fill": {子意图id: {槽位: 值}}}` 注入结果，
   或让用户在追问时回答。队列状态在 `next_state["queue"]` 里，
   HMAC 签名整体覆盖。
