@@ -1,9 +1,13 @@
 # intentkit 对接说明:把意图层接进你的 Agent
 
-适用版本:**0.3.0**(Python ≥ 3.10,核心零依赖)。
+适用版本:**0.6.1**(Python ≥ 3.10,核心零依赖)。
 本文面向把 intentkit 接进自有 Agent / 语音助手 / 垂域系统的开发者,
 讲清四件事:对接全流程、运行时契约、意图→工具映射表、四种集成形态,
 最后是 Hermes / OpenClaw 接入与生产上线清单。
+接口签名与字段契约以 [API.md](API.md) 为准,本文讲对接方法;
+运行时是六步级联流水线(会话短路 → 精确规则 → 粗筛 Top-K →
+分层抽参 → LLM 只看 Top-K 兜底 → 执行门,LLM 只兜底),
+定稿与实测见 [PIPELINE.md](PIPELINE.md)。
 
 先划清边界,后面所有设计都从这条边界来:
 
@@ -34,8 +38,8 @@ callable / dict。
 
 ```
 离线准备(接入时一次,之后迭代)     装配(进程启动时)
-  定意图清单 → 生成 intents.json     选后端(规则 / 规则+LLM)
-  → 补示例/槽位/风险 → 写映射表  →   Engine(taxonomy, recognizer, ...)
+  定意图清单 → 生成 intents.json     选后端(规则 / 规则+LLM 兜底
+  → 补示例/槽位/风险 → 写映射表  →   + 可选粗筛插件)Engine(...)
   → 标注评估集 → 跑评估达标
                                         │
 运行时(每轮对话)                        ▼
@@ -45,6 +49,7 @@ callable / dict。
                                         │
 上线闭环                                ▼
   记录日志 → 筛疑似错误 → 人工标注 → 合并评估集 → 回灌示例 → 再评估
+  (含 SetFit router_decision:shadow 分歧标注后重训产物包)
 ```
 
 流程图版见 [USAGE.md](USAGE.md);下面是每步的对接要点。
@@ -109,7 +114,8 @@ def chat_fn(system_prompt: str, user_prompt: str) -> str:
 
 engine = Engine(
     Taxonomy.load("intents.json"),
-    recognizer=LLMRecognizer(chat_fn),   # 不传 = 纯规则后端,零成本零依赖
+    recognizer=LLMRecognizer(chat_fn),   # LLM 只兜底;不传 = 纯规则,零成本零依赖
+    # coarse_retriever=SetFitRecognizer("artifacts/setfit-v1"),  # 可选第 2 步粗筛,见下
     state_secret=os.environ.get("INTENTKIT_STATE_SECRET") or None,
     backend_timeout=3.0,                 # 仅异步路径生效,见 §6.2
 )
@@ -117,10 +123,20 @@ engine = Engine(
 
 装配期要定的事:
 
-- **后端**:规则快通道(确定性指令,毫秒级)永远在;主后端默认 LLM。
-  纯规则适合指令集封闭的场景;意图几十个、说法开放时主力是 LLM,
-  规则档定位是高频意图的成本/延迟优化(八场景验证的诚实边界见
+- **后端**:六步级联里规则快通道(确定性指令,毫秒级)永远在,
+  LLM 只在第 4 步看粗筛后的 Top-K 兜底,不再是主判官。
+  纯规则适合指令集封闭的场景;意图几十个、说法开放时靠
+  粗筛 + LLM 兜底,规则档定位是高频意图的成本/延迟优化
+  (八场景验证的诚实边界见
   [VALIDATION-8-SCENARIOS.md](VALIDATION-8-SCENARIOS.md))。
+- **粗筛插件(可选,第 2 步)**:`coarse_retriever=` 注入
+  SetFit / embedding / BM25 / 决策模型(同接口,三态结论与
+  阈值归插件,引擎只许单向降级;契约见 [API.md](API.md)
+  §5.2)。作用域内工具 ≤10 时整级跳过,不用为小工具集
+  上插件。SetFit 走 `intentkit[setfit]` extra + 产物包
+  (manifest 含 `toolset_hash` 绑定,hash 漂移自动降 gray),
+  `router_mode` 默认 shadow——先影子跑真实流量、重标阈值
+  再切 active,不要一上来就 active。
 - **策略**:默认 `DecisionPolicy` 高风险一律 confirm。预授权部署
   (用户已明确授权自动执行)才考虑
   `DecisionPolicy(high_risk_always_confirm=False)`。
@@ -154,9 +170,13 @@ else:                                        # fallback
     reply = general_llm_reply(text, result)  # 兜底:通用模型/默认话术
 ```
 
-框架内每轮固定四步:上下文检查(待确认/待填槽/取消/改口/指代,
-不调模型)→ 规则快通道 → 主后端 → 决策策略。所以补槽、确认这类
-轮次不花模型调用,"想听歌"→"晴天"第二轮是纯上下文处理。
+框架内每轮固定六步:会话短路+作用域裁剪(待确认/待填槽/取消/
+改口/指代,不调模型)→ 精确规则 → 粗筛 Top-K(可插拔,≤10 个
+工具跳过)→ 定工具后分层抽参 → LLM 只看 Top-K 兜底(答
+`none_of_above` 且 Rank 6 达插件门槛时扩容一次)→ 执行门。
+所以补槽、确认这类轮次不花模型调用,"想听歌"→"晴天"第二轮
+是纯上下文处理;合成集上零 LLM 轮次占 61.6%(v0.5.0 验收,
+回归基线口径)。
 
 ### 1.4 上线闭环
 
@@ -174,7 +194,12 @@ else:                                        # fallback
    `merge_into_dataset` / `apply_enrich_candidates` 串起这条流水线,
    完整代码见 README「日志回流闭环」节。合并后 accuracy 先降是正常
    的——新增样本正是昨天的错误,价值在于它们从此可见地回归。
-4. **置信度校准**(可选):各后端原始分数不是概率。标注集够大后用
+4. **SetFit 影子回流**(用了粗筛插件时):`router_decision`
+   记录与识别日志同流(`AsyncJsonlLogSink` 非阻塞写入),
+   shadow 分歧样本标注后重训产物包、重标阈值,再切
+   `router_mode="active"`;工具集变更后旧产物包 hash 漂移
+   自动降 gray,重训纳入 CI(见 [API.md](API.md) §6)。
+5. **置信度校准**(可选):各后端原始分数不是概率。标注集够大后用
    `intentkit.tools.calibration.fit_calibrator` 拟合 Platt 校准,
    `Engine(calibrator=...)` 后策略层看到的是校准后置信度。
 
@@ -732,8 +757,15 @@ def pre_llm_call(ctx):                    # 或 before_prompt_build(ctx)
 ### 6.4 成本控制:快通道与两级路由
 
 每轮成本结构:上下文轮次(补槽/确认/取消)不调模型;规则快
-通道命中的确定性指令不调模型;其余每轮一次主后端调用。
+通道命中的确定性指令不调模型;粗筛 direct 命中的不调模型;
+只有灰区轮次花一次 LLM 兜底调用,且只带 Top-K 的 schema。
 控制手段按性价比排序:
+
+- [ ] **粗筛前置 + shadow 先行**:工具数几十个时上 SetFit
+  (或 embedding/BM25)粗筛把 LLM 调用压到灰区;先
+  `router_mode="shadow"` 用真实日志重标阈值再切 active。
+  合成集标定点(direct 0.25 / gray 0.10 / margin 0.05)
+  不能直接当生产阈值。
 
 - [ ] **规则快通道覆盖高频意图**:示例/关键词补得越准,落到
   LLM 的比例越低。enrichment 的分级门禁(`rule_fast_path`
@@ -805,6 +837,10 @@ def pre_llm_call(ctx):                    # 或 before_prompt_build(ctx)
 ## 相关文档
 
 - [README](../README.md) — 契约、意图定义格式、后端与评估细节
+- [API.md](API.md) — 接口文档:签名与字段契约以它为准
+- [PIPELINE.md](PIPELINE.md) — 六步级联定稿、插件契约与实测
+- [DESIGN.md](DESIGN.md) — 设计文档与 ADR
+- [FEATURES.md](FEATURES.md) — 按能力逐项的特性说明
 - [USAGE.md](USAGE.md) — 使用流程图(离线→装配→运行时→闭环)
 - [mcp-adapter.md](mcp-adapter.md) — MCP stdio 适配器专篇
 - [MULTI-INTENT.md](MULTI-INTENT.md) — 多意图拆分、队列与残余探针

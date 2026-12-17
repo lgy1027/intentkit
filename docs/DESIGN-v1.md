@@ -1,5 +1,8 @@
 # intentkit 设计 v1
 
+> 历史记录：v1 设计稿，已被 DESIGN.md 取代，为当时快照，不随版本更新；现状见 [PIPELINE.md](PIPELINE.md) 与 [API.md](API.md)。
+
+
 通用意图识别框架:服务通用 Agent、语音助手、垂域 Agent。
 框架通用,场景差异只落在配置和数据上,不落在代码上。
 

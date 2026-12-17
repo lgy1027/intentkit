@@ -548,6 +548,27 @@ print(apply_enrich_candidates(taxonomy, enrich_candidates(rows)).to_dict())
 价值在于它们从此可见地回归,而不是静默复发。未人工确认的
 预填行不会进 enrich 候选(拿模型自己的猜测当示例教不了它)。
 
+### 链路追踪查看器
+
+回流日志不用对着 JSONL 肉眼排障:[tools/trace_viewer.html](tools/trace_viewer.html)
+是零依赖单文件页面,浏览器直接打开,把 `JsonlLogSink` /
+`AsyncJsonlLogSink` 写出的 JSONL 拖进去(或粘贴)即可本地渲染,
+不上传、不联网、不进默认包依赖。识别(`recognition`)、粗筛
+(`router_decision`)、反馈(`feedback`)三种记录混排在一个文件里
+也能看。
+
+左侧列表可按文本/意图/id/session 搜索,按记录类型与状态
+(action / decision / outcome)过滤,按时间或耗时排序,每页
+100 条;顶部有条数与平均/P95 耗时。点开一条,右侧详情依次是:
+决策摘要(意图/动作/槽位,或粗筛结论/hash 是否漂移)、六步
+链路瀑布(每步 trace 的耗时条,慢步橙色,未命中的步灰显)、
+候选排名与阈值分差(Top1/Top2/margin;粗筛记录对照默认标定
+阈值 direct ≥ 0.25、margin ≥ 0.05、gray ≥ 0.10 给参考线,
+实际阈值以产物包 manifest 为准)、`none_of_above` 扩容对比
+(扩容尾巴候选、未扩容原因、二次仍 none)、同类实体纠正
+`slot_overwritten` 高亮,以及可折叠复制的 Raw JSON。
+页面内置一份示例数据,没日志时先点「载入示例数据」看效果。
+
 ## 八场景验证(真实规模)
 
 为验证"换工具不失效",做了八个真实形态场景的端到端验证:电商客服、
@@ -756,6 +777,7 @@ deprecated 名字:新项目,当前名字与格式就是唯一名字与格式。
 - [docs/INTEGRATION.md](docs/INTEGRATION.md) — 对接说明:映射表、四种集成形态、Hermes/OpenClaw、生产清单
 - [docs/DESIGN-v1.md](docs/DESIGN-v1.md) — 设计 v1:契约、定义格式、流程、里程碑
 - [docs/USAGE.md](docs/USAGE.md) — 使用说明:安装、定义意图、装配、action 处理、换工具、评估回流、FAQ
+- [docs/API.md](docs/API.md) — 接口文档:北向 API、配置参考、插件 SPI、产物包、日志格式、错误与降级
 - [docs/VALIDATION-8-SCENARIOS.md](docs/VALIDATION-8-SCENARIOS.md) — 八场景验证与修复复测报告
 - [docs/MULTI-TURN-ATTRIBUTION.md](docs/MULTI-TURN-ATTRIBUTION.md) — 多轮失败归因与 v0.4 基线
 - [docs/BENCHMARK-FC.md](docs/BENCHMARK-FC.md) — 与原生 Function Calling 的公平基准

@@ -1,0 +1,441 @@
+# intentkit 接口文档
+
+版本 0.6.1 · Python ≥ 3.10 · 核心零依赖 · MIT
+
+一句话进来，结构化决策出去：调哪个工具、参数是什么、能不能直接执行。
+用法叙事见 [USAGE.md](USAGE.md)，设计见 [PIPELINE.md](PIPELINE.md)。
+
+**术语**（全文统一）
+
+| 词 | 含义 |
+|---|---|
+| 意图 intent | 用户想干什么，对应一个可路由动作 |
+| 槽位 slot | 意图的参数，如城市、金额 |
+| 工具 tool | 系统怎么干，定义在框架外，意图用 `tool` 字段指向它 |
+| 粗筛 | 流水线第 2 步：把候选从全部工具缩小到 Top-K |
+| 北向 / 南向 | 接入方调用框架 / 框架调用接入方的后端与插件 |
+
+两条总原则：**配置错误大声失败**（装配期抛异常），**运行期故障显式降级**
+（trace 记录、不崩轮次、不误执行）。详见 §7。
+
+---
+
+## 1. 快速开始
+
+安装（PyPI 上的 `intentkit` 是另一个项目，勿装）：
+
+```bash
+pip install git+https://github.com/lgy1027/intentkit.git
+pip install "intentkit[setfit] @ git+https://github.com/lgy1027/intentkit.git"  # 可选：SetFit 粗筛
+```
+
+最小对接（工具清单导入 → 装配 → 逐轮识别）：
+
+```python
+from intentkit import Action, Engine, LLMRecognizer, import_tools
+
+taxonomy = import_tools(TOOLS)                 # 工具清单 -> 意图定义
+engine = Engine(taxonomy, recognizer=LLMRecognizer(chat_fn))
+
+state = None
+while True:
+    result = engine.recognize(user_text, state=state)
+    state = result.next_state                  # 无条件存回，下一轮传回
+    if result.action is Action.EXECUTE:
+        run_tool(taxonomy.get(result.intent).tool, result.slots)
+    elif result.action in (Action.CLARIFY, Action.CONFIRM):
+        send_to_user(result.clarify_question)   # 追问 / 确认，等下一轮
+    else:                                      # FALLBACK / HUMAN
+        fallback(user_text)
+```
+
+`chat_fn(system_prompt, user_prompt) -> str` 是你包的任意聊天模型
+（`temperature=0`，原样返回文本）；框架负责拼 prompt 和解析。
+不传 `recognizer` 即纯规则模式。语音助手在前面加 ASR、后面加 TTS，
+中间这段不变。
+
+---
+
+## 2. 核心概念
+
+**六步级联**（每步能定就短路退出，定不了往后交）：
+
+```
+0 会话短路   待确认/补槽/取消/改口，零模型
+1 精确规则   示例/正则/关键词无歧义命中
+2 粗筛 Top-K 插件缩小候选（≤10 个工具整级跳过）
+3 槽位抽取   工具已定，只对单 schema 抽参
+4 LLM 兜底   只在 Top-K 内选工具+填参
+5 确认门     高风险一律先确认
+```
+
+**三个边界**：框架通用，场景差异只在配置数据；意图定义在框架里、
+工具定义在外面；框架无状态，会话状态由接入方存取，工具执行归接入方。
+
+**action 五值**——接入方只需按它分流：
+
+| 值 | 含义 | 做什么 |
+|---|---|---|
+| `execute` | 置信足够、槽位齐全 | 用 `slots` 填工具参数执行。**只有它能调工具** |
+| `clarify` | 歧义或缺槽 | 发 `clarify_question`，下一轮回复带 state 再识别 |
+| `confirm` | 听懂但高风险 | 发确认问题；下一轮「好/算了」框架自己解析 |
+| `fallback` | unknown / 低置信 | 通用 LLM 或引导换说法。**不要凭 `intent` 执行** |
+| `human` | 转人工 | text/intent/slots/历史交坐席 |
+
+---
+
+## 3. 北向 API
+
+### 3.1 意图定义
+
+一个 taxonomy = 一个场景的全部配置。两种来源：工具清单导入（推荐），
+或手写 JSON。
+
+```python
+from intentkit import Taxonomy, import_tools
+
+taxonomy = import_tools(tools, name="", version="")  # MCP/OpenAI/plain 三种工具形状可混排
+taxonomy = Taxonomy.load("intents.json")             # 或 from_dict({...})
+taxonomy.get("play_music"); taxonomy.names(); len(taxonomy)
+```
+
+导入映射：工具名归一化为意图名（`music.play` → `music_play`），
+`required` 参数 → 必填槽，枚举/类型/约束透传，`tool` 保留原名。
+产物是骨架：危险工具人工把 `risk` 改 `"high"`，再补示例/关键词
+（原地改后调 `taxonomy.touch()`）。畸形 schema 逐项修复并记入
+`spec.metadata["import_warnings"]`，不静默。
+
+意图与槽位字段见附录 A。未知字段、重名、保留名（`unknown` /
+`none_of_above`）、非法 `risk`/槽类型/正则都是加载错误（`ValueError`）。
+
+### 3.2 装配 Engine
+
+```text
+Engine(taxonomy, recognizer=None, policy=None, coarse_retriever=None, ...)
+```
+
+常用参数（全表见 §4）：
+
+- `recognizer`：主后端，常用 `LLMRecognizer(chat_fn)`；不传 = 纯规则。
+- `coarse_retriever`：第 2 步粗筛插件（§5.2）；工具数 < 11 时整级跳过。
+- `policy`：`DecisionPolicy` 决策阈值；默认是未校准占位值，上线前用标注集定线。
+- `state_secret`：state 经过不可信通道（HTTP 体、前端回传）时必须设。
+- `log_sink` / `mask_fn`：日志回流与脱敏（§6.2），默认关。
+
+一个 Engine 可并发 `recognize()`（前提：后端/插件自身线程安全）；
+注册表是不可变快照，热更新换指针不撕裂在飞请求。
+
+### 3.3 识别 recognize
+
+```text
+result = engine.recognize(text, history=None, state=None, metadata=None,
+                          allowed_intents=None, namespace=None)
+result = await engine.recognize_async(text, state=None, timeout=None, ...)
+```
+
+| 参数 | 说明 |
+|---|---|
+| `text` | 用户输入，超 `max_text_chars`（默认 2000）截断并在 trace 注明 |
+| `history` | `[{"role", "content"}]`，可选 |
+| `state` | 上轮 `next_state`；首轮 `None` |
+| `metadata` | 透传；`session_id` 进日志，`context_entities` 供指代解析，`queue_fill` 注入依赖槽 |
+| `allowed_intents` | 本轮白名单（RBAC/流程阶段）；名单外不可达，含未知名字抛 `ValueError` |
+| `namespace` | 路由到已注册空间（§3.5）；未注册抛 `NamespaceNotFoundError` |
+| `timeout` | 仅异步版主后端超时；超时降级规则候选，不抛异常 |
+
+**结果 `RecognitionResult`**（`to_dict()` 给 JSON 形状）：
+
+| 字段 | 说明 |
+|---|---|
+| `intent` | 命中意图；`None` = unknown，不是错误 |
+| `action` | 五值之一（§2） |
+| `slots` / `missing_slots` | 规范化参数 / 缺失的硬必填槽 |
+| `clarify_question` | clarify/confirm 时问用户的话 |
+| `confidence` / `candidates` | 置信度 / 候选排名（各后端分数不可比） |
+| `intents` | 子意图队列，单意图恰一项（§3.4） |
+| `next_state` | 存回会话，下一轮原样传回 |
+| `slot_sources` | 每槽来源（rule/entity/llm/user_clarify）与原文位置 |
+| `trace` / `metadata` | 每步 stage/detail/耗时；`log_id`、`llm_calls` 等 |
+
+### 3.4 多意图
+
+复合请求（「查余额再转 200」）拆成 `result.intents` 有序队列，
+每项含 `id`（幂等键）、`intent`、`action`、`slots`、`status`、
+`depends_on` / `pending_slots`。处理规则：按序执行 execute 项，
+遇第一个 clarify/confirm 停下问用户，fallback 项明示未办成。
+依赖只标记排队，框架不做 DAG 调度——执行完前置项后用
+`metadata["queue_fill"]` 注入依赖槽。`Engine(multi_intent=False)` 可关。
+
+### 3.5 状态、热更新、多租户
+
+**state** 是不透明值：只按会话存取、原样传回，不读不改不自造。
+信封带命名空间、结构哈希、过期、nonce 与可选 HMAC 签名；
+验签/命名空间失败整包拒绝，过期/工具契约漂移平滑重置按首轮，
+高风险确认重放被拦。细节见附录 B。
+
+**热更新**：`engine.reload(tools=...)` 旁路构建校验后原子发布，
+在飞请求用入场快照服务完；门禁失败抛 `ReloadError`，活快照不受影响。
+`engine.rollback()` 回滚（每空间保留 5 版）。
+
+**多租户**：`register_tools(tools, namespace="a")` / `load_namespace(...)`
+在一个 Engine 托管多个隔离空间（taxonomy/哈希/日志隔离，后端与 policy 共享）。
+
+**结果回传**：`engine.report_outcome(result.metadata["log_id"], Outcome.EXECUTED)`
+把执行结果回流日志（§6.2）；日志未开时 no-op 返回 `False`。
+
+---
+
+## 4. 配置参考
+
+`Engine` 全部参数（显式关键字，无 `**overrides`，未知参数抛 `TypeError`）：
+
+| 参数 | 默认 | 说明 |
+|---|---|---|
+| `taxonomy` | 必填 | 意图定义 |
+| `recognizer` | `None` | 主后端；`None` = 纯规则 |
+| `policy` | 默认 | `DecisionPolicy`（见下） |
+| `fast_path` | 内置规则 | 第 1 步；`None` 禁用 |
+| `coarse_retriever` | `None` | 第 2 步粗筛插件 |
+| `retrieval_min_tools` | `11` | 工具数低于此跳过粗筛 |
+| `calibrator` | `None` | 置信度校准 |
+| `rule_accept_confidence` / `rule_accept_margin` | `0.90` / `0.08` | 规则放行线 |
+| `max_clarify_attempts` | `2` | 同槽最多追问次数 |
+| `topic_switch_threshold` | `0.85` | 等槽时判话题切换的线 |
+| `probe_with_backend` | `False` | 等槽探针是否唤醒主后端 |
+| `state_secret` | `None` | state HMAC 密钥；空串抛错 |
+| `state_ttl_seconds` / `pending_confirm_ttl_seconds` | `1800` / `300` | state 过期；待确认用短 TTL |
+| `replay_guard` | 内存实现 | 高风险确认防重放；`None` 关闭 |
+| `max_text_chars` | `2000` | 输入硬上限 |
+| `max_llm_calls` | 按路由派生 | 每轮 LLM 调用硬上限，超限显式降级 |
+| `multi_intent` / `residual_probe` / `segment_max_parallel` | `True`/`True`/`3` | 复合拆分 / 残余探针 / 片段并行上限 |
+| `backend_timeout` | `None` | 异步主后端默认超时（秒） |
+| `now_fn` / `state_now_fn` | 本地时钟 | 相对时间参考 / 信封过期时钟（测试固定用） |
+| `log_sink` / `mask_fn` | `None` | 日志回流 / 脱敏 |
+| `namespace` | `"default"` | 本引擎签发 state 的命名空间 |
+
+`DecisionPolicy`（候选+槽位+风险 → action，纯函数）：
+
+```python
+DecisionPolicy(execute_threshold=0.75, clarify_threshold=0.45,
+               margin_threshold=0.08, high_risk_always_confirm=True,
+               high_risk_threshold=0.92, fallback_action=Action.FALLBACK)
+```
+
+内置后端：
+
+```python
+RuleRecognizer(accept_confidence=0.90, accept_margin=0.08,
+               group_narrowing=False, group_narrowing_top_groups=3)
+LLMRecognizer(chat=None, async_chat=None, max_candidates=3,
+              routing="auto", routing_min_intents=16,
+              routing_fallback_confidence=0.55,
+              segment_routing=None, routing_chat=None, async_routing_chat=None)
+```
+
+`LLMRecognizer` 至少给 `chat` / `async_chat` 之一；`routing="auto"`
+在意图 ≥16 时两级分组路由。模型输出按不可信输入逐字段校验；
+窄子集下模型可答 `none_of_above`（明确请求但子集无匹配），
+触发扩容或全量回退，永不作为结果 intent 泄漏。
+
+---
+
+## 5. 插件 SPI
+
+后端只给候选排名，不决定 action——这是后端可替换的原因。
+协议都是结构化 Protocol，鸭子类型即可，无需继承。
+
+### 5.1 后端协议
+
+```python
+class MyRecognizer:
+    name = "my-backend"
+    def recognize(self, request, taxonomy) -> StageResult: ...
+
+class MyAsyncRecognizer:
+    name = "my-async-backend"
+    async def recognize_async(self, request, taxonomy) -> StageResult: ...
+
+class MyFastPath:                # 第 1 步快通道
+    name = "my-fast-path"; is_fast_path = True
+    def recognize(self, request, taxonomy) -> StageResult: ...
+    def accepts(self, stage) -> bool: ...   # True = 决定性，不唤醒主后端
+```
+
+要点：**无状态 per-call**（可能并发调用，不存 `self`，额外答案走
+`StageResult.answers`）；只有同步版的后端在异步路径自动丢线程池。
+`request` 含 `text/history/state/metadata/allowed_intents`；
+`StageResult` 含 `candidates/decision/answers/slots/trace`，
+构造时自动规范化（丢畸形项、置信度钳 [0,1]、降序）。
+
+### 5.2 粗筛插件契约
+
+粗筛只缩小作用域、永不抽参。分数跨插件不可比（余弦/概率/BM25
+不是一个量），所以阈值归插件、结论以三态上交，引擎只能单向降级：
+
+| `decision` | 引擎动作 |
+|---|---|
+| `direct_hit` | 跳过 LLM 选工具，直接抽参（缺槽/高风险仍降级追问/确认） |
+| `gray_zone` | LLM 只在 Top-K 子集内选+填参 |
+| `low_confidence` | LLM 看全作用域 |
+
+五条契约：①先按 `allowed_intents` 裁作用域再截 Top-K；
+②三态自决，原始分留 candidate 供标定；③无状态 per-call；
+④失败即抛错，引擎降为 `low_confidence`，粗筛故障永不变成识别失败；
+⑤随 Top-K 返回 expand 尾巴 `answers["expand"]={"tail": Rank K+1..K+5, "min_score": 自有门槛}`——
+LLM 在子集答 `none_of_above` 且 Rank K+1 达门槛才扩容一次，
+增量只传尾巴，二次仍 none 落 unknown/clarify。
+
+内置插件（`intentkit.recognizers.plugins`）：
+
+```python
+BM25Recognizer(top_k=5, k1=1.5, b=0.75, gray_min_score=1.0)          # 零依赖，永不 direct
+EmbeddingRecognizer(embed, top_k=5, direct_threshold=0.80,
+                    gray_threshold=0.70, direct_margin=0.05)          # embed: list[str]->向量
+DecisionModelRecognizer(client, top_k=5, direct_threshold=0.85,
+                        gray_threshold=0.40, direct_margin=0.15)      # Jev/Laya 风格
+SetFitRecognizer(artifact_dir, top_k=5, threads=1)                    # §6.1
+CascadeRecognizer(stages=[Stage(recognizer, accept_confidence, accept_margin)])
+```
+
+默认阈值是各自标定点，换向量器/模型必须重标定。
+
+---
+
+## 6. 产物包与日志
+
+### 6.1 SetFit 产物包
+
+与工具集同版本发布的不可变单元：`manifest.json` + 编码器 ONNX
+（文件名内嵌权重引用，改名会断）+ `vocab.txt` + `head.bin`。
+
+manifest 关键字段：`schema_version`（当前 1）、`model_version`、
+`toolset_hash`、`ordered_tool_ids`（分类头标签序）、`thresholds`
+（缺省 direct 0.25 / gray 0.10 / margin 0.05，合成集标定点，
+须在真实日志重标）、`router_mode`、`embedding_dim`、`files`、`metrics`。
+
+- **hash 绑定**：`toolset_hash` 是工具集（id+描述+参数名）的 SHA-256。
+  工具变了 → 禁直达、结论压 `gray_zone`，已删标签先掩掉；新增工具走 CI 重训。
+- **router_mode 三档**：`off` 不加载恒 low；`shadow` 只算只记、路由零影响
+  （默认，先影子跑真实流量重标阈值）；`active` 正常三态路由。构造参数可覆盖。
+- 产物损坏/模型缺失/onnxruntime 缺席都降级 gray，不抛进轮次。
+
+### 6.2 日志回流
+
+默认关；开启即留存用户原文，先定留存策略，`mask_fn` 入 sink 前脱敏。
+
+```python
+import re
+
+from intentkit import AsyncJsonlLogSink, Outcome
+engine = Engine(taxonomy, recognizer=LLMRecognizer(chat_fn),
+                log_sink=AsyncJsonlLogSink("logs.jsonl"),
+                mask_fn=lambda s: re.sub(r"\d", "*", s))
+engine.report_outcome(result.metadata["log_id"], Outcome.USER_CORRECTED,
+                      correct_intent="play_music")
+```
+
+同一日志流三种记录（`kind` 区分，离线按 id 关联）：
+
+| kind | 内容 |
+|---|---|
+| `recognition` | 每轮一条：text、result、trace、latency、session_id |
+| `feedback` | `report_outcome` 一条：outcome（executed/cancelled/user_corrected 等） |
+| `router_decision` | SetFit 每轮一条：双 hash、decision、top1/margin；final_intent 离线 join 回填 |
+
+`AsyncJsonlLogSink` 有界队列+后台线程，溢出丢弃计数，不阻塞主链路。
+本地查看用 `tools/trace_viewer.html`（单文件拖入 JSONL，数据不出本机）。
+
+---
+
+## 7. 错误与降级
+
+**装配/配置期——大声失败，修配置：**
+
+| 情形 | 异常 |
+|---|---|
+| taxonomy 形状/未知字段/重名/保留名/非法 risk、槽类型、正则 | `ValueError` |
+| 工具名不可归一化/碰撞 | `ValueError` |
+| Engine 未知参数 | `TypeError` |
+| 空 namespace、空 `state_secret`、`retrieval_min_tools<1` | `ValueError` |
+| `allowed_intents` 含未知意图名 | `ValueError` |
+| 未注册 namespace | `NamespaceNotFoundError`（KeyError 子类） |
+| reload 门禁失败、rollback 无历史 | `ReloadError`，活快照不受影响 |
+
+**运行期——显式降级，trace/metadata 记录：**
+
+| 情形 | 降级 |
+|---|---|
+| 粗筛抛错/产物损坏 | `low_confidence`，全作用域 LLM |
+| 粗筛 hash 漂移 | 禁直达压 `gray_zone` |
+| 主后端抛错/返回畸形 | 丢畸形字段，退规则候选 |
+| 异步超时 / LLM 调用超上限 | 规则候选 / 超限调用不发出 |
+| LLM 槽值不在原文/越界/非枚举 | 丢弃该槽 → clarify，绝不编造执行 |
+| state 验签/命名空间失败 | 整包拒绝 |
+| state 过期/契约漂移 | 平滑重置按首轮 |
+| 高风险确认重放 | `fallback` + `replay_blocked` |
+| 日志 sink/mask 抛错 | 吞掉不打断轮次 |
+
+---
+
+## 附录 A. 意图与槽位字段
+
+`IntentSpec`：
+
+| 字段 | 默认 | 说明 |
+|---|---|---|
+| `name` | 必填 | 唯一；`unknown`/`none_of_above` 保留 |
+| `description` | `""` | 写清边界与近义区别，LLM 主要看它 |
+| `display_name` | `None` | 用户可见名，话术优先用它 |
+| `examples` / `keywords` / `patterns` | `[]` | 示例说法 / 关键词 / 正则（加载期校验） |
+| `slots` | `[]` | 槽位定义 |
+| `risk` | `"low"` | `low`/`medium`/`high`；high 默认一律 confirm |
+| `tool` | `None` | 外部工具名指针 |
+| `rule_fast_path` | `True` | `full`/`guarded`/`exact`/`off` |
+| `group` | `None` | 两级路由分组；`None` 自动聚类 |
+| `metadata` | `{}` | 自由字段 |
+
+`SlotSpec`：
+
+| 字段 | 默认 | 说明 |
+|---|---|---|
+| `name` | 必填 | 对应工具参数名 |
+| `description` / `display_name` | `""` / `None` | 说明 / 用户可见名 |
+| `required` / `soft_required` | `False` | 硬必填阻塞执行；软必填只收集不阻塞 |
+| `default` / `allow_default` | `None` / `False` | 默认值；不允许时仍追问，不静默用没给的值 |
+| `type` | `"string"` | string/number/integer/money/date/time/datetime/enum/boolean |
+| `pattern` | `None` | 正则，一个捕获组或命名组=槽名 |
+| `choices` / `choice_aliases` | `None` / `{}` | 枚举允许值 / 码→用户说法别名 |
+| `free_text` | `False` | 等此槽时整句回复即槽值 |
+| `prompt` | `None` | 缺槽追问话术 |
+| `minimum`/`maximum`/`min_length`/`max_length` | `None` | 约束；越界回退缺失 |
+
+## 附录 B. state 信封
+
+```json
+{"v": 1, "ns": "default", "schema_hash": "...", "exp": 1234567890.0,
+ "nonce": "...", "snapshot_id": "default:v3:abc123...",
+ "context": {...}, "queue": {...}, "_sig": "..."}
+```
+
+`schema_hash` 只哈希结构契约（意图名+风险+槽名/类型/必填/枚举），
+追加示例不重置活跃会话。入站校验顺序：形状 → HMAC → 命名空间 →
+过期 → 契约漂移 → 高风险 nonce 消费。存储按（用户×渠道）隔离，
+不要跨会话共用、不要 JSON 往返变形。
+
+## 附录 C. 顶层导出与适配器
+
+`from intentkit import ...`：`Engine`、`Taxonomy`、`IntentSpec`、
+`SlotSpec`、`RecognitionResult`、`SubIntentResult`、`Candidate`、
+`TraceStep`、`Action`、`DecisionPolicy`、`Recognizer`、
+`AsyncRecognizer`、`FastPathRecognizer`、`Calibrator`、`StageResult`、
+`RuleRecognizer`、`LLMRecognizer`、`import_tools`、
+`tools_to_taxonomy_dict`、`AsyncJsonlLogSink`、`Outcome`、
+`ReplayGuard`、`UNKNOWN`、`NONE_OF_ABOVE`、`NamespaceNotFoundError`、
+`ReloadError`、`__version__` 等。插件在 `intentkit.recognizers.plugins`，
+离线工具在 `intentkit.tools`。
+
+可选适配器（`intentkit.adapters`，不 import 目标框架）：
+`Dispatcher`（按 action 分发 handler）、`make_triage_node`（LangGraph）、
+`make_wsgi_app`（HTTP）、`intentkit.adapters.mcp`（MCP stdio）。
+
+没有兼容别名：当前名称与格式是唯一名称与格式。

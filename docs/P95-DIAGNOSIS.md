@@ -1,5 +1,8 @@
 # P95 慢请求诊断（只诊断，未优化）
 
+> 历史记录：P95 延迟诊断记录，为当时快照，不随版本更新；现状见 [PIPELINE.md](PIPELINE.md) 与 [API.md](API.md)。
+
+
 日期：2026-12-14（与 Gemini 定稿：本轮只诊断，下轮讨论优化）
 脚本：`examples/diagnose_p95.py`
 模型：deepseek-flash，temperature 0，单并发顺序执行
