@@ -1,0 +1,689 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>intentkit 链路追踪查看器</title>
+<style>
+  :root{
+    --bg:#f6f7f9; --panel:#fff; --line:#e2e5ea; --text:#1c2330; --muted:#6b7686;
+    --accent:#2563eb; --accent-soft:#e8effd; --ok:#15803d; --ok-bg:#e7f6ec;
+    --warn:#b45309; --warn-bg:#fdf3e3; --bad:#b91c1c; --bad-bg:#fdecec;
+    --gray-bg:#eef1f5; --hl:#fff3bf; --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font:14px/1.55 -apple-system,"PingFang SC","Microsoft YaHei",sans-serif;
+       background:var(--bg);color:var(--text)}
+  header{display:flex;align-items:center;gap:12px;flex-wrap:wrap;
+         padding:12px 16px;background:var(--panel);border-bottom:1px solid var(--line)}
+  header h1{font-size:17px;margin:0}
+  header .sub{color:var(--muted);font-size:12px}
+  .spacer{flex:1}
+  button,.btn{font:inherit;font-size:13px;padding:6px 12px;border:1px solid var(--line);
+    border-radius:8px;background:var(--panel);color:var(--text);cursor:pointer}
+  button:hover,.btn:hover{border-color:var(--accent);color:var(--accent)}
+  button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+  button.primary:hover{color:#fff;opacity:.92}
+  input[type=search],select,textarea{font:inherit;font-size:13px;padding:6px 10px;
+    border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--text)}
+  #stats{display:flex;gap:16px;flex-wrap:wrap;padding:8px 16px;color:var(--muted);
+         font-size:12px;background:var(--panel);border-bottom:1px solid var(--line)}
+  #stats b{color:var(--text);font-weight:600}
+  main{display:flex;align-items:stretch;min-height:calc(100vh - 118px)}
+  /* 左侧列表 */
+  #left{width:400px;flex:none;display:flex;flex-direction:column;
+        background:var(--panel);border-right:1px solid var(--line)}
+  #filters{display:flex;flex-direction:column;gap:8px;padding:12px;border-bottom:1px solid var(--line)}
+  #filters .row{display:flex;gap:8px}
+  #filters input[type=search]{flex:1;min-width:0}
+  #list{flex:1;overflow-y:auto}
+  .item{padding:10px 12px;border-bottom:1px solid var(--line);cursor:pointer}
+  .item:hover{background:#f8fafc}
+  .item.active{background:var(--accent-soft);box-shadow:inset 3px 0 0 var(--accent)}
+  .item .t{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:500}
+  .item .m{display:flex;gap:8px;align-items:center;margin-top:4px;color:var(--muted);font-size:12px}
+  .item .lat{margin-left:auto;font-family:var(--mono)}
+  .badge{display:inline-block;padding:0 7px;border-radius:999px;font-size:11px;line-height:19px;
+         background:var(--gray-bg);color:var(--muted);white-space:nowrap}
+  .badge.ok{background:var(--ok-bg);color:var(--ok)}
+  .badge.warn{background:var(--warn-bg);color:var(--warn)}
+  .badge.bad{background:var(--bad-bg);color:var(--bad)}
+  .badge.info{background:var(--accent-soft);color:var(--accent)}
+  #pager{display:flex;align-items:center;gap:8px;padding:10px 12px;border-top:1px solid var(--line);
+         color:var(--muted);font-size:12px}
+  #pager .spacer{flex:1}
+  /* 右侧详情 */
+  #right{flex:1;min-width:0;padding:16px 20px;overflow-y:auto}
+  #empty{max-width:640px;margin:8vh auto;text-align:center;color:var(--muted)}
+  #empty .drop{border:2px dashed var(--line);border-radius:14px;padding:44px 24px;background:var(--panel)}
+  #empty .drop strong{color:var(--text);font-size:16px}
+  body.dragging #empty .drop,body.dragging #right{outline:2px dashed var(--accent);outline-offset:-8px}
+  section.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;
+               padding:14px 16px;margin-bottom:14px}
+  section.card h2{font-size:14px;margin:0 0 10px}
+  section.card h2 .hint{color:var(--muted);font-weight:400;font-size:12px;margin-left:8px}
+  .utter{font-size:16px;font-weight:600;word-break:break-all}
+  .kv{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:8px 20px;margin-top:10px}
+  .kv div span{display:block;color:var(--muted);font-size:11px}
+  .kv div b{font-weight:600;word-break:break-all}
+  .mono{font-family:var(--mono);font-size:12px}
+  /* 六步瀑布 */
+  .steps-legend{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+  .steps-legend .s{padding:2px 9px;border-radius:999px;background:var(--gray-bg);color:var(--muted);font-size:12px}
+  .steps-legend .s.hit{background:var(--accent-soft);color:var(--accent);font-weight:600}
+  .wf-row{display:grid;grid-template-columns:150px 1fr 86px;gap:10px;align-items:center;padding:4px 0}
+  .wf-row .name{font-size:12px;text-align:right;color:var(--muted);word-break:break-all}
+  .wf-row .name b{color:var(--text);display:block;font-size:12px}
+  .wf-track{position:relative;height:18px;background:#f1f4f8;border-radius:5px}
+  .wf-bar{position:absolute;top:3px;height:12px;min-width:3px;border-radius:3px;background:var(--accent)}
+  .wf-bar.slow{background:#d97706}
+  .wf-row .ms{font-family:var(--mono);font-size:12px;color:var(--muted)}
+  .wf-detail{grid-column:2/4;font-family:var(--mono);font-size:11px;color:var(--muted);
+             word-break:break-all;padding-bottom:4px}
+  .wf-detail.hl{background:var(--hl);color:var(--text);border-radius:5px;padding:4px 8px;font-weight:600}
+  /* 候选排名 */
+  table{border-collapse:collapse;width:100%;font-size:13px}
+  th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{color:var(--muted);font-weight:500;font-size:12px}
+  td.num,th.num{text-align:right;font-family:var(--mono);font-size:12px}
+  .conf-track{height:8px;background:#f1f4f8;border-radius:4px;min-width:90px}
+  .conf-bar{height:8px;border-radius:4px;background:var(--accent)}
+  .note{color:var(--muted);font-size:12px;margin-top:8px}
+  .callout{border-radius:10px;padding:10px 12px;margin-top:10px;font-size:13px}
+  .callout.warn{background:var(--warn-bg)}
+  .callout.hl{background:var(--hl)}
+  .callout.info{background:var(--accent-soft)}
+  details summary{cursor:pointer;font-weight:600}
+  pre.raw{background:#0f172a;color:#dbeafe;border-radius:10px;padding:14px;overflow:auto;
+          font:12px/1.6 var(--mono);max-height:520px}
+  /* 粘贴弹窗 */
+  #paste-mask{position:fixed;inset:0;background:rgba(15,23,42,.45);display:none;
+              align-items:center;justify-content:center;z-index:10}
+  #paste-mask.open{display:flex}
+  #paste-box{background:var(--panel);border-radius:14px;padding:18px;width:min(720px,92vw)}
+  #paste-box textarea{width:100%;height:280px;font-family:var(--mono);font-size:12px;margin:10px 0}
+  #toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);background:#1c2330;color:#fff;
+         padding:8px 16px;border-radius:999px;font-size:13px;opacity:0;pointer-events:none;transition:opacity .2s}
+  #toast.show{opacity:1}
+  @media (max-width:860px){
+    main{flex-direction:column}
+    #left{width:auto;border-right:none;border-bottom:1px solid var(--line)}
+    #list{max-height:42vh}
+    .wf-row{grid-template-columns:104px 1fr 72px}
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>intentkit 链路追踪查看器</h1>
+  <span class="sub">本地渲染，不上传 · 支持 recognition / router_decision / feedback 三种 JSONL 日志</span>
+  <span class="spacer"></span>
+  <label class="btn" for="file-input">打开日志文件</label>
+  <input id="file-input" type="file" accept=".jsonl,.json,.log,.txt" hidden>
+  <button id="btn-paste" type="button">粘贴 JSONL</button>
+  <button id="btn-demo" type="button">载入示例数据</button>
+</header>
+<div id="stats" hidden></div>
+<main>
+  <div id="left" hidden>
+    <div id="filters">
+      <div class="row"><input id="q" type="search" placeholder="搜索文本 / 意图 / id / session…"></div>
+      <div class="row">
+        <select id="kind" title="记录类型">
+          <option value="">全部类型</option>
+          <option value="recognition">识别 recognition</option>
+          <option value="router_decision">粗筛 router_decision</option>
+          <option value="feedback">反馈 feedback</option>
+        </select>
+        <select id="status" title="状态过滤"><option value="">全部状态</option></select>
+        <select id="sort" title="排序">
+          <option value="time_desc">时间 ↓</option>
+          <option value="time_asc">时间 ↑</option>
+          <option value="lat_desc">耗时 ↓</option>
+          <option value="lat_asc">耗时 ↑</option>
+        </select>
+      </div>
+    </div>
+    <div id="list" role="listbox" aria-label="日志列表"></div>
+    <div id="pager">
+      <button id="prev" type="button">上一页</button>
+      <span id="page-info"></span>
+      <span class="spacer"></span>
+      <button id="next" type="button">下一页</button>
+    </div>
+  </div>
+  <div id="right">
+    <div id="empty">
+      <div class="drop">
+        <p><strong>把 JSONL 日志文件拖到这里</strong></p>
+        <p>或点上方「打开日志文件」/「粘贴 JSONL」。文件只在浏览器本地解析，不会上传。</p>
+        <p>日志来自 <span class="mono">JsonlLogSink</span> / <span class="mono">AsyncJsonlLogSink</span>
+           写出的回流日志，一行一条。</p>
+      </div>
+    </div>
+    <div id="detail" hidden></div>
+  </div>
+</main>
+
+<div id="paste-mask">
+  <div id="paste-box">
+    <strong>粘贴 JSONL</strong>
+    <span class="sub" style="color:var(--muted);font-size:12px">一行一条 JSON；也接受 JSON 数组</span>
+    <textarea id="paste-text" placeholder='{"kind":"recognition","text":"查订单 A123",...}'></textarea>
+    <div style="display:flex;gap:8px;justify-content:flex-end">
+      <button id="paste-cancel" type="button">取消</button>
+      <button id="paste-ok" class="primary" type="button">载入</button>
+    </div>
+  </div>
+</div>
+<div id="toast"></div>
+
+<script>
+"use strict";
+/* === 纯逻辑（可独立测试） === */
+var PAGE_SIZE = 100;
+/* SetFit manifest 默认标定点（日志本身不带阈值，仅作参考线） */
+var DEFAULT_THRESHOLDS = { direct: 0.25, margin: 0.05, gray: 0.10 };
+
+var SIX_STEPS = [
+  { n: 0, label: "0 会话短路", stages: ["context", "state", "allowed_intents", "step0"] },
+  { n: 1, label: "1 精确规则", stages: ["rule", "fast_path", "rule_upgrade", "step1"] },
+  { n: 2, label: "2 粗筛 Top-K", stages: ["step2", "coarse", "routing"] },
+  { n: 3, label: "3 分层抽参", stages: ["step3", "slots", "slot", "llm_fill"] },
+  { n: 4, label: "4 LLM 兜底", stages: ["step4", "llm", "classify", "multi", "residual_probe"] },
+  { n: 5, label: "5 确认门", stages: ["step5", "policy", "gate", "decision"] }
+];
+function stageStep(stage) {
+  for (var i = 0; i < SIX_STEPS.length; i++)
+    if (SIX_STEPS[i].stages.indexOf(stage) >= 0) return SIX_STEPS[i].n;
+  return -1;
+}
+
+function parseJsonl(text) {
+  var entries = [], bad = 0, trimmed = String(text || "").trim();
+  if (!trimmed) return { entries: entries, bad: 0 };
+  if (trimmed[0] === "[") {           /* 容忍 JSON 数组 */
+    try {
+      var arr = JSON.parse(trimmed);
+      if (Array.isArray(arr)) {
+        arr.forEach(function (e) {
+          if (e && typeof e === "object") entries.push(e); else bad++;
+        });
+        return { entries: entries, bad: bad };
+      }
+    } catch (e) { /* 落回逐行解析 */ }
+  }
+  trimmed.split(/\r?\n/).forEach(function (line) {
+    line = line.trim();
+    if (!line) return;
+    try {
+      var obj = JSON.parse(line);
+      if (obj && typeof obj === "object") entries.push(obj); else bad++;
+    } catch (e) { bad++; }
+  });
+  return { entries: entries, bad: bad };
+}
+
+function entryKind(e) { return e.kind || "recognition"; }
+function entryLatency(e) {
+  var v = Number(e.latency_ms);
+  return isFinite(v) ? v : 0;
+}
+function entryIntent(e) {
+  if (entryKind(e) === "router_decision") return e.top1 || e.final_intent || null;
+  if (entryKind(e) === "feedback") return e.correct_intent || null;
+  return (e.result && e.result.intent) || null;
+}
+/* 状态：识别看 action，粗筛看 decision（异常优先），反馈看 outcome */
+function entryStatus(e) {
+  var k = entryKind(e);
+  if (k === "router_decision") {
+    if (e.status && e.status !== "ok") return "异常:" + e.status;
+    if (e.hash_match === false) return "hash 漂移";
+    return e.decision || "unknown";
+  }
+  if (k === "feedback") return e.outcome || "feedback";
+  return (e.result && e.result.action) || "unknown";
+}
+function statusClass(status) {
+  if (["execute", "direct_hit", "executed"].indexOf(status) >= 0) return "ok";
+  if (["clarify", "confirm", "gray_zone", "clarify_answered"].indexOf(status) >= 0) return "warn";
+  if (["fallback", "human", "low_confidence", "cancelled", "confirm_rejected",
+       "user_corrected", "human_transferred", "hash 漂移"].indexOf(status) >= 0 ||
+      status.indexOf("异常") === 0) return "bad";
+  return "info";
+}
+function entrySearchText(e) {
+  return [e.text, entryIntent(e), e.id, e.log_id, e.session_id, e.namespace,
+          entryStatus(e), entryKind(e)].filter(Boolean).join(" ").toLowerCase();
+}
+function filterEntries(entries, opts) {
+  var q = (opts.q || "").trim().toLowerCase();
+  return entries.filter(function (e) {
+    if (opts.kind && entryKind(e) !== opts.kind) return false;
+    if (opts.status && entryStatus(e) !== opts.status) return false;
+    if (q && entrySearchText(e).indexOf(q) < 0) return false;
+    return true;
+  });
+}
+function sortEntries(entries, mode) {
+  var arr = entries.slice();
+  var byTime = function (a, b) { return String(a.ts || "") < String(b.ts || "") ? -1 : 1; };
+  if (mode === "time_asc") arr.sort(byTime);
+  else if (mode === "lat_desc") arr.sort(function (a, b) { return entryLatency(b) - entryLatency(a); });
+  else if (mode === "lat_asc") arr.sort(function (a, b) { return entryLatency(a) - entryLatency(b); });
+  else arr.sort(function (a, b) { return byTime(b, a); });
+  return arr;
+}
+function paginate(entries, page, size) {
+  size = size || PAGE_SIZE;
+  var pages = Math.max(1, Math.ceil(entries.length / size));
+  page = Math.min(Math.max(1, page), pages);
+  return { page: page, pages: pages, total: entries.length,
+           items: entries.slice((page - 1) * size, page * size) };
+}
+/* 候选归一：recognition 与 router_decision 形状不同，统一成排名表 */
+function entryCandidates(e) {
+  var raw = entryKind(e) === "router_decision" ? (e.candidates || [])
+          : ((e.result && e.result.candidates) || []);
+  return raw.map(function (c) {
+    return { intent: c.intent, confidence: Number(c.confidence) || 0,
+             source: c.source || "", evidence: c.evidence || "" };
+  }).sort(function (a, b) { return b.confidence - a.confidence; });
+}
+function marginInfo(cands) {
+  if (!cands.length) return null;
+  var top = cands[0], second = cands[1] || null;
+  return { top1: top.intent, top1Conf: top.confidence,
+           top2: second ? second.intent : null,
+           top2Conf: second ? second.confidence : null,
+           margin: second ? top.confidence - second.confidence : null };
+}
+/* 从 trace detail 解析 none_of_above 扩容事件 */
+function parseExpanded(e) {
+  var trace = e.trace || [], events = [];
+  trace.forEach(function (t) {
+    var d = String(t.detail || "");
+    if (d.indexOf("expanded=") < 0 && d.indexOf("expanded=true") < 0) return;
+    /* 二次仍 none_of_above 是扩容结果注记，合并到扩容事件上，不单独成条 */
+    if (d.indexOf("second none_of_above") >= 0) {
+      var prev = events.filter(function (ev) { return ev.expanded; }).pop();
+      if (prev) { prev.secondNone = true; return; }
+    }
+    var ev = { stage: t.stage, detail: d, latency_ms: Number(t.latency_ms) || 0,
+               expanded: d.indexOf("expanded=true") >= 0, tail: null,
+               skipReason: null, secondNone: false,
+               error: d.indexOf("expand error") >= 0 || d.indexOf("expand timeout") >= 0 };
+    var m = d.match(/tail=\[([^\]]*)\]/);
+    if (m) ev.tail = m[1].split(",").map(function (s) {
+      return s.trim().replace(/^['"]|['"]$/g, "");
+    }).filter(Boolean);
+    m = d.match(/expand_skip_reason=([a-z0-9_]+)/);
+    if (m) ev.skipReason = m[1];
+    m = d.match(/rank6(?:_score)?=([0-9.]+)/);
+    if (m) ev.rank6Score = m[1];
+    events.push(ev);
+  });
+  return events;
+}
+function slotOverwrites(e) {
+  return (e.trace || []).filter(function (t) {
+    return String(t.detail || "").indexOf("slot_overwritten") >= 0;
+  }).map(function (t) { return String(t.detail); });
+}
+/* === 纯逻辑结束 === */
+
+function esc(v) {
+  return String(v == null ? "" : v).replace(/[&<>"']/g, function (c) {
+    return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+  });
+}
+function fmtMs(v) {
+  v = Number(v) || 0;
+  return v >= 1000 ? (v / 1000).toFixed(2) + " s" : v.toFixed(v < 10 ? 2 : 1) + " ms";
+}
+function fmtConf(v) { return v == null ? "—" : Number(v).toFixed(3); }
+function fmtTime(ts) {
+  if (!ts) return "—";
+  var d = new Date(ts);
+  return isNaN(d) ? String(ts) : d.toLocaleString("zh-CN", { hour12: false });
+}
+
+var state = { all: [], view: [], page: 1, selected: null, source: "" };
+var $ = function (id) { return document.getElementById(id); };
+
+function toast(msg) {
+  var t = $("toast"); t.textContent = msg; t.classList.add("show");
+  setTimeout(function () { t.classList.remove("show"); }, 2200);
+}
+
+function loadText(text, source) {
+  var parsed = parseJsonl(text);
+  if (!parsed.entries.length) { toast("没有解析到有效记录" + (parsed.bad ? "（" + parsed.bad + " 行无效）" : "")); return; }
+  state.all = parsed.entries; state.source = source || "";
+  state.page = 1; state.selected = null;
+  buildStatusOptions(); refresh();
+  toast("已载入 " + parsed.entries.length + " 条" +
+        (parsed.bad ? "，跳过 " + parsed.bad + " 行无效" : ""));
+}
+function buildStatusOptions() {
+  var seen = {}, sel = $("status"), cur = sel.value;
+  state.all.forEach(function (e) { seen[entryStatus(e)] = true; });
+  sel.innerHTML = '<option value="">全部状态</option>' +
+    Object.keys(seen).sort().map(function (s) {
+      return '<option value="' + esc(s) + '">' + esc(s) + "</option>";
+    }).join("");
+  sel.value = seen[cur] ? cur : "";
+}
+function refresh() {
+  var filtered = filterEntries(state.all, {
+    q: $("q").value, kind: $("kind").value, status: $("status").value });
+  state.view = sortEntries(filtered, $("sort").value);
+  var pg = paginate(state.view, state.page);
+  state.page = pg.page;
+  renderStats(); renderList(pg);
+  if (!state.selected && pg.items.length) select(pg.items[0], false);
+  else if (state.selected) renderDetail(state.selected);
+}
+function renderStats() {
+  var el = $("stats");
+  if (!state.all.length) { el.hidden = true; return; }
+  var kinds = {}, lats = [];
+  state.all.forEach(function (e) {
+    kinds[entryKind(e)] = (kinds[entryKind(e)] || 0) + 1;
+    if (entryKind(e) !== "feedback") lats.push(entryLatency(e));
+  });
+  lats.sort(function (a, b) { return a - b; });
+  var p95 = lats.length ? lats[Math.min(lats.length - 1, Math.floor(lats.length * 0.95))] : 0;
+  var avg = lats.length ? lats.reduce(function (a, b) { return a + b; }, 0) / lats.length : 0;
+  el.hidden = false;
+  el.innerHTML =
+    "<span>来源 <b>" + esc(state.source || "—") + "</b></span>" +
+    "<span>共 <b>" + state.all.length + "</b> 条</span>" +
+    Object.keys(kinds).map(function (k) {
+      return "<span>" + esc(k) + " <b>" + kinds[k] + "</b></span>";
+    }).join("") +
+    "<span>平均耗时 <b>" + fmtMs(avg) + "</b></span>" +
+    "<span>P95 <b>" + fmtMs(p95) + "</b></span>" +
+    "<span>当前筛选 <b>" + state.view.length + "</b> 条</span>";
+}
+function renderList(pg) {
+  $("left").hidden = !state.all.length;
+  $("list").innerHTML = pg.items.map(function (e) {
+    var st = entryStatus(e), intent = entryIntent(e);
+    var title = e.text || (entryKind(e) === "feedback"
+      ? "反馈 → " + (e.log_id || "").slice(0, 8) : "(无文本)");
+    return '<div class="item' + (e === state.selected ? " active" : "") +
+      '" role="option" data-id="' + esc(e.id || "") + '">' +
+      '<div class="t" title="' + esc(title) + '">' + esc(title) + "</div>" +
+      '<div class="m"><span class="badge ' + statusClass(st) + '">' + esc(st) + "</span>" +
+      (intent ? "<span>" + esc(intent) + "</span>" : "") +
+      '<span class="lat">' + fmtMs(entryLatency(e)) + "</span></div></div>";
+  }).join("") || '<div class="item">没有符合筛选的记录</div>';
+  Array.prototype.forEach.call($("list").children, function (node, i) {
+    if (pg.items[i]) node.addEventListener("click", function () { select(pg.items[i], true); });
+  });
+  $("page-info").textContent = "第 " + pg.page + " / " + pg.pages + " 页 · 共 " + pg.total + " 条";
+  $("prev").disabled = pg.page <= 1;
+  $("next").disabled = pg.page >= pg.pages;
+}
+function select(e, rerenderList) {
+  state.selected = e;
+  if (rerenderList) refresh(); else renderDetail(e);
+  if (rerenderList) renderDetail(e);
+}
+
+/* ---------- 详情 ---------- */
+function kv(label, value) {
+  return "<div><span>" + esc(label) + "</span><b>" + esc(value == null || value === "" ? "—" : value) + "</b></div>";
+}
+function renderDetail(e) {
+  $("empty").hidden = true;
+  var box = $("detail"); box.hidden = false;
+  box.innerHTML = summaryCard(e) + waterfallCard(e) + candidatesCard(e) +
+                  expandedCard(e) + rawCard(e);
+  var copyBtn = $("copy-raw");
+  if (copyBtn) copyBtn.addEventListener("click", function () { copyRaw(e); });
+}
+function summaryCard(e) {
+  var k = entryKind(e), st = entryStatus(e), rows = "";
+  if (k === "recognition") {
+    var r = e.result || {};
+    rows = kv("意图 intent", r.intent) + kv("动作 action", r.action) +
+      kv("置信度", fmtConf(r.confidence)) + kv("来源 source", r.source) +
+      kv("槽位 slots", JSON.stringify(r.slots || {})) +
+      kv("缺失槽位", (r.missing_slots || []).join(", ") || "无") +
+      kv("追问话术", r.clarify_question) +
+      kv("子意图数", (r.intents || []).length);
+  } else if (k === "router_decision") {
+    rows = kv("粗筛结论 decision", e.decision) + kv("router_mode", e.router_mode) +
+      kv("Top1", e.top1) + kv("Top1 置信", fmtConf(e.top1_confidence)) +
+      kv("margin（Top1−Top2）", fmtConf(e.margin)) +
+      kv("hash 是否匹配", e.hash_match == null ? "—" : (e.hash_match ? "匹配" : "漂移（已禁 direct）")) +
+      kv("模型版本", e.model_version) + kv("状态 status", e.status) +
+      kv("最终意图（离线回填）", e.final_intent) + kv("结果 outcome（离线回填）", e.outcome) +
+      (e.error ? kv("错误", e.error) : "");
+  } else {
+    rows = kv("结果 outcome", e.outcome) + kv("正确意图", e.correct_intent) +
+      kv("关联识别 log_id", e.log_id) + kv("备注", e.note);
+  }
+  var overwrites = slotOverwrites(e);
+  return '<section class="card"><h2>决策摘要 <span class="badge ' + statusClass(st) + '">' +
+    esc(st) + '</span> <span class="hint">' + esc(k) + "</span></h2>" +
+    '<div class="utter">' + esc(e.text || "(无文本)") + "</div>" +
+    '<div class="kv">' + rows +
+    kv("总耗时", fmtMs(entryLatency(e))) + kv("时间", fmtTime(e.ts)) +
+    kv("命名空间", e.namespace) + kv("session", e.session_id) +
+    kv("记录 id", e.id) + "</div>" +
+    overwrites.map(function (d) {
+      return '<div class="callout hl">同类实体纠正：<span class="mono">' + esc(d) + "</span></div>";
+    }).join("") + "</section>";
+}
+function waterfallCard(e) {
+  var trace = e.trace || [];
+  if (!trace.length) return "";
+  var total = Math.max(entryLatency(e),
+    trace.reduce(function (a, t) { return a + (Number(t.latency_ms) || 0); }, 0), 0.001);
+  var hit = {};
+  trace.forEach(function (t) { var s = stageStep(t.stage); if (s >= 0) hit[s] = true; });
+  var legend = SIX_STEPS.map(function (s) {
+    return '<span class="s' + (hit[s.n] ? " hit" : "") + '">' + esc(s.label) + "</span>";
+  }).join("");
+  var offset = 0;
+  var rows = trace.map(function (t) {
+    var lat = Number(t.latency_ms) || 0, step = stageStep(t.stage);
+    var left = offset / total * 100, width = Math.max(lat / total * 100, 0.4);
+    offset += lat;
+    var detail = String(t.detail || "");
+    var hl = detail.indexOf("slot_overwritten") >= 0;
+    return '<div class="wf-row"><div class="name"><b>' +
+      esc(step >= 0 ? SIX_STEPS[step].label : t.stage) + "</b>" + esc(t.stage) + "</div>" +
+      '<div class="wf-track"><div class="wf-bar' + (lat >= 200 ? " slow" : "") +
+      '" style="left:' + left.toFixed(2) + "%;width:" + width.toFixed(2) + '%"></div></div>' +
+      '<div class="ms">' + fmtMs(lat) + "</div>" +
+      (detail ? '<div class="wf-detail' + (hl ? " hl" : "") + '">' + esc(detail) + "</div>" : "") +
+      "</div>";
+  }).join("");
+  return '<section class="card"><h2>六步链路瀑布<span class="hint">条长按耗时占比，橙色为 ≥200ms 的慢步；未命中的步灰显</span></h2>' +
+    '<div class="steps-legend">' + legend + "</div>" + rows + "</section>";
+}
+function candidatesCard(e) {
+  var cands = entryCandidates(e);
+  if (!cands.length) return "";
+  var mi = marginInfo(cands), isRouter = entryKind(e) === "router_decision";
+  var rows = cands.map(function (c, i) {
+    return "<tr><td>" + (i + 1) + "</td><td>" + esc(c.intent) + "</td>" +
+      '<td><div class="conf-track"><div class="conf-bar" style="width:' +
+      Math.min(100, c.confidence * 100).toFixed(1) + '%"></div></div></td>' +
+      '<td class="num">' + fmtConf(c.confidence) + "</td>" +
+      "<td>" + esc(c.source) + "</td><td>" + esc(c.evidence) + "</td></tr>";
+  }).join("");
+  var verdict = "";
+  if (mi) {
+    verdict = "Top1 <b>" + esc(mi.top1) + "</b> " + fmtConf(mi.top1Conf) +
+      (mi.top2 ? "，Top2 <b>" + esc(mi.top2) + "</b> " + fmtConf(mi.top2Conf) +
+                 "，分差 margin <b>" + fmtConf(mi.margin) + "</b>" : "，无第二候选") + "。";
+    if (isRouter) {
+      var t = DEFAULT_THRESHOLDS;
+      var passDirect = mi.top1Conf >= t.direct && (mi.margin == null || mi.margin >= t.margin);
+      verdict += "对照默认标定阈值（direct ≥ " + t.direct + " 且 margin ≥ " + t.margin +
+        "，gray ≥ " + t.gray + "）：" + (passDirect ? "满足 direct 条件" :
+        mi.top1Conf >= t.gray ? "落在灰区，交 Jev/LLM 消歧" : "低于灰区下限，低置信兜底") +
+        "。实际阈值以产物包 manifest 为准，日志不带阈值，此处仅作参考线。";
+      if (e.hash_match === false)
+        verdict += "注意：toolset_hash 漂移时即使满足阈值也禁 direct、压灰区。";
+    }
+  }
+  return '<section class="card"><h2>候选排名与阈值分差</h2>' +
+    "<table><tr><th>#</th><th>意图</th><th>置信度</th><th class='num'>分数</th><th>来源</th><th>证据</th></tr>" +
+    rows + '</table><div class="note">' + verdict + "</div></section>";
+}
+function expandedCard(e) {
+  var events = parseExpanded(e);
+  if (!events.length) return "";
+  var r = e.result || {};
+  var rows = events.map(function (ev) {
+    if (!ev.expanded) {
+      return '<div class="callout warn">首轮 Top-K 答 <span class="mono">none_of_above</span>，' +
+        "未扩容（<span class='mono'>expand_skip_reason=" + esc(ev.skipReason || "未知") +
+        "</span>），直接落 unknown / clarify，省一次 LLM 调用。</div>";
+    }
+    if (ev.error) {
+      return '<div class="callout warn">扩容调用异常/超时，落 unknown：' +
+        '<span class="mono">' + esc(ev.detail) + "</span></div>";
+    }
+    return '<div class="callout info">首轮 Top-K 答 <span class="mono">none_of_above</span> → ' +
+      "扩容增量重选 Rank 6–10" +
+      (ev.tail && ev.tail.length ? "（尾巴候选：<span class='mono'>" +
+        esc(ev.tail.join(", ")) + "</span>）" : "") +
+      (ev.rank6Score ? "，Rank6 分 " + esc(ev.rank6Score) + " 已达扩容阈值" : "") +
+      (ev.secondNone ? "；二次仍 <span class='mono'>none_of_above</span>，落 unknown / clarify，不再扩" : "") +
+      "。</div>";
+  }).join("");
+  var didExpand = events.some(function (ev) { return ev.expanded; });
+  var compare = didExpand
+    ? '<div class="kv">' + kv("扩容前", "none_of_above（Top-K 内无匹配）") +
+      kv("扩容后意图", r.intent) + kv("扩容后动作", r.action) +
+      kv("扩容后置信度", fmtConf(r.confidence)) + "</div>"
+    : "";
+  return '<section class="card"><h2>Top-K 扩容对比<span class="hint">none_of_above 出口，最多扩 1 次</span></h2>' +
+    rows + compare + "</section>";
+}
+function rawCard(e) {
+  return '<section class="card"><details><summary>Raw JSON</summary>' +
+    '<p><button id="copy-raw" type="button">复制 JSON</button></p>' +
+    '<pre class="raw">' + esc(JSON.stringify(e, null, 2)) + "</pre></details></section>";
+}
+function copyRaw(e) {
+  var text = JSON.stringify(e, null, 2);
+  function done() { toast("已复制到剪贴板"); }
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(done, function () { fallbackCopy(text, done); });
+  } else fallbackCopy(text, done);
+}
+function fallbackCopy(text, done) {
+  var ta = document.createElement("textarea");
+  ta.value = text; document.body.appendChild(ta); ta.select();
+  try { document.execCommand("copy"); done(); }
+  catch (err) { toast("复制失败，请手动选中 Raw JSON"); }
+  ta.remove();
+}
+
+/* ---------- 示例数据（形状与真实日志一致） ---------- */
+var DEMO = [
+  { kind: "recognition", namespace: "default", id: "demo-1", ts: "2026-12-16T02:00:00+00:00",
+    text: "帮我查一下订单 A123 到哪了", session_id: "demo",
+    result: { intent: "order_status", action: "execute", confidence: 0.91, source: "rule",
+      slots: { order_id: "A123" }, missing_slots: [], clarify_question: null,
+      candidates: [{ intent: "order_status", confidence: 0.91, source: "rule", evidence: "keywords: 订单,到哪" }],
+      intents: [] },
+    trace: [{ stage: "rule", detail: "top=order_status conf=0.910 margin=1.000", latency_ms: 0.2 },
+            { stage: "step5", detail: "gate: action=execute intent=order_status risk=low", latency_ms: 0.01 }],
+    latency_ms: 1.98 },
+  { kind: "router_decision", namespace: "default", id: "demo-2", ts: "2026-12-16T02:00:05+00:00",
+    text: "我的包裹什么时候到", session_id: "demo", router_mode: "shadow",
+    model_version: "setfit-demo", hash_match: true, status: "ok", decision: "gray_zone",
+    candidates: [{ intent: "order_status", confidence: 0.21 }, { intent: "refund", confidence: 0.19 }],
+    top1: "order_status", top1_confidence: 0.21, margin: 0.02, latency_ms: 5.1,
+    final_intent: null, outcome: null },
+  { kind: "recognition", namespace: "default", id: "demo-3", ts: "2026-12-16T02:00:09+00:00",
+    text: "把上次那个退掉吧", session_id: "demo",
+    result: { intent: "refund", action: "clarify", confidence: 0.71, source: "llm",
+      slots: {}, missing_slots: ["order_id"], clarify_question: "还需要补充:order_id",
+      candidates: [{ intent: "refund", confidence: 0.71, source: "llm", evidence: "扩容尾巴命中" }],
+      intents: [] },
+    trace: [{ stage: "context", detail: "no pending", latency_ms: 0.05 },
+            { stage: "step2", detail: "gray_zone top5", latency_ms: 4.6 },
+            { stage: "step4", detail: "none_of_above expanded=true tail=['refund', 'order_status']", latency_ms: 401.2 },
+            { stage: "step5", detail: "gate: action=clarify intent=refund risk=high", latency_ms: 0.03 }],
+    latency_ms: 812.4 },
+  { kind: "recognition", namespace: "default", id: "demo-4", ts: "2026-12-16T02:00:12+00:00",
+    text: "不是100，是200块", session_id: "demo",
+    result: { intent: "transfer", action: "confirm", confidence: 0.95, source: "context",
+      slots: { amount: 200 }, missing_slots: [], clarify_question: "确认转账 200 元？",
+      candidates: [], intents: [] },
+    trace: [{ stage: "context", detail: "slot_overwritten amount: 100 -> 200", latency_ms: 0.4 },
+            { stage: "step5", detail: "gate: action=confirm intent=transfer risk=high", latency_ms: 0.02 }],
+    latency_ms: 1.9 }
+];
+
+/* ---------- 事件绑定 ---------- */
+function init() {
+  ["q", "kind", "status", "sort"].forEach(function (id) {
+    $(id).addEventListener("input", function () { state.page = 1; refresh(); });
+    $(id).addEventListener("change", function () { state.page = 1; refresh(); });
+  });
+  $("prev").addEventListener("click", function () { state.page--; refresh(); });
+  $("next").addEventListener("click", function () { state.page++; refresh(); });
+  $("file-input").addEventListener("change", function (ev) {
+    var f = ev.target.files[0]; if (f) readFile(f);
+    ev.target.value = "";
+  });
+  $("btn-demo").addEventListener("click", function () {
+    loadText(DEMO.map(function (e) { return JSON.stringify(e); }).join("\n"), "内置示例数据");
+  });
+  $("btn-paste").addEventListener("click", function () {
+    $("paste-mask").classList.add("open"); $("paste-text").focus();
+  });
+  $("paste-cancel").addEventListener("click", function () {
+    $("paste-mask").classList.remove("open");
+  });
+  $("paste-ok").addEventListener("click", function () {
+    $("paste-mask").classList.remove("open");
+    loadText($("paste-text").value, "粘贴内容");
+  });
+  ["dragenter", "dragover"].forEach(function (name) {
+    document.addEventListener(name, function (ev) {
+      ev.preventDefault(); document.body.classList.add("dragging");
+    });
+  });
+  ["dragleave", "drop"].forEach(function (name) {
+    document.addEventListener(name, function (ev) {
+      ev.preventDefault(); document.body.classList.remove("dragging");
+    });
+  });
+  document.addEventListener("drop", function (ev) {
+    var f = ev.dataTransfer && ev.dataTransfer.files && ev.dataTransfer.files[0];
+    if (f) readFile(f);
+    else if (ev.dataTransfer) {
+      var text = ev.dataTransfer.getData("text");
+      if (text) loadText(text, "拖入文本");
+    }
+  });
+  document.addEventListener("paste", function (ev) {
+    if ($("paste-mask").classList.contains("open")) return;
+    if (/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;
+    var text = ev.clipboardData && ev.clipboardData.getData("text");
+    if (text && text.trim()[0] === "{") loadText(text, "粘贴内容");
+  });
+}
+function readFile(f) {
+  var reader = new FileReader();
+  reader.onload = function () { loadText(String(reader.result || ""), f.name); };
+  reader.onerror = function () { toast("文件读取失败"); };
+  reader.readAsText(f);
+}
+if (typeof document !== "undefined") init();
+</script>
+</body>
+</html>

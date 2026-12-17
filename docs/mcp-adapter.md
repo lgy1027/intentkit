@@ -12,8 +12,10 @@ PYTHONPATH=/path/to/intentkit/src python3 -m intentkit.adapters.mcp \
     --taxonomy /path/to/intentkit/examples/general-agent/intents.json
 ```
 
-默认只有规则后端(零成本、零依赖)。要加 LLM 主后端,给 server 进程设
-三个环境变量,任意 OpenAI 兼容接口都行(DeepSeek / 通义 / 本地 vLLM):
+默认走六步级联的前置确定性层(会话短路 → 精确规则,零成本、零依赖);
+LLM 只是兜底——灰区消歧与复杂语义才调用,且只看粗筛后的 Top-K
+候选,不看全量工具集。给 server 进程设三个环境变量即可启用兜底,
+任意 OpenAI 兼容接口都行(DeepSeek / 通义 / 本地 vLLM):
 
 ```bash
 INTENTKIT_LLM_BASE_URL=https://api.deepseek.com
@@ -48,7 +50,9 @@ Hermes、OpenClaw 等 MCP 客户端的配置字段名随版本变化,按你装�
 
 - `recognize {text, state?, history?}` → 识别结果 JSON:intent(null =
   unknown)、slots、confidence、action(execute / clarify / confirm /
-  fallback / human)、clarify_question、next_state。
+  fallback / human)、clarify_question、missing_slots、candidates、
+  intents(多意图子意图列表,含 depends_on / pending_slots 标记)、
+  next_state。字段语义与 Python API 一致,见 [API.md](API.md)。
   调用方每轮把 `next_state` 按会话存下来,下一轮原样传回 `state`——
   框架无状态,多轮补槽("想听歌"→"晴天")靠这个。
 - `list_intents {}` → 意图清单 JSON,给调用方建意图→工具映射表用。
@@ -64,3 +68,13 @@ Hermes、OpenClaw 等 MCP 客户端的配置字段名随版本变化,按你装�
 - 换场景 = 换 `--taxonomy` 文件,不改代码;
 - 还没在真实 Hermes / OpenClaw 上跑过:协议层(initialize / tools/list /
   tools/call / 多轮 state)有单元测试覆盖,宿主侧配置字段需按版本核对。
+
+## 与级联流水线的关系
+
+MCP 适配器只是传输层:内部装配的是同一个 `Engine`,六步级联
+(会话短路 → 精确规则 → 粗筛 Top-K → 分层抽参 → LLM 兜底 →
+确认门)照常运行。粗筛插件(SetFit / 向量 / BM25 / 决策模型)
+需在 Python 侧装配时注入,本适配器的命令行入口只装配规则 +
+可选 LLM 兜底;需要粗筛或产物包时,用 Python API 自行装配
+`Engine` 后再套 `MCPServer(engine)`。流水线定稿见
+[PIPELINE.md](PIPELINE.md)。

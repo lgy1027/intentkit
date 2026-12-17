@@ -73,3 +73,15 @@
 通用 slot_precision 微降是类型抽取多抽了正确但未标注的槽
 （日历日期、提醒时间、机票一张→passengers=1），gold 不穷举，
 按既有口径与 recall 一起读。action 分布三场景不变。
+
+## 落地结论（v0.6.1）
+
+上文的类型化槽位与规范化已落地；此后抽参演进为分层抽参
+（六步级联 Step 3，见 [PIPELINE.md](PIPELINE.md)）：工具锁定后才
+抽参——规则五类（枚举/ID/日期时间/金额数量/pattern）先填，
+未提及必填槽零 LLM 追问，提及但规则抽不出才用单 schema LLM
+填参（null 即追问，绝不回头重选工具）。每槽记录来源
+`slot_sources`（rule/entity/llm/user_clarify + raw_span），LLM
+填参过硬校验（类型/枚举/范围/原文跨度），schema 默认值不算
+已填（除非 `allow_default`）。Span 掩码与自由文本全句守卫防
+槽位污染；同类实体纠正（「不是北京是上海」）单槽原子覆盖。

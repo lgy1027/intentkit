@@ -1,4 +1,4 @@
-# intentkit 新特性（0.3.0）
+# intentkit 新特性（0.6.1）
 
 intentkit 是一个通用意图识别框架：**一句话进来，结构化决策出去**——
 意图、槽位、置信度，以及下一步动作
@@ -11,11 +11,17 @@ intentkit 是一个通用意图识别框架：**一句话进来，结构化决�
 中间由调用方做一层薄映射——意图是用户想干什么，工具是系统怎么干，
 两者不是一一对应的。
 
-本文按能力逐项说明 0.3.0 的特性：每项先讲**解决什么问题**，
-再给**最小代码示例**，最后写清**适用边界 / 代价**。
-更完整的契约与流程见 [README](../README.md) 和
-[设计文档](DESIGN-v1.md)；八场景验证的完整报告见
-[VALIDATION-8-SCENARIOS.md](VALIDATION-8-SCENARIOS.md)。
+本文按能力逐项说明各版本特性（当前 v0.6.1）：每项先讲
+**解决什么问题**，再给**最小代码示例**，最后写清
+**适用边界 / 代价**。章节标题标注版本归属：§1–§10 为 0.3.0
+基线能力，文末依次是 0.4.0 生产级边界层与 0.5.0 六步级联、
+0.6.0 SetFit 前置路由、0.6.1 扩容出口与实体纠正。注意 0.5.0
+起运行时架构已翻转为级联流水线（LLM 只兜底），§1 的「四步」
+是 0.3.0 时的形状，现行六步见文末 0.5.0 节与
+[PIPELINE.md](PIPELINE.md)。
+更完整的契约与流程见 [README](../README.md)、
+[设计文档](DESIGN.md) 与 [接口文档](API.md)；八场景验证的
+完整报告见 [VALIDATION-8-SCENARIOS.md](VALIDATION-8-SCENARIOS.md)。
 
 下文示例共用两个约定，不再重复定义：
 
@@ -24,15 +30,18 @@ intentkit 是一个通用意图识别框架：**一句话进来，结构化决�
 - `chat_fn` 是任意聊天模型包一层后的函数，签名
   `(system_prompt, user_prompt) -> str`。框架不 import 任何模型 SDK。
 
-## 1. 规则 + LLM 双后端
+## 1. 规则 + LLM 双后端（0.3.0）
 
 ### 解决什么问题
 
 确定性指令（「查订单 AB123456」「我要退款」）不该每条都花一次模型调用，
 但口语长尾（省略、错别字、换说法）规则又覆盖不了。
-intentkit 把识别拆成固定四步：上下文检查 → 规则快通道 → 主后端 →
+0.3.0 时识别是固定四步：上下文检查 → 规则快通道 → 主后端 →
 决策策略。规则无歧义命中就直接定，拿不准才落到 LLM 主后端，
-一次调用返回意图排名 + 槽位。冷启动零数据时只靠意图描述就能识别；
+一次调用返回意图排名 + 槽位。（0.5.0 起翻转为六步级联：
+会话短路 → 精确规则 → 粗筛 Top-K → 分层抽参 → LLM 只看
+Top-K 兜底 → 执行门，见文末 0.5.0 节；本节的双后端装配
+方式不变，`recognizer=` 仍是 LLM 兜底的入口。）冷启动零数据时只靠意图描述就能识别；
 高频确定性指令则走毫秒级快通道，零 token 成本。
 
 决策策略与后端分离：置信度 + margin + 槽位完整性 + 风险 → action。
@@ -80,7 +89,7 @@ r = engine.recognize("刚买的东西不想要了，能退吗")
 - 槽位有 grounding 校验防 LLM 幻觉，用户输入有 prompt 注入隔离；
   但模型输出仍需靠评估集回归，不能只看单条演示。
 
-## 2. 两级路由（大 taxonomy 的 prompt 瘦身）
+## 2. 两级路由（大 taxonomy 的 prompt 瘦身）（0.3.0）
 
 ### 解决什么问题
 
@@ -127,7 +136,7 @@ engine = Engine(taxonomy, recognizer=LLMRecognizer(chat_fn),
   或只对大 taxonomy 开。
 - 八场景验证中 prompt token 约 -45.1%、准确率差 ≤ 0.004（见文末表）。
 
-## 3. 多轮上下文：补槽 / 改口 / 指代 / 取消 / 确认 / 话题切换
+## 3. 多轮上下文：补槽 / 改口 / 指代 / 取消 / 确认 / 话题切换（0.3.0）
 
 ### 解决什么问题
 
@@ -191,7 +200,7 @@ engine = Engine(taxonomy, recognizer=LLMRecognizer(chat_fn),
 - 多轮是当前最弱项：八场景多轮剧本整段通过 236/320（73.8%，v0.4 gold 口径修正与多轮修复后），
   剩余失败以槽位对齐为主，复合无连接词漏拆仍是已知短板，见文末。
 
-## 4. 多意图队列 + 残余探针
+## 4. 多意图队列 + 残余探针（0.3.0）
 
 ### 解决什么问题
 
@@ -244,7 +253,7 @@ result = engine.recognize(
   `multi_intent=False`。探针防误拆覆盖并列宾语、否定、槽位值内
   关键词等情形，但复合无连接词漏拆仍是已知短板。
 
-## 5. 槽位类型与规范化
+## 5. 槽位类型与规范化（0.3.0）
 
 ### 解决什么问题
 
@@ -297,7 +306,7 @@ engine = Engine(taxonomy, now_fn=lambda: datetime(2026, 12, 13, 9, 0))
   引擎校验 raw 逐字出现并用自己的解析器重新规范化，不信任模型算术。
 - 设计与诊断细节见 [SLOT-NORMALIZATION.md](SLOT-NORMALIZATION.md)。
 
-## 6. 自动 enrichment 与门禁分级（full / guarded / exact / off）
+## 6. 自动 enrichment 与门禁分级（full / guarded / exact / off）（0.3.0）
 
 ### 解决什么问题
 
@@ -360,7 +369,7 @@ python3 -m intentkit.tools.enrich --tools tools.json \
 - enrich 本身要花模型调用（每意图一次量级）；换工具后 LLM 后端
   只看描述即可用，enrich 是为快通道补数据，不是上线前置条件。
 
-## 7. 日志回流闭环
+## 7. 日志回流闭环（0.3.0）
 
 ### 解决什么问题
 
@@ -426,7 +435,7 @@ trace、延迟。核心只定义 `log_sink` 回调协议，不绑文件 IO；
 - 未人工确认的预填行不会进 enrich 候选（拿模型自己的猜测当
   示例教不了它）；回灌要过串扰过滤，一轮回灌补不齐长尾。
 
-## 8. 置信度校准
+## 8. 置信度校准（0.3.0）
 
 ### 解决什么问题
 
@@ -465,7 +474,7 @@ engine = Engine(taxonomy, recognizer=LLMRecognizer(chat_fn),
   斜率约束 a≥0，反相关数据拟合为常数概率而不是翻转语义。
 - 小标注集上拟合只是机制验证，真实校准要靠线上日志。
 
-## 9. 异步 API
+## 9. 异步 API（0.3.0）
 
 ### 解决什么问题
 
@@ -508,7 +517,7 @@ async def main():
 - 规则快通道与上下文检查在异步路径仍是同步执行（毫秒级）；
   `probe_with_backend=True` 时话题切换探针同样走异步后端。
 
-## 10. 适配器：Dispatcher / LangGraph / WSGI / MCP
+## 10. 适配器：Dispatcher / LangGraph / WSGI / MCP（0.3.0）
 
 ### 解决什么问题
 
@@ -621,7 +630,10 @@ python3 -m intentkit.adapters.mcp --taxonomy intents.json
 ## 相关文档
 
 - [README](../README.md) — 契约、快速开始、意图定义格式
-- [DESIGN-v1.md](DESIGN-v1.md) — 设计 v1：契约、流程、里程碑
+- [DESIGN.md](DESIGN.md) — 设计文档：定位、契约、ADR
+- [PIPELINE.md](PIPELINE.md) — 六步级联定稿与 SetFit/GLiNER 实测
+- [API.md](API.md) — 接口文档：北向 API、插件 SPI、产物包与日志格式
+- [DESIGN-v1.md](DESIGN-v1.md) — 设计 v1（历史）：契约、流程、里程碑
 - [USAGE.md](USAGE.md) — 完整使用流程（离线准备 → 装配 → 运行时 → 上线闭环）
 - [VALIDATION-8-SCENARIOS.md](VALIDATION-8-SCENARIOS.md) — 八场景验证与修复复测报告
 - [MULTI-INTENT.md](MULTI-INTENT.md) — 多意图调研、选型与残余探针
@@ -744,3 +756,147 @@ engine.snapshot_history()         # 保留的最近 5 个快照
 诊断与验收表见 [P95-DIAGNOSIS.md](P95-DIAGNOSIS.md)，
 与原生 Function Calling 的公平对比见
 [BENCHMARK-FC.md](BENCHMARK-FC.md)。
+
+## 六步级联流水线（2026-12-15，v0.5.0）
+
+### 解决什么问题
+
+0.4 之前 LLM 是主判官、规则在旁边打补丁，前置只滤掉约四成
+请求。0.5.0 把架构翻转：**每一步缩小工具范围，LLM 只处理
+最后的灰区**。六步固定顺序：
+
+0. **会话短路 + 作用域裁剪**：等待态（补槽/确认/澄清）先检测
+   取消与新意图逃生舱；按 namespace 与 `allowed_intents`
+   裁掉无关工具；确定性轮次在此解决，0 LLM。
+1. **精确规则**：关键词/示例/正则高置信命中且槽齐、低风险
+   直接定工具；缺槽或有歧义带候选往下走。
+2. **粗筛 Top-K（可插拔）**：embedding / BM25 / 决策模型 /
+   BERT/SetFit 同接口，缩到 Top-K（默认 K=5）。三态结论
+   （`direct_hit` / `gray_zone` / `low_confidence`）与阈值归
+   插件，引擎只许单向降级（高风险 direct 降 gray 复核、
+   插件异常降 low）。作用域内工具 ≤10 时整级跳过
+   （`retrieval_min_tools=11` 默认）。
+3. **定工具后分层抽参**：工具定死才抽参——规则/类型解析 →
+   可选 NER 插件 → 轻量 LLM 只看这 1 个工具 schema 纯填参。
+   工具未定前边缩边抽会产生脏槽位，所以顺序不能反。
+4. **LLM 兜底**：只处理灰区消歧与复杂语义，只看 Top-K，
+   一次调用选工具 + 填参，绝不看全量工具集。
+5. **状态机执行门**：置信/margin/缺槽/风险 → action；
+   高风险强制 confirm。
+
+配套 P0 补强：热更新版本 pin（state 信封带 `snapshot_id`，
+pending/队列工具被删改名安全取消 + clarify，不映射近似
+工具）；参数来源与硬校验（`slot_sources` 随结果与 pending
+state，confirm 带 `confirm_display`，LLM 补抽不合格丢弃转
+clarify，schema default 需 `allow_default` 才算已填）；
+clarify 单缺槽直通填槽；embedding 前口语去噪。
+
+### 最小示例
+
+```python
+from intentkit import Engine, LLMRecognizer
+from intentkit.recognizers.plugins import BM25Recognizer
+
+# 粗筛插件经 coarse_retriever 注入;不传则无第 2 步(小工具集本就跳过)
+engine = Engine(taxonomy, recognizer=LLMRecognizer(chat_fn),
+                coarse_retriever=BM25Recognizer(top_k=5))
+# BM25 零依赖但永不 direct_hit(词法不判语义),只输出 gray/low
+```
+
+插件契约与内置插件清单见 [API.md](API.md) §5.2；定稿与
+逐段实测见 [PIPELINE.md](PIPELINE.md)。
+
+### 适用边界 / 代价
+
+- 验收（合成集，bge + deepseek-flash）：多轮 247/320、
+  **零 LLM 轮次 61.6%**、漏确认 0；盲测 17/20、误执行 0；
+  单轮 strict 0.9648；453 测试。合成集是回归基线，
+  不是生产准确率。
+- 粗筛分数跨插件不可比（余弦/概率/BM25 不是一个量），
+  换插件必须按其自有阈值重标定；默认阈值只是各自标定点。
+- 默认包仍零重依赖：embedding/BERT/决策模型由调用方注入
+  或走 extras，本地模型只填粗筛槽位。
+
+## SetFit 前置路由 + 产物包 + 日志回流（2026-12-16，v0.6.0）
+
+### 解决什么问题
+
+第 2 步粗筛需要一个能真判语义、又足够轻的本地分类器。
+真 SetFit 实测 top1 0.855、direct 53.5%@精度 0.956——
+够当前置路由，不够跳过灰区兜底。GLiNER 做灰区消歧实测
+淘汰（P50 约 7.0s、增量 RSS 约 734MB，数量级超标）。
+组合锁定：**SetFit 前置 + 灰区 Jev/LLM + 真实日志回流**。
+
+### 最小示例
+
+```bash
+pip install "intentkit[setfit]"   # ONNX 编码器走 extra,懒加载,不进默认依赖
+```
+
+```python
+from intentkit import AsyncJsonlLogSink, Engine, LLMRecognizer
+from intentkit.recognizers.plugins import SetFitRecognizer
+
+engine = Engine(
+    taxonomy, recognizer=LLMRecognizer(chat_fn),
+    coarse_retriever=SetFitRecognizer("artifacts/setfit-v1"),
+    log_sink=AsyncJsonlLogSink("logs.jsonl"),  # 非阻塞有界队列
+)
+```
+
+- **产物包**：与工具集同版本发布的不可变单元
+  （`manifest.json` + 编码器 ONNX + `vocab.txt` + `head.bin`）。
+  manifest 含 `toolset_hash`（工具 id+描述+参数名的 SHA-256）、
+  `ordered_tool_ids`、阈值（缺省 direct 0.25 / gray 0.10 /
+  margin 0.05，合成集标定点）、`router_mode`。工具变了
+  hash 漂移 → 禁 direct、压 `gray_zone`，已删标签先掩掉；
+  产物损坏/模型缺失/onnxruntime 缺席一律降 gray，
+  不抛进轮次。新增工具走 CI 重训。
+- **router_mode 三档回滚**：`off` 不加载恒 low；`shadow`
+  只算只记、路由零影响（**默认**，先影子跑真实流量重标
+  阈值）；`active` 正常三态路由。构造参数可覆盖 manifest。
+- **日志回流**：每轮一条 `router_decision` JSONL（双 hash、
+  decision、top1/margin），与 §7 的 `recognition`/`feedback`
+  同流、`kind` 区分；shadow 分歧样本标注后重训。
+  `AsyncJsonlLogSink` 有界队列 + 后台线程，溢出丢弃计数，
+  不阻塞主链路。格式见 [API.md](API.md) §6。
+
+### 适用边界 / 代价
+
+- 验收：增量 RSS 121MB、P50 11.6ms、四场景全过、469 测试。
+- 阈值是合成集标定点，**切 active 前必须用真实日志重标**；
+  在此之前默认 shadow 是有意为之，不是保守。
+- 产物包与工具集强绑定：工具集频繁变更的部署要把重训
+  纳入 CI，否则长期停留在 gray（等于没上前置路由）。
+
+## none_of_above 扩容出口 + 同类实体纠正（2026-12-16，v0.6.1）
+
+### 解决什么问题
+
+两个 P1 最小补强，只补一项半，防臃肿：
+
+- **Top-K 截断会把正确答案切在外面**。第 4 步 LLM 在窄子集
+  里可明确回答 `none_of_above`（都不匹配）；粗筛插件随
+  Top-K 返回扩容尾巴（Rank K+1..K+5 + 自有 `min_score`
+  门槛），Rank 6 原始分达门槛才增量扩容一次、只传尾巴，
+  二次仍 none 落 unknown/clarify；总排名 ≤5 不扩。
+  trace 记 `expanded` / `expand_skip_reason`。
+  embedding/BM25/SetFit/决策模型四类插件契约统一带尾巴。
+- **补槽时用户改口报新实体**（「订单 AB123456」→「不对，
+  CD789012」）以前要绕一圈。现支持同类实体纠正：补槽/待确认
+  中裸类型实体单槽原子覆盖，条件是类型强锁定 + 无强动作
+  信号 + 无缺失同类槽；待确认覆盖后重新 confirm；多个同类
+  槽无标记时 clarify 不覆盖——宁可多问一句，不错覆盖。
+  trace 记 `slot_overwritten`。
+
+队列依赖执行**明确不做**：只输出有序子意图 +
+`depends_on`/`pending_slots` 标记，DAG 调度/结果映射/事务
+归 Agent 规划层（见 §4 与 [API.md](API.md) §3.4）。
+
+### 适用边界 / 代价
+
+- 验收：新增 13 条单测，482 测试全过。none 触发率与扩容
+  收益未在三套 LLM 验收集上复跑，等真实日志验证——
+  这是已知缺口，不装已验证。
+- 扩容只发生一次且只传尾巴，成本上限可控；插件不返回
+  尾巴时行为与 0.6.0 一致。

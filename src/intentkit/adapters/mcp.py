@@ -23,7 +23,8 @@ Run standalone:
 
 Rule backend only by default. Set INTENTKIT_LLM_BASE_URL /
 INTENTKIT_LLM_API_KEY / INTENTKIT_LLM_MODEL to add any OpenAI-compatible
-chat model as the main backend (DeepSeek, Qwen, a local vLLM/Ollama, ...).
+chat model as the LLM fallback for the gray zone (DeepSeek, Qwen, a
+local vLLM/Ollama, ...); the deterministic front layers run first.
 The key is read from the environment of the server process, which the MCP
 client config controls; it never passes through tool arguments.
 

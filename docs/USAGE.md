@@ -1,6 +1,8 @@
 # intentkit 使用说明
 
-版本：0.3.0 · Python ≥ 3.10 · 核心零依赖 · MIT License
+版本：0.6.1 · Python ≥ 3.10 · 核心零依赖 · MIT License
+
+接口签名与字段契约见 [API.md](API.md)；本文讲用法与流程。
 
 intentkit 是通用意图识别框架：一句话进来，结构化决策出去——意图
 （intent）、槽位（slots）、置信度（confidence）、动作（action：
@@ -38,7 +40,7 @@ flowchart TD
     end
 
     subgraph SETUP["装配（进程启动时）"]
-        B1["选后端：规则 / 规则+LLM<br/>（延迟与成本决定）"]
+        B1["选后端：规则 / +粗筛插件 / +LLM 兜底<br/>（规模与延迟成本决定）"]
         B2["Engine(taxonomy, recognizer, policy)"]
         A7 -- 是 --> B1 --> B2
     end
@@ -47,7 +49,7 @@ flowchart TD
         C1["用户输入 text"]
         C2["Agent 取出会话 state"]
         C3["engine.recognize(text, state)"]
-        C4["框架内四步：上下文检查 → 规则快通道<br/>→ 主后端 → 决策策略"]
+        C4["框架内六步级联：会话短路 → 精确规则 → 粗筛 Top-K<br/>→ 槽位抽取 → LLM 兜底 → 确认门"]
         C5["result：intent / slots / confidence<br/>action / clarify_question / next_state"]
         C6["Agent 存回 next_state"]
         C7{"action"}
@@ -79,14 +81,21 @@ flowchart TD
     D3 -. "迭代定义与阈值" .-> A3
 ```
 
-每轮识别在框架内固定走四步：
+每轮识别在框架内走六步级联（每步收窄工具范围，LLM 只兜底；
+设计与实测见 [PIPELINE.md](PIPELINE.md)）：
 
-1. **上下文检查**（不调模型）：待确认回复、待填槽位、取消优先、
-   改口继承、指代、话题切换；
-2. **规则快通道**：精确示例 / 正则 / 多关键词无歧义命中直接定，
-   毫秒级；
-3. **主后端**：默认 LLM 结构化输出，一次调用返回意图排名 + 槽位；
-4. **决策策略**：置信度 + margin + 槽位完整性 + 风险 → action。
+0. **会话短路 + 作用域过滤**（不调模型）：待确认 / 待补槽回复、
+   取消与逃生舱、同类实体纠正、namespace 与 `allowed_intents` 白名单；
+1. **精确规则**：示例精确命中 / 正则 / 多关键词无歧义直接定，毫秒级；
+2. **粗筛 Top-K**（可插拔）：SetFit / 向量检索 / BM25 / 决策模型
+   三态结论——直达跳过 LLM、灰区 LLM 只看 Top-K、低置信 LLM 看
+   全作用域。作用域 ≤10 个工具时整级跳过（`retrieval_min_tools=11`）；
+3. **分层槽位抽取**：工具定下后先规则抽参，缺参先追问（零 LLM），
+   提到了但抽不出才单 schema LLM 填参，填不出回追问、不回头重选工具；
+4. **LLM 兜底**：只看 Top-K 子集，一次调用选工具 + 填参；子集无
+   匹配答 `none_of_above`，可扩容一次看 Rank 6–10；
+5. **确认门**（决策策略）：置信度 + margin + 槽位完整性 + 风险
+   → action，高风险一律 confirm。
 
 ## 1. 安装
 
@@ -112,12 +121,14 @@ PYTHONPATH=src python3 -m unittest discover -s tests
 ```
 
 核心零依赖：框架不 import 任何模型 SDK。接 LLM 时由接入方提供一个
-`chat_fn` 函数（见 §5.2），用哪家模型、哪个客户端都行。
+`chat_fn` 函数（见 §5.2），用哪家模型、哪个客户端都行。SetFit 粗筛
+插件需可选 extra（仅 onnxruntime，懒加载）：
+`pip install "intentkit[setfit] @ git+https://github.com/lgy1027/intentkit.git"`。
 
 验证安装：
 
 ```bash
-python3 -c "import intentkit; print(intentkit.__version__)"   # 0.3.0
+python3 -c "import intentkit; print(intentkit.__version__)"   # 0.6.1
 ```
 
 ## 2. 快速开始
@@ -163,7 +174,7 @@ r = engine.recognize("今天天气怎么样")
 3. `r.intent is None` 是 unknown / 超出范围，不是错误。
 
 真实项目里意图定义放 JSON 文件，`Taxonomy.load("intents.json")`
-加载（格式见 §4）；接 LLM 主后端只需多传一个参数：
+加载（格式见 §4）；接 LLM 兜底后端只需多传一个参数：
 
 ```python
 from intentkit import Engine, LLMRecognizer, Taxonomy
@@ -173,7 +184,8 @@ engine = Engine(taxonomy, recognizer=LLMRecognizer(chat_fn))  # chat_fn 见 §5.
 ```
 
 不传 `recognizer` 则规则后端单独运行（零成本、零依赖，覆盖确定性
-指令；口语长尾覆盖有限，见 §11 常见问题）。
+指令；口语长尾覆盖有限，见 §11 常见问题）。工具多时再加粗筛插件
+`coarse_retriever=`（§5.1），LLM 只处理灰区。
 
 ## 3. 离线准备（接入时一次）
 
@@ -233,7 +245,7 @@ len(taxonomy); taxonomy.names(); taxonomy.get("play_music")
 
 | 字段 | 类型 | 必填 | 默认 | 说明 |
 |---|---|---|---|---|
-| `name` | str | 是 | — | 意图名，taxonomy 内唯一；`unknown` 是保留名，不能用 |
+| `name` | str | 是 | — | 意图名，taxonomy 内唯一；`unknown` / `none_of_above` 是保留名，不能用 |
 | `description` | str | 否 | `""` | 意图描述，LLM 后端主要看它；写清边界（不含什么、与近义意图的区别） |
 | `display_name` | str | 否 | `None` | 给用户看的名称，澄清 / 确认话术优先用它，缺省回退意图名 |
 | `examples` | list[str] | 否 | `[]` | 示例说法；规则快通道精确命中 + LLM prompt 参考 |
@@ -254,11 +266,15 @@ len(taxonomy); taxonomy.names(); taxonomy.get("play_music")
 | `description` | str | `""` | 槽位说明，LLM 抽槽时参考 |
 | `display_name` | str | `None` | 给用户看的槽位名，话术里用它，不用内部名 |
 | `required` | bool | `False` | 必填槽缺失 → `clarify` 追问，不 execute |
+| `soft_required` | bool | `False` | 软必填：收集但不阻塞 execute/confirm（reason/note 类、带默认值的字段；导入器自动分级） |
+| `default` / `allow_default` | 标量 / bool | `None` / `False` | schema 默认值；`allow_default=False` 时默认值不算已填，必填槽仍追问，不静默用用户没给的值执行（导入器对 schema 声明的默认值设 `True`） |
 | `type` | str | `"string"` | 值类型，见下表；只有声明了 type 的槽位会被规范化 |
 | `pattern` | str | `None` | 正则（一个捕获组，或命名组 = 槽位名）；优先于类型抽取器 |
 | `choices` | list[str] | `None` | 允许值列表，抽到列表外的值会被拒绝 |
+| `choice_aliases` | dict | `{}` | 枚举码 → 用户说法别名（如 `{"annual": ["年假"]}`），抽取后归一为码再校验 |
 | `free_text` | bool | `False` | 自由文本槽（歌名、搜索词）：系统在等这个槽时，整句回复就是槽值 |
 | `prompt` | str | `None` | 缺槽追问话术，如 `"想听什么歌?"`；不写则用通用话术 |
+| `minimum`/`maximum`、`min_length`/`max_length` | 数值/整数 | `None` | 值约束；越界值回退为缺失，不执行污染值 |
 
 槽位类型与规范化（`result.slots` 给规范化值，工具可直接用；
 `result.slots_raw` 给原话片段，只收录被规范化改变的槽位；
@@ -306,9 +322,9 @@ taxonomy ≥ 16 个意图时先用一份瘦身的分组名单选组，再只带�
 - 分组来自意图的 `group` 字段（工具导入器透传工具清单的
   `group` / `category`）；没写的意图按名称 / 描述 / 关键词 / 示例
   确定性自动聚类，近义意图同组，第二级能看到边界对照；
-- 路由器拿不准时并上第二组；路由器判 unknown / 低置信、或第二级
-  top 为 unknown / 低置信，一律回退全量清单 prompt——路由只可能在
-  难例上多花一次调用，不会静默把答案窄掉；
+- 路由器拿不准时并上第二组；存疑且话里有明确动作信号（祈使说法
+  或命中关键词 / 示例）时回退全量清单 prompt；无动作信号的闲聊 /
+  域外判 unknown 直接短路，不为闲聊付全量复查的钱；
 - 对话上下文指向的意图（改口 / 指代）永远进第二级子集；
 - 小 taxonomy（< 16）不路由，走扁平路径；`routing="off"` 全关，
   `routing="two_stage"` 强制开。路由决策写进 trace。
@@ -324,17 +340,17 @@ taxonomy ≥ 16 个意图时先用一份瘦身的分组名单选组，再只带�
 - 描述写清边界：含什么、不含什么、与最像的那个意图怎么分；
 - 示例覆盖口语说法（短说法、长说法、带槽位值、错别字、疑问催促），
   不要只写书面句；
-- 必填槽只放「没有它就没法执行」的参数，其余设可选并给默认值
-  （默认值在映射层处理，不在框架里）；
+- 必填槽只放「没有它就没法执行」的参数；说明类字段（reason/note）
+  与带默认值的字段走软必填（`soft_required`），不阻塞执行；
 - 永远有 unknown：评估集里 unknown 样本占两成左右，unknown 召回
   是和准确率同等重要的指标。
 
 ## 5. 装配引擎
 
 进程启动时装配一次，之后每轮调用 `recognize`。一个 Engine 可被
-多线程并发 `recognize()`——每轮状态只走参数 / 返回值。前提：
-taxonomy 不得并发修改（`register()` 与识别并发不支持，换 taxonomy
-就新建 Engine），且 `chat_fn` 本身线程安全。
+多线程并发 `recognize()`——每轮状态只走参数 / 返回值，注册表是
+不可变快照。换工具定义走 `engine.reload(...)` 原子热更新（§10.4），
+不要原地改 `engine.taxonomy`。前提：`chat_fn` 与插件本身线程安全。
 
 ### 5.1 Engine 参数表
 
@@ -343,7 +359,7 @@ taxonomy 不得并发修改（`register()` 与识别并发不支持，换 taxono
 | 参数 | 类型 | 默认 | 说明 |
 |---|---|---|---|
 | `taxonomy` | Taxonomy | 必填 | 意图定义（§4） |
-| `recognizer` | Recognizer | `None` | 主后端；不传 = 纯规则。常用 `LLMRecognizer(chat_fn)` |
+| `recognizer` | Recognizer | `None` | 主后端（LLM 兜底）；不传 = 纯规则。常用 `LLMRecognizer(chat_fn)` |
 | `policy` | DecisionPolicy | `None` | 决策策略（§5.3）；不传用默认阈值 |
 | `fast_path` | FastPathRecognizer | 规则后端 | 快通道；不传 = 内置 `RuleRecognizer`，传 `None` 禁用，传自定义实现替换 |
 | `calibrator` | Calibrator | `None` | 置信度校准器（§10.3）；不传不校准 |
@@ -362,14 +378,20 @@ taxonomy 不得并发修改（`register()` 与识别并发不支持，换 taxono
 | `residual_probe` | bool | `True` | 无连接词复合句残余探针（§8）；可关 |
 | `log_sink` | callable | `None` | 识别日志回调（§10.2）；默认关、零开销 |
 | `mask_fn` | callable | `None` | 日志脱敏函数，对原文与槽位字符串打码 |
+| `namespace` | str | `"default"` | 本引擎签发 state 的命名空间（§10.4） |
+| `state_ttl_seconds` / `pending_confirm_ttl_seconds` | float | `1800` / `300` | state 信封 TTL；`None` 关闭过期 |
+| `replay_guard` | ReplayGuard | 内存 LRU | 高风险确认防重放；多进程注入共享实现，`None` 关闭 |
+| `state_now_fn` | callable | `time.time` | 信封过期时钟；测试固定用 |
+| `retrieval_min_tools` | int | `11` | 粗筛规模开关：作用域工具数低于此值整级跳过 |
+| `coarse_retriever` | Recognizer | `None` | 第 2 步粗筛插件：`BM25Recognizer` / `EmbeddingRecognizer` / `DecisionModelRecognizer` / `SetFitRecognizer`（§10.5） |
 
-后端选型：规则（确定性指令、毫秒级、零成本）/ 规则 + LLM（默认
-推荐，冷启动零数据、口语覆盖好，每条约 1 秒级延迟 + token 成本）/
-embedding、决策模型、微调小分类器（可选插件
-`intentkit.recognizers.plugins`，后端走协议可替换）。级联是可选
-组合，不是默认。
+后端选型按规模叠：规则（确定性指令、毫秒级、零成本，默认开）→
+工具 >10 个加粗筛插件缩小 Top-K（BM25 零依赖永不直达 / 向量检索 /
+决策模型 / SetFit 本地小模型，见 §10.5）→ LLM 兜底只处理灰区
+（冷启动零数据、口语覆盖好）。六步级联是默认流水线，每级都可关、
+可替换（协议见 API.md §5）。
 
-### 5.2 chat_fn 接法（LLM 主后端）
+### 5.2 chat_fn 接法（LLM 兜底后端）
 
 `chat_fn` 是 `(system_prompt, user_prompt) -> str`：框架拼好 prompt，
 接入方负责调模型、返回模型文本。任意聊天模型包一层函数即可，
@@ -422,7 +444,7 @@ async def main():
 - 同步 `chat_fn` 也能在异步路径用（自动丢线程池）；只有
   `async_chat` 的识别器不能服务同步 `recognize()`（引擎降级为
   规则候选，不崩）；
-- 超时不抛异常：本轮降级为规则候选结果，trace 记录
+- 超时不抛异常：本轮降级为快通道候选结果，trace 记录
   `backend timeout ...; using fast-path candidates`；
   `timeout<=0` 关闭超时；
 - `CancelledError` 一律向上传播，不吞成降级结果。
@@ -461,6 +483,8 @@ result = engine.recognize(
     metadata={"session_id": sid},                    # 可选，透传/日志用
     multi_intent=None,       # 可选，单次覆盖 Engine 设置
     residual_probe=None,     # 可选，单次覆盖 Engine 设置
+    allowed_intents=None,    # 可选，本轮意图白名单（§10.4）
+    namespace=None,          # 可选，路由到已注册 namespace（§10.4）
 )
 ```
 
@@ -471,6 +495,7 @@ result = engine.recognize(
 | `action` | Action | 五种动作之一（§6） |
 | `slots` | dict | 槽位（规范化值，可直接填工具参数） |
 | `slots_raw` | dict | 被规范化改变的槽位的原话片段 |
+| `slot_sources` | dict | 每槽来源（rule/entity/llm/user_clarify + 原文 span），确认界面展示参数出处 |
 | `missing_slots` | list[str] | 缺失的必填槽 |
 | `clarify_question` | str / None | clarify / confirm 时要问用户的话 |
 | `candidates` | list | 候选排名（intent / confidence / source / evidence） |
@@ -549,11 +574,11 @@ MCP stdio server（见 [mcp-adapter.md](mcp-adapter.md)）。
 
 - **不透明值**：`next_state` 唯一格式
   `{"v": 1, "ns": ..., "schema_hash": ..., "exp": ..., "nonce": ...,
-  "context": {...}, "queue": {...}?}`（信封 + 上下文），空状态是 `{}`。
+  "snapshot_id": ..., "context": {...}, "queue": {...}?}`
+  （信封 + 上下文），空状态是 `{}`。
   接入方只负责按会话存取、原样传回，**不要读、不要改、不要自己
   构造**。无 `v`、版本不识别、带未知顶层键的 state 一律整包丢弃
-  并在 trace 说明——不猜、不升级（旧格式没有兼容层，0.3.0 起
-  当前格式是唯一格式）。
+  并在 trace 说明——不猜、不升级（无兼容层，当前格式是唯一格式）。
 - **存储位置**：服务端会话 / Redis / 数据库都行，JSON 可序列化；
   按会话（用户 × 渠道）隔离，不要跨会话共用。
 - **签名密钥**：state 要经过不可信通道时（HTTP 请求体、MCP 工具
@@ -679,9 +704,11 @@ taxonomy = import_tools(tools) # MCP 风格 inputSchema 与 OpenAI function 风�
 taxonomy.save_json("intents.json")
 ```
 
-转换规则：工具名 → 意图名、描述 → 意图描述、必填参数 → 槽位
-（从 JSON Schema 的 type / format 推断槽位类型）、`tool` 字段引用
-原工具名、`group` / `category` 透传为路由分组。畸形 schema 不
+转换规则：工具名归一化 → 意图名、描述 → 意图描述、必填参数 →
+槽位（从 JSON Schema 的 type / format / enum 推断槽位类型与枚举
+别名，约束与默认值透传）、`tool` 字段引用原工具名、`group` /
+`category` 透传为路由分组。声明必填但带默认值或属说明类字段
+（reason/note 等）自动分级为软必填，不阻塞执行。畸形 schema 不
 静默丢弃：`required` 里不在 `properties` 的参数仍生成必填槽位，
 所有修复记录在 `spec.metadata[META_IMPORT_WARNINGS]`；工具名
 归一化碰撞或归一化为保留名 `unknown` / 空时报错并指出原始工具名。
@@ -828,11 +855,18 @@ correct_intent="play_music")
 
 `Outcome` 取值：`EXECUTED` / `CONFIRM_REJECTED` / `CANCELLED` /
 `CLARIFY_ANSWERED` / `TOPIC_SWITCHED` / `HUMAN_TRANSFERRED` /
-`USER_CORRECTED`。每条识别日志含时间、原文、传入 state 摘要与
-脱敏后的 state（供离线重放；state 签名 `_sig` 永不入日志）、
-结果、后端来源、trace、延迟。核心只定义 `log_sink` 回调协议，
-不绑文件 IO；sink 抛错不会打断识别。`mask_fn` 对原文与槽位
-字符串打码，掩码函数自身抛错时该字段记 `[mask-error]`，不裸奔。
+`USER_CORRECTED` / `RESTATED`。日志流三种记录（`kind` 区分）：
+`recognition`（每轮一条：时间、原文、传入 state 摘要与脱敏后的
+state 供离线重放——state 签名 `_sig` 永不入日志——结果、后端
+来源、trace、延迟）、`feedback`（outcome 回传）、
+`router_decision`（SetFit 粗筛每轮一条，§10.5），离线按
+`id` / `log_id` 关联，字段表见 API.md §6.2。核心只定义 `log_sink`
+回调协议，不绑文件 IO；落盘可用同步 `JsonlLogSink` 或非阻塞
+`AsyncJsonlLogSink`（有界队列，溢出丢弃计数）。sink 抛错不会
+打断识别。`mask_fn` 对原文与槽位字符串打码，掩码函数自身抛错时
+该字段记 `[mask-error]`，不裸奔。本地查看日志用
+`tools/trace_viewer.html`（零依赖单文件，拖入 JSONL 本地渲染，
+数据不出本机）。
 
 ```python
 from intentkit.tools import (load_log, find_suspects, bucket_stats,
@@ -877,7 +911,7 @@ print(calibration_report(engine, load_dataset("dataset.jsonl")))
 会写明收了多少、丢了多少；小标注集上拟合只是机制验证，真实校准
 要靠线上日志。
 
-## 10.4 v0.4：白名单 / namespace / 热更新 / 实体投影
+## 10.4 白名单 / namespace / 热更新 / 实体投影
 
 ```python
 # allowed_intents:按角色/登录态/流程阶段裁剪本轮可用意图
@@ -899,9 +933,39 @@ result = engine.recognize("把第一个取消", state=state, metadata={
                           "display": "第一单 黑色羽绒服"}]})
 ```
 
-state 信封（TTL/schema_hash/nonce）与 ReplayGuard 多副本注入
-见 README「state 安全」与 DESIGN §9.1；设计理由见
-DESIGN §6.1 与 ADR-6~11。
+state 信封（TTL/schema_hash/nonce/snapshot_id）与 ReplayGuard
+多副本注入见 §7 与 API.md §3.5；设计理由见 DESIGN §6.1 与
+ADR-6~11。reload 新增的工具未校准，在有校准证据前粗筛不许直达。
+
+## 10.5 粗筛插件与 SetFit 产物包
+
+工具 >10 个时给 Engine 传 `coarse_retriever=` 启用第 2 步粗筛：
+插件只缩小 Top-K、永不抽参，三态结论（`direct_hit` 直达 /
+`gray_zone` LLM 只看 Top-K / `low_confidence` LLM 看全作用域）
+由插件用自有阈值给出，引擎只单向降级。LLM 在子集答
+`none_of_above` 且 Rank 6 分数过插件门槛时，扩容一次看
+Rank 6–10。插件契约五条见 API.md §5.2。
+
+```python
+from intentkit.recognizers.plugins import BM25Recognizer, SetFitRecognizer
+
+# 零依赖词法粗筛：永不直达，只缩小灰区
+engine = Engine(taxonomy, recognizer=LLMRecognizer(chat_fn),
+                coarse_retriever=BM25Recognizer())
+
+# SetFit 本地小模型：产物包与工具集同版本发布（需 intentkit[setfit]）
+engine = Engine(taxonomy, recognizer=LLMRecognizer(chat_fn),
+                coarse_retriever=SetFitRecognizer("artifact/",
+                                                   log_sink=sink))
+```
+
+SetFit 产物包 = `manifest.json`（`toolset_hash` 绑定工具定义、
+阈值、`router_mode`）+ `encoder.onnx` + `vocab.txt` + `head.bin`。
+工具集漂移（hash 不一致）自动禁直达、压灰区；`router_mode`
+三档 `off`（不加载）/ `shadow`（只算只记、路由零影响，默认）/
+`active`（正常路由）是回滚开关——先 shadow 跑真实流量、用回流
+日志重标阈值再切 active。产物损坏降级灰区，不打崩轮次。
+manifest 字段与训练侧辅助见 API.md §6.1，实测数字见 PIPELINE.md。
 
 ## 11. 常见问题
 
@@ -912,9 +976,8 @@ DESIGN §6.1 与 ADR-6~11。
 
 - 纯规则部署时，规则只认 `examples` 精确命中、`patterns` 正则、
 `keywords` 多关键词无歧义命中。口语长尾认不出是预期行为——
-八场景验证（每场景约 40 个工具）中 enrich 后纯规则准确率约
-0.39–0.50，规则档的定位是高频意图的成本 / 延迟优化，主力是
-LLM 后端（见 [VALIDATION-8-SCENARIOS.md](VALIDATION-8-SCENARIOS.md)）；
+规则档的定位是高频意图的成本 / 延迟优化；工具多时叠粗筛插件
+缩小 Top-K，灰区交 LLM 兜底（见 [PIPELINE.md](PIPELINE.md)）；
 - 检查意图的 `rule_fast_path` 级别：`guarded` / `exact` / `False`
 的意图本来就不会被规则直接定（§9.3），看 enrich 报告为什么被
 降级，补边界描述后重 enrich；
@@ -931,7 +994,7 @@ LLM 后端（见 [VALIDATION-8-SCENARIOS.md](VALIDATION-8-SCENARIOS.md)）；
 `clarify_threshold` 与 `execute_threshold` 之间；
 - 缺槽多：检查必填槽是否设得过多（能给默认值的改可选）、槽位
 抽取是否跟得上（typed 槽位 / `pattern` / `choices` / `free_text`
-是否配对；自由文本槽规则抽不出来是已知信号，要靠 LLM 主后端）；
+是否配对；自由文本槽规则抽不出来是已知信号，要靠 LLM 兜底后端）；
 - 歧义多：近义意图的 `description` 边界没写清，或示例互相重叠。
 补边界描述、清理重叠示例，比调 `margin_threshold` 更治本；
 - 置信度卡在中间带：先校准（§10.3）或用标注集重定
@@ -976,11 +1039,13 @@ state 被前端 / 中间层改过，验签失败整包丢弃。检查所有实�
 
 ### 延迟与成本
 
-- 先看 trace 各阶段 `latency_ms`：规则 / 上下文是毫秒级，慢的
-一定是主后端 LLM 调用（约 1 秒级）；
-- 提高规则快通道命中率 = 直接省 LLM 调用：enrich 补示例 /
-关键词（§9.2）、高频意图保持 `rule_fast_path=True`；等槽期间
-默认不唤醒主后端（`probe_with_backend=False`），别轻易打开；
+- 先看 trace 各阶段 `latency_ms`：会话短路 / 规则 / 粗筛是
+毫秒级，慢的一定是 LLM 调用（约 1 秒级）；多轮流量大头应被
+前置级拦截，LLM 调用占比看日志 `source` 分布；
+- 提高前置命中率 = 直接省 LLM 调用：enrich 补示例 / 关键词
+（§9.2）、高频意图保持 `rule_fast_path=True`、工具多时开粗筛
+（§10.5）；等槽期间默认不唤醒主后端（`probe_with_backend=False`），
+别轻易打开；`max_llm_calls` 给每轮调用数封顶；
 - 大 taxonomy（≥ 16 意图）两级路由默认开，prompt token 约
 -45%；确认没被 `routing="off"` 关掉，`group` 分组合理；
 - 异步宿主用 `recognize_async` + `backend_timeout`，超时降级
@@ -996,6 +1061,8 @@ state 被前端 / 中间层改过，验签失败整包丢弃。检查所有实�
 ## 附：文档索引
 
 - [README](../README.md) — 项目总览、特性、验证数字
+- [API.md](API.md) — 接口文档：签名、字段表、插件 SPI、产物包、日志格式
+- [PIPELINE.md](PIPELINE.md) — 六步级联定稿与实测
 - [DESIGN.md](DESIGN.md) / [DESIGN-v1.md](DESIGN-v1.md) — 设计原则与契约
 - [VALIDATION-8-SCENARIOS.md](VALIDATION-8-SCENARIOS.md) — 八场景验证报告
 - [MULTI-INTENT.md](MULTI-INTENT.md) — 多意图设计与残余探针

@@ -1,5 +1,8 @@
 # 延迟成本账本：Strong Native FC vs intentkit
 
+> 历史记录：Function Calling 对比基准记录，为当时快照，不随版本更新；现状见 [PIPELINE.md](PIPELINE.md) 与 [API.md](API.md)。
+
+
 报告头：
 
 - **模型**：deepseek-flash，temperature 0，三组同模型

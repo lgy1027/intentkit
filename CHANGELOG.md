@@ -3,6 +3,15 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循语义化版本。0.x 阶段 API 可能有破坏性变更，会在此标注。
 
+## [Unreleased]
+
+- **链路追踪查看器** `tools/trace_viewer.html`：零依赖单文件，
+  拖入/粘贴回流 JSONL 本地渲染（recognition / router_decision /
+  feedback 混排）；左列表搜索/状态过滤/耗时排序/分页 100，
+  右详情决策摘要、六步瀑布、候选排名与阈值分差、
+  `none_of_above` 扩容对比、`slot_overwritten` 高亮、Raw JSON
+  折叠复制。不进默认包依赖（仅随 sdist 分发）。
+
 ## [0.6.1] - 2026-12-16
 
 P1 最小补强（Gemini 定稿）：只补一项半，防臃肿。

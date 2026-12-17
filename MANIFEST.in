@@ -4,3 +4,4 @@ recursive-include examples *.py *.json *.jsonl *.md
 recursive-include tests *.py
 global-exclude *.py[cod]
 global-exclude __pycache__
+recursive-include tools *.html

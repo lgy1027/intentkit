@@ -1,5 +1,8 @@
 # 多轮剧本失败归因（八场景，LLM 全量档）
 
+> 历史记录：多轮失败归因记录，为当时快照，不随版本更新；现状见 [PIPELINE.md](PIPELINE.md) 与 [API.md](API.md)。
+
+
 基线：320 条多轮剧本，整段通过 153，失败 167。本文对 167 条逐条标注主根因（每条一个），数据来自 `examples/validation/*/results.json` 的 `dialogues_llm_full.failures` 逐轮明细，未复跑 LLM。
 
 ## 核心结论先行
