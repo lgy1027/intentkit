@@ -830,7 +830,7 @@ engine = Engine(taxonomy, recognizer=LLMRecognizer(chat_fn),
 ### 最小示例
 
 ```bash
-pip install "intentkit[setfit] @ git+https://github.com/lgy1027/intentkit.git"   # ONNX 编码器走 extra,懒加载,不进默认依赖
+pip install "pyintentkit[setfit]"   # ONNX 编码器走 extra,懒加载,不进默认依赖
 ```
 
 ```python

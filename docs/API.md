@@ -22,11 +22,11 @@
 
 ## 1. 快速开始
 
-安装（PyPI 上的 `intentkit` 是另一个项目，勿装）：
+安装（发行包名 `pyintentkit`，`import intentkit` 不变；PyPI 上的 `intentkit` 是另一个项目，勿装）：
 
 ```bash
-pip install git+https://github.com/lgy1027/intentkit.git
-pip install "intentkit[setfit] @ git+https://github.com/lgy1027/intentkit.git"  # 可选：SetFit 粗筛
+pip install pyintentkit
+pip install "pyintentkit[setfit]"  # 可选：SetFit 粗筛
 ```
 
 最小对接（工具清单导入 → 装配 → 逐轮识别）：

@@ -95,12 +95,13 @@ Chinese; this README mirrors the Chinese one.
 ## Quick start
 
 ```bash
-# NOTE: "intentkit" on PyPI is a different project (see
-# docs/PACKAGE-NAME.md); this project is not on PyPI yet.
-pip install git+https://github.com/lgy1027/intentkit.git
+# The PyPI distribution name is pyintentkit (import name stays
+# intentkit; "intentkit" on PyPI is a different project, see
+# docs/PACKAGE-NAME.md).
+pip install pyintentkit
 # or from a clone: pip install .
 # optional SetFit front-router plugin:
-pip install "intentkit[setfit] @ git+https://github.com/lgy1027/intentkit.git"
+pip install "pyintentkit[setfit]"
 ```
 
 Minimal example (rule backend, zero dependencies):
@@ -256,8 +257,8 @@ real Hermes/OpenClaw install (protocol layer is unit-tested; see
   same-type entity correction; queue-dependency execution explicitly
   out of scope. 482 tests.
 - **Next**: real-traffic shadow comparison, then switch SetFit to
-  active and recalibrate thresholds; PyPI release (package name TBD,
-  see docs/PACKAGE-NAME.md).
+  active and recalibrate thresholds; PyPI release (distribution
+  name pyintentkit, see docs/PACKAGE-NAME.md).
 
 ## Docs
 
