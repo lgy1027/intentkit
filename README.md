@@ -358,7 +358,7 @@ result = engine.recognize("查一下我的订单AB123456,顺便申请退货AB123
 # result.intents == [SubIntentResult(query_order, execute, ...),
 #                    SubIntentResult(apply_refund, confirm, ...)]
 # result.action == confirm, clarify_question 只问退款那件
-result = engine.recognize("好", state=result.next_state)  # 队列推进
+result = engine.recognize("确认", state=result.next_state)  # 高风险队列推进（裸「好」不确认）
 ```
 
 - `result.intents` 是子结果列表(单意图时只有一个元素,行为不变),

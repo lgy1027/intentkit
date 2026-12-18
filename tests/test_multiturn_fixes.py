@@ -172,7 +172,10 @@ class TestHighRiskAlwaysConfirm(unittest.TestCase):
         engine = make_engine(
             policy=DecisionPolicy(high_risk_always_confirm=False,
                                   high_risk_threshold=0.5))
-        r = engine.recognize("查订单AB123456，顺便申请退款AB123456")
+        # 我要退款 example substring (exact tier): a lone keyword
+        # clarifies even with high-risk confirm switched off --
+        # the cap is structural, not policy.
+        r = engine.recognize("查订单AB123456，顺便我要退款AB123456")
         by_intent = {s.intent: s.action for s in r.intents}
         self.assertEqual(by_intent.get("apply_refund"), Action.EXECUTE)
 
@@ -306,7 +309,9 @@ class TestChangeOfMind(unittest.TestCase):
         state = {"v": 1, "context": {"pending_confirm": {
             "intent": "restart_service",
             "slots": {"service": "payment"}, "confidence": 0.9}}}
-        r = engine.recognize("别重启了，先看它日志", state=state)
+        # 先看日志 = example substring (exact tier); a lone 日志
+        # keyword would clarify under the single-keyword cap.
+        r = engine.recognize("别重启了，先看日志", state=state)
         self.assertEqual((r.intent, r.action),
                          ("view_logs", Action.EXECUTE))
         self.assertEqual(r.slots.get("service"), "payment")

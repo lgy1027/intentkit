@@ -47,8 +47,18 @@ from .models import (
     SubIntentResult,
     TraceStep,
 )
+from .feedback import record_gate
+from .language import (
+    CONTROL_CANCEL_PHRASES,
+    CONTROL_ESCAPE_PHRASES,
+    NEGATION_LEAD_RE,
+    REQUEST_LEAD_PHRASES,
+    STRONG_CANCEL_RE,
+)
 from .policy import DecisionPolicy
 from .recognizers.base import StageResult
+from .recognizers.rule import (
+    SINGLE_KEYWORD_CAP, evidence_hit_kind, is_strong_hit)
 from .normalize import extract_typed, normalize_value
 from .slots import (
     extract_slots_detailed,
@@ -60,7 +70,10 @@ from .slots import (
 )
 from .taxonomy import NONE_OF_ABOVE, UNKNOWN, Taxonomy
 
-CANCEL_PHRASES = ("算了", "取消", "不用了", "不要了", "没事了", "不听了", "不查了")
+# Control-plane cancel phrases: single source in
+# intentkit.language (semantic negation is a separate list
+# there; the two jobs must not be conflated).
+CANCEL_PHRASES = CONTROL_CANCEL_PHRASES
 # Confirmation replies are matched against the pending intent, never as
 # bare substrings (audit #2): "好像不要了" / "可以取消吗" must never
 # confirm, and "确认取消" affirms a pending cancel_* intent but denies
@@ -116,10 +129,9 @@ _CHANGE_HINT = re.compile(
     r"[改换](?=[\u4e00-\u9fff]))")
 # Negation/cancel lead-ins that may precede a change or a new command
 # ("算了换成牛肉面" / "别重启了，先看日志" / "先别删，分享给李四").
-_NEGATION_LEAD = re.compile(
-    r"^\s*(等一下|等等|等下|先等一下|先等等)?[，,]?\s*"
-    r"(算了|先别|别|先不|不用了|不要了|不用|不要|不[^，。；;]{1,6}了|"
-    r"取消吧|取消|先停下|停下)")
+# Defined in intentkit.language alongside the lists it is built
+# from; alias kept for the call sites below.
+_NEGATION_LEAD = NEGATION_LEAD_RE
 # Topic-switch lead-ins while a flow is pending ("先查一下…" / "对了…").
 _TOPIC_LEAD = re.compile(
     r"^\s*(先等一下|先等等|等一下|等等|等下|对了|顺便问下|顺便|"
@@ -230,7 +242,51 @@ def _spec_words(spec: IntentSpec) -> list[str]:
     return words
 
 
-def _is_affirm(text: str, spec: IntentSpec) -> bool:
+# Interrogative shape on the RAW reply: question punctuation or
+# a question tail word. Checked on raw text, never denoised --
+# clean_query strips 可以吗/呢, which would bypass this gate.
+_INTERROGATIVE_TAIL = ("是不是", "对吗", "可以吗", "吗", "么", "呢")
+
+
+def _is_interrogative(text: str) -> bool:
+    raw = (text or "").strip()
+    if "?" in raw or "？" in raw:
+        return True
+    core = raw.rstrip("。！!~～·… ")
+    return core.endswith(_INTERROGATIVE_TAIL)
+
+
+def _affirm_blocked(text: str, spec: IntentSpec) -> Optional[str]:
+    """Why an affirm-shaped reply must NOT confirm a high-risk
+    pending action, or None. The confirm gate is the last line
+    for high-risk execution, so it reads the raw reply: an
+    interrogative ("确认下单吗？") is a question, not a yes; a
+    bare 好 is as often acknowledgement/filler as consent.
+    Low/medium risk is untouched (asking again there costs more
+    than it saves)."""
+    if spec.risk != "high":
+        return None
+    if _normalize_reply(text) == "好":
+        return "bare_ack"
+    if _is_interrogative(text):
+        # Affirm-shaped question （确认下单吗？/确认吗/可以吗/好吗）:
+        # strip the interrogative tail and see if what remains
+        # would have affirmed. Re-asking preserves the pending
+        # confirm instead of dropping the flow to fallback.
+        core = _normalize_reply(text)
+        for tail in ("是不是", "可以吗", "对吗", "吗", "么", "呢"):
+            if core.endswith(tail) and len(core) > len(tail):
+                core = core[:-len(tail)]
+                break
+        if core in AFFIRM_PHRASES or core in ("是", "对", "行") \
+                or core.startswith("确认") \
+                or _is_affirm(text, spec, _high_risk_guard=False):
+            return "interrogative"
+    return None
+
+
+def _is_affirm(text: str, spec: IntentSpec,
+               _high_risk_guard: bool = True) -> bool:
     """Does this reply affirm the pending confirmation for ``spec``?
 
     Beyond the exact set: 确认+verb where the verb is generic
@@ -245,6 +301,12 @@ def _is_affirm(text: str, spec: IntentSpec) -> bool:
     reply = _normalize_reply(text)
     if not reply:
         return False
+    if _high_risk_guard and spec.risk == "high":
+        # Confirm-gate hardening: interrogative shape or a bare
+        # 好 never confirms a high-risk action (see
+        # _affirm_blocked; the confirm handler re-asks instead).
+        if reply == "好" or _is_interrogative(text):
+            return False
     if reply in AFFIRM_PHRASES:
         return True
     own = _spec_words(spec)
@@ -573,6 +635,11 @@ class ContextHandler:
         probe_is_backend: bool = False,
         adjudicator: Optional[Callable] = None,
         async_adjudicator: Optional[Callable] = None,
+        # Domain-independent control escape phrases (language.py);
+        # hosts may inject their own tuple. Business verbs do NOT
+        # belong here -- new-command recognition probes the
+        # taxonomy itself (_new_action_signal).
+        escape_phrases: Optional[tuple] = None,
     ):
         self.taxonomy = taxonomy
         # Reference clock for relative date/time slot normalization;
@@ -592,9 +659,95 @@ class ContextHandler:
         # heuristic-only with conservative no-swallow degradation.
         self.adjudicator = adjudicator
         self.async_adjudicator = async_adjudicator
+        self.escape_phrases = tuple(
+            escape_phrases) if escape_phrases is not None \
+            else CONTROL_ESCAPE_PHRASES
+        # Taxonomy word index for the new-action probe, built
+        # lazily and keyed on taxonomy identity + version.
+        self._word_index_key: Optional[tuple] = None
+        self._word_index: dict = {}
 
     def _now(self):
         return self.now_fn() if self.now_fn is not None else None
+
+    def _taxonomy_words(self) -> dict:
+        """word -> {intent names} from every spec's keywords and
+        examples: the lightweight taxonomy probe that replaced
+        the framework business-verb table. A reply carrying
+        another intent's own keyword/example is a new-command
+        signal in ANY domain, including ones the framework has
+        never seen -- the taxonomy is the configuration."""
+        key = (id(self.taxonomy),
+               getattr(self.taxonomy, "version_counter", None))
+        if self._word_index_key != key:
+            index: dict[str, set] = {}
+            for spec in self.taxonomy.all():
+                for word in (*spec.keywords, *spec.examples):
+                    if word and len(word) >= 2:
+                        index.setdefault(word, set()).add(spec.name)
+            self._word_index = index
+            self._word_index_key = key
+        return self._word_index
+
+    def _new_action_layer(self, text, exclude=None, *,
+                          include_control: bool = True,
+                          include_request_lead: bool = True):
+        """Which layer carries the new-command signal, or None.
+
+        Three layers, no business verbs: (1) ``escape_keyword``
+        -- a control escape phrase （算了/换一个/另外...,
+        injectable); (2) ``escape_lead_in`` -- a request lead-in
+        （帮我/我想/我要）; (3) ``escape_taxonomy_probe`` -- a
+        keyword or example of some OTHER intent appearing
+        verbatim. ``exclude`` is an intent name or iterable of
+        names whose own words do not count. Strong-cancel
+        handling passes include_control=False (the abort words
+        are already accounted for; a following request lead-in
+        still counts); entity correction passes both False
+        (taxonomy layer only, "帮我改成后天" is still a
+        correction). The layer name doubles as the gates_fired
+        label recorded when the signal actually escapes the
+        pending flow (see _record_escape)."""
+        if include_control and any(
+                p in text for p in self.escape_phrases
+                if p not in REQUEST_LEAD_PHRASES):
+            return "escape_keyword"
+        if include_request_lead and any(
+                p in text for p in REQUEST_LEAD_PHRASES):
+            return "escape_lead_in"
+        excluded = {exclude} if isinstance(exclude, str) \
+            else set(exclude or ())
+        for word, names in self._taxonomy_words().items():
+            if word in text and names - excluded:
+                return "escape_taxonomy_probe"
+        return None
+
+    def _new_action_signal(self, text, exclude=None, *,
+                           include_control: bool = True,
+                           include_request_lead: bool = True) -> bool:
+        """Does this reply carry a new-command signal?
+        (Layer detail: _new_action_layer.)"""
+        return self._new_action_layer(
+            text, exclude=exclude, include_control=include_control,
+            include_request_lead=include_request_lead) is not None
+
+    @staticmethod
+    def _record_escape(layer: str) -> None:
+        """Shadow observation: the pending flow actually escaped
+        (fresh / switch / suspend), tagged by which layer
+        carried the signal, plus the pending_escape_probe
+        umbrella for grouping."""
+        record_gate("pending_escape_probe")
+        record_gate(layer)
+
+    def _escape_lead(self, text) -> bool:
+        """Reply opens with a pause/cancel/topic lead-in: the
+        built-in lead shapes or a host-injected escape phrase."""
+        if _ESCAPE_LEAD.search(text):
+            return True
+        stripped = text.lstrip()
+        return any(p and stripped.startswith(p)
+                   for p in self.escape_phrases)
 
     def _clean(self, spec, slots) -> tuple[dict, dict]:
         """Validate + normalize typed slots coming from state or a
@@ -739,11 +892,25 @@ class ContextHandler:
         # collecting adjudication below, never swallow silently.
         active = state.get("active_intent")
         if active and not state.get("pending_confirm") \
-                and _ESCAPE_LEAD.search(text) \
+                and self._escape_lead(text) \
                 and cancel_kind(text) != "cancel":
             stage = yield from self._probe_once(cache, request)
             top = self._probe_top(stage, exclude=active, text=text)
             if top is not None and request.allows(top.intent):
+                # Layer tag: a control escape phrase opening the
+                # reply （没事了/换一个） is the keyword layer; a
+                # topic/pause lead shape （另外/对了/等一下） is
+                # the lead-in layer.
+                stripped = text.lstrip()
+                topic_lead = stripped.startswith((
+                    "另外", "顺便", "对了", "等一下", "等等", "等下",
+                    "先等一下", "先等等", "先不说这个", "先停一下"))
+                self._record_escape(
+                    "escape_keyword" if not topic_lead and any(
+                        stripped.startswith(p)
+                        for p in self.escape_phrases
+                        if p not in REQUEST_LEAD_PHRASES)
+                    else "escape_lead_in")
                 spec = self.taxonomy.get(active)
                 prior_slots, _raw = self._clean(
                     spec, state.get("slots") or {}) if spec else ({}, {})
@@ -869,7 +1036,17 @@ class ContextHandler:
         if top is None or top.intent in (exclude, UNKNOWN, NONE_OF_ABOVE):
             return None
         if top.confidence < 0.86:
-            return None
+            # A lone keyword now scores at the structural cap
+            # (SINGLE_KEYWORD_CAP, below the execute bar) -- the
+            # score no longer encodes "strong probe hit", the
+            # evidence kind does. Accept a capped single keyword
+            # only with a clear margin: a tie among keyword hints
+            # still must not hijack the flow.
+            if evidence_hit_kind(top.evidence) != "single_kw" \
+                    or top.confidence < SINGLE_KEYWORD_CAP \
+                    or stage.margin() < 0.05:
+                return None
+            return top
         if stage.margin() < 0.05 and top.confidence < 0.95:
             # Tie among keyword hints: trust it only when a long
             # (specific) keyword/example of the top intent appears
@@ -941,26 +1118,24 @@ class ContextHandler:
 
 
     # ------------------------------------------ pending adjudication
-    _NEW_ACTION = re.compile(
-        r"(帮我|我要|我想|请帮|查一下|查查|订一下|订张|订个|退掉|退款|"
-        r"打开|关掉|调到|调成|发给|发消息|提醒我|取消订单|搜一下|"
-        r"转给|打电话|买一下|卖掉|删除|分享给|挂号|预约|申请|放首|"
-        r"放一首|听首|看一下|看看|绑上|绑定|开票|登记|冻结|补办|"
-        r"投诉|举报|催一下|好评|缴费|交费|顺便|另外|冻住|挂失|"
-        r"补一张|先冻)")
+    # New-command recognition probes the taxonomy itself
+    # (_new_action_signal): the old framework business-verb
+    # table （挂号/开票/冻结/投诉...) went blind outside the
+    # validation domains and swallowed out-of-table commands
+    # as slot values.
     # Strong cancel control words: preempt heuristic filling
     # entirely and go straight to four-state adjudication
     # (blind d03: 算了别登记了，他改期了 was swallowed as a
-    # visitor_name fill and executed).
-    _STRONG_CANCEL = re.compile(
-        r"(算了|不用[^，。；;]{0,6}了|别[^，。；;]{0,8}了|取消|"
-        r"不要了|不用了|先别|别再)")
+    # visitor_name fill and executed). Single source in
+    # intentkit.language.
+    _STRONG_CANCEL = STRONG_CANCEL_RE
 
     @classmethod
     def _strong_cancel(cls, text: str) -> bool:
         return bool(cls._STRONG_CANCEL.search(text))
 
-    def _pending_features(self, text, strong_other=None) -> bool:
+    def _pending_features(self, text, strong_other=None,
+                          exclude: Optional[str] = None) -> bool:
         """Change / cancel / new-action markers: the reply may not
         be a plain slot value, so heuristic filling must not swallow
         it without adjudication."""
@@ -968,7 +1143,7 @@ class ContextHandler:
             _CHANGE_HINT.search(text) or _NEGATION_LEAD.search(text)
             or _TOPIC_LEAD.search(text)
             or self._strong_cancel(text)
-            or self._NEW_ACTION.search(text)
+            or self._new_action_signal(text, exclude=exclude)
             # Label-write phrasing names a different slot than the
             # awaiting one （抬头写星辰科技 while awaiting bill_id
             # is the invoice intent surfacing, not a bill id).
@@ -1028,7 +1203,8 @@ class ContextHandler:
                     and (self._strong_cancel(text)
                          or _CHANGE_HINT.search(text)
                          or _TOPIC_LEAD.search(text)
-                         or self._NEW_ACTION.search(text)):
+                         or self._new_action_signal(
+                             text, exclude=spec.name)):
                 value = ""
             if value:
                 fills = {awaiting: value}
@@ -1050,18 +1226,21 @@ class ContextHandler:
         return fills, fill_raw, coverage, kind
 
     def _fast_fill_ok(self, text, fills, missing, coverage,
-                      strong_other=None) -> bool:
+                      strong_other=None, exclude=None) -> bool:
         """Heuristic direct fill is only for verbless short
         answers: <=8 compact chars, slot coverage >70%, no
         action/transition/cancel features. Everything else is
         four-state adjudication's call, not the heuristic's."""
         compact = _PUNCT.sub("", text)
+        if fills and coverage > 0.70 and len(compact) > 8:
+            record_gate("pending_len_gate")
         return bool(
             fills
             and any(name in missing for name in fills)
             and len(compact) <= 8
             and coverage > 0.70
-            and not self._pending_features(text, strong_other))
+            and not self._pending_features(
+                text, strong_other, exclude=exclude))
 
     def _adjudicate_gen(self, request, spec, prior_slots, missing,
                         state, kind):
@@ -1193,16 +1372,12 @@ class ContextHandler:
         return ContextOutcome(result=result)
 
     # ------------------------------------- P1 same-type entity correction
-    # Strong new-intent action signal: a correction carrying one of
-    # these is a new command, not a bare entity swap. Politeness /
-    # change markers （帮我/改成/换成） are deliberately absent --
-    # "帮我改成后天" is still a correction.
-    _STRONG_NEW_ACTION = re.compile(
-        r"(查一下|查查|订一下|订张|订个|退掉|退款|打开|关掉|发给|"
-        r"发消息|提醒我|取消订单|搜一下|转给|打电话|买一下|卖掉|"
-        r"删除|分享给|挂号|预约|申请|放一首|放首|绑定|开票|登记|"
-        r"冻结|冻住|挂失|投诉|举报|缴费|交费|顺便|另外|先查|先看|"
-        r"看看|看一下)")
+    # Strong new-intent action signal: a correction carrying
+    # another intent's taxonomy keyword/example is a new
+    # command, not a bare entity swap (_new_action_signal with
+    # include_control=False). Politeness / change markers
+    # （帮我/改成/换成） deliberately do not count -- "帮我改成
+    # 后天" is still a correction.
 
     @staticmethod
     def _slot_type_key(slot) -> tuple:
@@ -1249,7 +1424,9 @@ class ContextHandler:
         Returns ContextOutcome or None (fall through unchanged)."""
         if self._strong_cancel(text) or cancel_kind(text) is not None \
                 or _TOPIC_LEAD.search(text) \
-                or self._STRONG_NEW_ACTION.search(text):
+                or self._new_action_signal(
+                    text, exclude=spec.name, include_control=False,
+                    include_request_lead=False):
             return None
         # Correction segment: extract from after the marker so the
         # negated old value ("不是明天，是后天") is not re-found.
@@ -1393,6 +1570,30 @@ class ContextHandler:
         confidence = _safe_confidence(pending.get("confidence"))
         reply = _normalize_reply(text)
 
+        # High-risk confirm hardening: an interrogative
+        # ("确认下单吗？") or bare 好 is not consent. Re-ask
+        # explicitly and keep the pending confirm alive instead
+        # of executing or dropping the flow.
+        blocked = _affirm_blocked(text, spec)
+        if blocked is not None:
+            record_gate("confirm_interrogative_blocked"
+                        if blocked == "interrogative"
+                        else "confirm_bare_ack_blocked")
+            return ContextOutcome(result=build_result(
+                spec=spec, confidence=confidence,
+                action=Action.CONFIRM,
+                candidates=[Candidate(
+                    spec.name, confidence, "state",
+                    f"confirm blocked: {blocked}")],
+                slots=prior_slots, slots_raw=prior_raw, missing=[],
+                question=f"确认要执行「{spec.label}」吗?"
+                         "请明确回复「确认」或「取消」",
+                source="state",
+                trace=[TraceStep(
+                    "context",
+                    f"confirm_{blocked}_blocked {spec.name}: "
+                    "re-ask, pending kept")],
+                prior_state=state))
         # Pure affirmation first: "确认取消" for a cancel intent is
         # an affirmation, not a denial, and must not reach the
         # change/switch probe.
@@ -1418,7 +1619,7 @@ class ContextHandler:
                 or self.async_adjudicator is not None) \
                 and cancel_kind(text) != "cancel" \
                 and _normalize_reply(text) not in DENY_PHRASES \
-                and self._pending_features(text):
+                and self._pending_features(text, exclude=spec.name):
             verdict = yield from self._adjudicate_gen(
                 request, spec, prior_slots,
                 missing_required(spec, prior_slots), state,
@@ -1565,7 +1766,7 @@ class ContextHandler:
             first_clause = re.split(r"[，,；;]", text)[0]
             for cand in stage.candidates:
                 if cand.intent in option_names or cand.intent == UNKNOWN \
-                        or cand.confidence < 0.86:
+                        or not is_strong_hit(cand):
                     continue
                 evidence = cand.evidence or ""
                 words = [w.strip() for w in
@@ -1698,7 +1899,7 @@ class ContextHandler:
                         allowed_intents=request.allowed_intents)
                     stage = yield from self._probe_once(cache, merged)
                     top = stage.top() if stage else None
-                    if top is not None and top.confidence >= 0.86:
+                    if top is not None and is_strong_hit(top):
                         for spec, item in options:
                             if spec.name == top.intent:
                                 chosen = (spec, item)
@@ -1820,10 +2021,13 @@ class ContextHandler:
         # Strong cancel after execute preempts change-of-mind
         # filling (d03: 算了别登记了 must not rewrite
         # visitor_name and re-execute the registration).
-        new_actions = [m.group(0) for m in
-                       self._NEW_ACTION.finditer(text)
-                       if m.group(0) not in ("登记", "取消订单")]
-        if self._strong_cancel(text) and not new_actions:
+        _cancel_target = self._related_intent(spec, ("cancel", "取消"))
+        new_action = self._new_action_signal(
+            text,
+            exclude={spec.name,
+                     _cancel_target.name if _cancel_target else ""},
+            include_control=False)
+        if self._strong_cancel(text) and not new_action:
             target = self._related_intent(spec, ("cancel", "取消"))
             if target is not None and request.allows(target.name):
                 prior, _r = self._clean(
@@ -1851,7 +2055,7 @@ class ContextHandler:
                 spec, text, self._now()).items()
             if n not in prior_check}
         bare_entity = len(_PUNCT.sub("", text)) <= 16 \
-            and not self._NEW_ACTION.search(text) \
+            and not self._new_action_signal(text, exclude=spec.name) \
             and not _CHANGE_HINT.search(text) \
             and not re.search(r"(订|买|查|去|看|帮|要|给|发)", text)
         if supplement and bare_entity:
@@ -1886,7 +2090,7 @@ class ContextHandler:
                                f"{cand.name}: {sorted(cand_fill)}"))
         affirm_lead = bool(re.match(
             r"^\s*(对的|对|好的|好|嗯|是的|没错)[，,。！! ]", text)) \
-            and not self._NEW_ACTION.search(text) \
+            and not self._new_action_signal(text, exclude=spec.name) \
             and len(_PUNCT.sub("", text)) <= 12
         if not (_CHANGE_HINT.search(text) or _REFERENCE_HINT.search(text)
                 or _NEGATION_LEAD.search(text) or affirm_lead):
@@ -1941,7 +2145,7 @@ class ContextHandler:
         # with inherited slots instead of falling back.
         top_same = stage.top() if stage else None
         if top_same is not None and top_same.intent == spec.name \
-                and top_same.confidence >= 0.86 \
+                and is_strong_hit(top_same) \
                 and re.search(r"(也|已|接下来|呢|好了)", text):
             return ContextOutcome(result=self._decide_filled(
                 spec, prior_slots, confidence, state,
@@ -2004,7 +2208,10 @@ class ContextHandler:
                         confidence, text, state, request)
                     if outcome is not None:
                         return outcome
-            if self._NEW_ACTION.search(text):
+            layer = self._new_action_layer(
+                text, exclude=spec.name, include_control=False)
+            if layer is not None:
+                self._record_escape(layer)
                 return ContextOutcome()  # fresh, pending dropped
             # Explanatory residual （已经交了/他改期了） is a plain
             # cancel even though cancel_kind reads it as switch.
@@ -2026,9 +2233,12 @@ class ContextHandler:
         # new-action markers -> fill immediately, skipping probe
         # and LLM adjudication. Any marker falls back below.
         # probe_with_backend opt-in keeps its probe semantics.
+        if len(missing) == 1 \
+                and len(_PUNCT.sub("", text)) > 32:
+            record_gate("pending_len_gate")
         if len(missing) == 1 and slot_spec is not None \
                 and not self.probe_is_backend \
-                and not self._pending_features(text) \
+                and not self._pending_features(text, exclude=spec.name) \
                 and _normalize_reply(text) not in AFFIRM_PHRASES \
                 and not _is_affirm(text, spec) \
                 and not _is_deny(text, spec, loose=False) \
@@ -2105,7 +2315,7 @@ class ContextHandler:
         if (value_lead and fills
                 and len(_PUNCT.sub("", text)) <= 24) or \
                 self._fast_fill_ok(text, fills, missing, coverage,
-                                   strong_other):
+                                   strong_other, exclude=spec.name):
             return ContextOutcome(result=self._filled(
                 spec, prior_slots, fills, state, confidence,
                 slots_raw={**prior_raw, **fill_raw}))
@@ -2132,6 +2342,11 @@ class ContextHandler:
                     strong_other, text, prior_slots, state,
                     detail="change/switch while collecting")
                 if switched is not None:
+                    self._record_escape(
+                        self._new_action_layer(
+                            text, exclude=spec.name,
+                            include_control=False)
+                        or "escape_taxonomy_probe")
                     return ContextOutcome(result=switched)
                 # Strong other intent we cannot complete here. A
                 # denial lead-in without an explicit new command
@@ -2139,10 +2354,21 @@ class ContextHandler:
                 # an explicit command ("算了，我要退款" / "不查了，
                 # 订单直接取消") goes fresh with slot inheritance.
                 if _is_deny(text, spec, loose=False) and not re.search(
-                        r"(我要|帮我|直接|请帮|麻烦)", text):
+                        r"(我要|帮我|直接|请帮|麻烦)", text) \
+                        and not any(
+                            self._new_action_signal(
+                                c, exclude=spec.name,
+                                include_control=False)
+                            for c in re.split(r"[，,；;]", text)[1:]):
+                    # Cancel purity (same rule as the denial path
+                    # below): a residual clause carrying a new
+                    # command ("不听了，寄快递") must not be
+                    # swallowed by the cancel -- it falls through
+                    # to the fresh-recognition escape below.
                     return ContextOutcome(
                         result=self._cancelled(spec.name))
                 if _NEGATION_LEAD.search(text) or topic_top is not None:
+                    self._record_escape("escape_lead_in")
                     return ContextOutcome(
                         precomputed=stage if topic_top else None,
                         suspended=self._suspend_collecting(
@@ -2189,8 +2415,11 @@ class ContextHandler:
             # pending flow suspended instead of swallowing it.
             clauses = [c for c in re.split(r"[，,；;]", text) if c.strip()]
             residual_command = any(
-                self._NEW_ACTION.search(c) for c in clauses[1:])
+                self._new_action_signal(
+                    c, exclude=spec.name, include_control=False)
+                for c in clauses[1:])
             if residual_command and strong_other is not None:
+                self._record_escape("escape_taxonomy_probe")
                 return ContextOutcome(
                     precomputed=stage,
                     suspended=self._suspend_collecting(
@@ -2199,6 +2428,7 @@ class ContextHandler:
         if cancel_kind(text) == "switch":
             # "算了，我要退款": abandon the pending flow, recognize
             # the whole reply fresh and intact (audit #16).
+            self._record_escape("escape_keyword")
             return ContextOutcome()
 
         # Topic-lead switch: "对了，我积分还有多少" / "先问下，运费
@@ -2209,13 +2439,16 @@ class ContextHandler:
         if topic_top is None and _TOPIC_LEAD.search(text) \
                 and top is not None \
                 and top.intent not in (spec.name, UNKNOWN) \
-                and top.confidence >= 0.86 \
+                and is_strong_hit(top) \
                 and re.search(r"(多少|谁|啥|什么|怎么样|吗|查|看|打开|"
                               r"关|放|问|哪|几)", text):
             topic_top = top
         # Topic switch: suspend the collecting flow so a later
         # "好，提醒定明天9点" can resume it with slots intact.
         if topic_top is not None:
+            self._record_escape(
+                "escape_lead_in" if _TOPIC_LEAD.search(text)
+                else "escape_taxonomy_probe")
             return ContextOutcome(
                 precomputed=stage,
                 suspended=self._suspend_collecting(
@@ -2239,9 +2472,13 @@ class ContextHandler:
         # a free-text value; structured fills that complete the
         # missing slots still land.
         if fills:
+            if _kind == "free_text" and not value_lead \
+                    and len(_PUNCT.sub("", text)) > 24:
+                record_gate("pending_len_gate")
             swallow_risk = (
                 _kind == "free_text" and not value_lead
-                and (self._pending_features(text, strong_other)
+                and (self._pending_features(
+                        text, strong_other, exclude=spec.name)
                      or len(_PUNCT.sub("", text)) > 24
                      or coverage <= 0.60))
             if not swallow_risk:

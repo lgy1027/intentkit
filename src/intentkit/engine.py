@@ -95,6 +95,7 @@ from .feedback import (
     build_log_entry,
     current_turn_id,
     end_turn,
+    record_gate,
 )
 from .models import (
     Action,
@@ -138,7 +139,7 @@ from .recognizers.base import (
     normalize_candidates,
 )
 from .recognizers.llm import llm_call_budget
-from .recognizers.rule import RuleRecognizer
+from .recognizers.rule import RuleRecognizer, is_strong_hit
 from .normalize import extract_typed
 from .slots import (
     extract_slots_detailed,
@@ -268,6 +269,9 @@ class Engine:
         # no coarse stage (pre-Step-B behaviour). Skipped when the
         # scope is below retrieval_min_tools.
         coarse_retriever: Optional[Recognizer] = None,
+        # Domain-independent control escape phrases for pending
+        # flows (language.CONTROL_ESCAPE_PHRASES); None = default.
+        escape_phrases: Optional[tuple] = None,
     ):
         if int(retrieval_min_tools) < 1:
             raise ValueError("retrieval_min_tools must be >= 1")
@@ -285,6 +289,7 @@ class Engine:
         self._mask_fn = mask_fn
         # Knobs retained so register_tools/load_namespace can spawn
         # sibling namespace engines sharing this engine's backends.
+        self._escape_phrases = escape_phrases
         self._max_clarify_attempts = max_clarify_attempts
         self._topic_switch_threshold = topic_switch_threshold
         self._state_secret = state_secret
@@ -428,6 +433,7 @@ class Engine:
             adjudicator=self._adjudicate_pending
             if self.recognizer is not None and hasattr(
                 self.recognizer, "adjudicate_pending") else None,
+            escape_phrases=self._escape_phrases,
             async_adjudicator=self._adjudicate_pending_async
             if self.recognizer is not None and (
                 hasattr(self.recognizer, "adjudicate_pending_async")
@@ -715,6 +721,7 @@ class Engine:
             state_now_fn=self._state_now,
             retrieval_min_tools=self.retrieval_min_tools,
             coarse_retriever=self.coarse_retriever,
+            escape_phrases=self._escape_phrases,
         )
         child._secret_overridden = state_secret is not _UNSET
         if tool_schemas:
@@ -1718,7 +1725,7 @@ class Engine:
             for part in explicit_parts:
                 top = fast_top(part)
                 if top and top.intent != whole.intent \
-                        and top.confidence >= 0.86 \
+                        and is_strong_hit(top) \
                         and len(part) <= 30 \
                         and (request_like(part) or len(part) <= 20):
                     residual = True
@@ -2790,6 +2797,7 @@ class Engine:
                     and fast_top.confidence >= 0.85 \
                     and margin_g >= 0.03:
                 decision = DIRECT_HIT
+                record_gate("gray_rule_promoted")
                 trace.append(TraceStep(
                     "step2", f"gray+rule agree {ranked[0].intent} "
                     f"rule_conf={fast_top.confidence:.3f} "

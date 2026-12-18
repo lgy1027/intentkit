@@ -58,7 +58,9 @@ class TestRuleStage(unittest.TestCase):
         self.engine = Engine(make_taxonomy(), RuleRecognizer())
 
     def test_execute_with_slot(self):
-        r = self.engine.recognize("查一下订单 A123")
+        # Two keywords: a lone keyword is capped below the execute
+        # bar and clarifies instead (test_structural_fixes).
+        r = self.engine.recognize("查一下订单物流 A123")
         self.assertEqual(r.intent, "order_status")
         self.assertEqual(r.action, Action.EXECUTE)
         self.assertEqual(r.slots["order_id"], "A123")
@@ -127,7 +129,8 @@ class TestContext(unittest.TestCase):
     def test_confirmation_reply(self):
         state = {"v": 1, "context": {"pending_confirm": {
             "intent": "refund", "slots": {"order_id": "A123"}}}}
-        r = self.engine.recognize("好", state=state)
+        # High-risk: bare "好" no longer confirms; explicit word does.
+        r = self.engine.recognize("确认", state=state)
         self.assertEqual((r.intent, r.action), ("refund", Action.EXECUTE))
         r = self.engine.recognize("算了", state=state)
         self.assertIsNone(r.intent)
@@ -162,7 +165,7 @@ class TestCascadeAndLLM(unittest.TestCase):
             Stage(RuleRecognizer(), accept_confidence=0.80),
             Stage(LLMRecognizer(fake_llm), accept_confidence=0.0),
         ]))
-        r = engine.recognize("查订单 A123")       # rule stage accepts
+        r = engine.recognize("查订单物流 A123")   # rule stage accepts
         self.assertEqual(r.source, "rule")
         self.assertEqual(calls, [])               # LLM never called
 
@@ -246,12 +249,12 @@ class TestAdaptersAndEval(unittest.TestCase):
             handlers={"order_status": lambda r, ctx: "ok:" + r.slots["order_id"]},
             fallback=lambda r, ctx: "fallback",
         )
-        self.assertEqual(d.dispatch(self.engine.recognize("订单 A123")), "ok:A123")
+        self.assertEqual(d.dispatch(self.engine.recognize("订单物流 A123")), "ok:A123")
         self.assertEqual(d.dispatch(self.engine.recognize("讲笑话")), "fallback")
 
     def test_langgraph_shape(self):
         node = make_triage_node(self.engine)
-        state = node({"messages": [{"role": "user", "content": "查订单 A123"}]})
+        state = node({"messages": [{"role": "user", "content": "查订单物流 A123"}]})
         self.assertEqual(state["intent"], "order_status")
         route = make_router({"order_status": "order_agent"}, default="general")
         self.assertEqual(route(state), "order_agent")

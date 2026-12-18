@@ -40,7 +40,9 @@ from __future__ import annotations
 import re
 import threading
 
+from ..feedback import record_gate, set_rule_hit_kind
 from ..groups import resolve_groups
+from ..language import is_negated_before
 from ..models import Candidate, IntentSpec, RecognitionRequest
 from ..slots import compile_pattern
 from ..taxonomy import Taxonomy
@@ -50,20 +52,38 @@ from .base import StageResult
 # (0.45) so it can never execute or even clarify on its own.
 NEGATED_SCORE = 0.44
 
-# Guarded/exact tier cap: below the default accept_confidence (0.90)
-# so graded material can claim/clarify/execute in rule-only mode but
-# never skips main-backend review when one is configured.
+# Guarded/exact tier cap. Deliberately BELOW the default
+# accept_confidence (0.90) and structurally never accepted
+# (accepts() rejects guarded evidence outright, whatever bar a
+# caller configures): graded material cross-fired in self-check,
+# so it may claim/clarify/execute in rule-only mode but must
+# never skip main-backend review when one is configured. The
+# 0.01 gap is the design, not dead code.
 GUARDED_CAP = 0.89
+
+# Single-keyword hard cap: below the default policy execute bar
+# (0.75), above the clarify bar (0.45). One keyword mention --
+# including inside narrative/complaint sentences ("退款怎么还没
+# 到") -- is a hint that may push the intent into the gray zone
+# for backend confirmation or a clarify question, never a
+# direct execute. Structural guarantee, not margin luck: the
+# score itself cannot cross the execute line, and accepts()
+# additionally refuses single-keyword evidence at any bar.
+# Two or more keywords, an example substring, a pattern or an
+# exact example are stronger evidence and score above this.
+SINGLE_KEYWORD_CAP = 0.74
+
 # Guarded single-keyword scores: a 3+ char verb phrase is specific
-# enough to claim the intent (clarify/execute bars still apply).
-# A lone 2-char stem -- exactly what near-synonym intents share,
-# often a mined noun (订单/发票) -- may claim a low/medium-risk
-# intent at clarify strength (asking is cheap, and it is the only
-# signal colloquial short sayings carry), but for a high-risk
-# intent it is hint-only below the clarify bar: weak shared stems
-# must not claim payments/unlocks/deletes, the main backend (or a
+# enough to claim the intent at single-keyword strength (capped
+# by SINGLE_KEYWORD_CAP like every lone keyword). A lone 2-char
+# stem -- exactly what near-synonym intents share, often a mined
+# noun (订单/发票) -- may claim a low/medium-risk intent at
+# clarify strength (asking is cheap, and it is the only signal
+# colloquial short sayings carry), but for a high-risk intent it
+# is hint-only below the clarify bar: weak shared stems must not
+# claim payments/unlocks/deletes, the main backend (or a
 # stronger second signal) decides those.
-GUARDED_KEYWORD_SCORE = 0.85
+GUARDED_KEYWORD_SCORE = SINGLE_KEYWORD_CAP
 GUARDED_KEYWORD_SHORT_SCORE = 0.72
 GUARDED_KEYWORD_HINT_SCORE = 0.44
 
@@ -77,29 +97,55 @@ GUARDED_KEYWORD_HINT_SCORE = 0.44
 SHARED_STEM_MIN_DF = 4
 SHARED_STEM_HINT_SCORE = 0.44
 
-_CLAUSE_SPLIT = re.compile(r"[，。；;！？!?、\n]")
-# Words containing 不/没 that are not negations; stripped before checking.
-_NOT_NEGATION = (
-    "不错", "不过", "不但", "不光", "不止", "不仅", "不管", "不论",
-    "不然", "不如", "不妨", "不禁", "不由", "不愧", "不免", "不至于",
-    "没关系", "没事", "没错", "没问题", "没什么", "没准",
-)
-_NEGATION = re.compile(
-    r"(不要|不想|不用|不许|不准|别再|别|勿|禁止|取消|撤销|停止|不|没)"
-)
+# Negation definitions live in intentkit.language (single
+# source shared with the residual probe; semantic negation and
+# control stop words are separate lists there). Alias kept for
+# readability at the call sites below.
+_is_negated = is_negated_before
 
 
-def _is_negated(text: str, match_start: int) -> bool:
-    """True if a negation marker appears shortly before the match,
-    within the same clause (so "不是要退款，是查订单" negates 退款
-    but not 订单)."""
-    clause_start = 0
-    for m in _CLAUSE_SPLIT.finditer(text, 0, match_start):
-        clause_start = m.end()
-    prefix = text[clause_start:match_start][-8:]
-    for word in _NOT_NEGATION:
-        prefix = prefix.replace(word, "")
-    return bool(_NEGATION.search(prefix))
+def evidence_hit_kind(evidence: str) -> str:
+    """Classify a rule candidate's evidence for the shadow
+    observation field / structural accepts() guard:
+    exact (exact example / pattern / example substring),
+    multi_kw, single_kw, or none."""
+    ev = evidence or ""
+    if ev.startswith("negated: "):
+        ev = ev[len("negated: "):]
+    for tier in ("guarded ", "exact "):
+        if ev.startswith(tier) and not ev.startswith("exact example"):
+            ev = ev[len(tier):]
+            break
+    if ev.startswith(("exact example", "example substring",
+                      "pattern:")):
+        return "exact"
+    if ev.startswith("keywords:"):
+        words = [w for w in ev[len("keywords:"):].split(",")
+                 if w.strip()]
+        # "(shared-stem df=N)" rides on the last word, not a
+        # keyword of its own.
+        return "multi_kw" if len(words) >= 2 else "single_kw"
+    return "none"
+
+
+def is_strong_hit(candidate) -> bool:
+    """Internal "strong different-intent signal" test for probe /
+    switch decisions. Historically proxied by confidence >= 0.86
+    (the old one-keyword score); since a lone keyword is capped
+    at SINGLE_KEYWORD_CAP for execution purposes, the score no
+    longer encodes signal strength -- the evidence kind does.
+    A capped, unguarded single keyword is a strong *signal*
+    (it may switch/split/probe) while remaining unable to
+    execute on its own. Guarded and negated hits never count.
+    """
+    if candidate is None:
+        return False
+    if candidate.confidence >= 0.86:
+        return True
+    evidence = candidate.evidence or ""
+    return (candidate.confidence >= SINGLE_KEYWORD_CAP
+            and evidence_hit_kind(evidence) == "single_kw"
+            and not evidence.startswith(("guarded ", "negated: ")))
 
 
 class _SpecIndex:
@@ -275,11 +321,14 @@ class RuleRecognizer:
                         keyword_hits.append((keyword, idx))
                 if keyword_hits:
                     if level == "full":
-                        # One keyword hit is a hint (0.86); two or
-                        # more clear the fast-path bar. Exact/pattern
-                        # hits score higher still.
-                        score = min(
-                            0.86 + 0.05 * (len(keyword_hits) - 1), 0.95)
+                        # One keyword hit is a hint, hard-capped
+                        # below the execute bar (SINGLE_KEYWORD_CAP);
+                        # two or more clear the fast-path bar.
+                        # Exact/pattern hits score higher still.
+                        score = SINGLE_KEYWORD_CAP \
+                            if len(keyword_hits) == 1 else min(
+                                0.86 + 0.05 * (len(keyword_hits) - 1),
+                                0.95)
                     elif len(keyword_hits) == 1:
                         if len(keyword_hits[0][0]) >= 3:
                             score = GUARDED_KEYWORD_SCORE
@@ -326,15 +375,38 @@ class RuleRecognizer:
                 evidence = "negated: " + max(hits)[1]
             candidates.append(Candidate(spec.name, best, self.name, evidence))
 
-        return StageResult(candidates=candidates)
+        stage = StageResult(candidates=candidates)
+        # Shadow observation field: how the top rule candidate
+        # matched (last rule stage of the turn wins).
+        top = stage.top()
+        set_rule_hit_kind(
+            evidence_hit_kind(top.evidence) if top else "none")
+        if top is not None \
+                and evidence_hit_kind(top.evidence) == "single_kw" \
+                and top.confidence == SINGLE_KEYWORD_CAP:
+            # Shadow observation: the lone-keyword cap actually
+            # bound the top candidate this turn (it would have
+            # scored above the execute bar uncapped).
+            record_gate("single_kw_capped")
+        return stage
 
 
     def accepts(self, stage: StageResult) -> bool:
         """FastPathRecognizer contract: is this stage result decisive
-        enough that the main backend must not be woken?"""
+        enough that the main backend must not be woken?
+
+        Structural guards, independent of the configured bars:
+        single-keyword evidence never accepts (a lone mention is
+        a hint, not a decision), and guarded-tier evidence never
+        accepts (graded material always gets backend review)."""
         top = stage.top()
+        if top is None:
+            return False
+        if evidence_hit_kind(top.evidence) == "single_kw":
+            return False
+        if (top.evidence or "").startswith("guarded "):
+            return False
         return (
-            top is not None
-            and top.confidence >= self.accept_confidence
+            top.confidence >= self.accept_confidence
             and stage.margin() >= self.accept_margin
         )

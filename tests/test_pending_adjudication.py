@@ -178,7 +178,7 @@ class TestQueueHeadGating(unittest.TestCase):
         self.assertEqual(queue["in_flight"], [r.intents[0].id])
         self.assertEqual(r.metadata["queue_remaining"], 1)
         # Confirming the tail advances and executes it.
-        r2 = self.vertical.recognize("好", state=r.next_state)
+        r2 = self.vertical.recognize("确认", state=r.next_state)
         self.assertEqual(r2.intent, "apply_refund")
         self.assertEqual(r2.action, Action.EXECUTE)
 
@@ -238,7 +238,12 @@ class TestResultEntities(unittest.TestCase):
 
     def test_executed_slots_become_entities(self):
         eng = Engine(taxonomy(), now_fn=FIXED_NOW)
+        # Lone keyword clarifies first (single-keyword cap);
+        # affirming executes, and executed slots become entities.
         r = eng.recognize("查订单AB123456")
+        self.assertEqual(r.action, Action.CLARIFY)
+        r = eng.recognize("好", state=r.next_state)
+        self.assertEqual(r.action, Action.EXECUTE)
         entities = r.next_state["context"]["recent_entities"]
         self.assertTrue(any(
             e["type"] == "order_id" and e["value"] == "AB123456"

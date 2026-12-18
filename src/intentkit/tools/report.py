@@ -131,6 +131,14 @@ class ShadowReport:
     expansion_rate: Optional[float] = None
     degraded_errors: int = 0
     degraded_rate: float = 0.0
+    # Shadow-audit observation fields (optional in logs; absent
+    # on older records, never part of the legacy gate).
+    raw_len_p50: Optional[float] = None
+    raw_len_p90: Optional[float] = None
+    raw_len_p99: Optional[float] = None
+    denoised_changed_turns: int = 0
+    rule_hit_kind_counts: dict = field(default_factory=dict)
+    gates_fired_counts: dict = field(default_factory=dict)
     latency_p50_ms: Optional[float] = None
     latency_p95_ms: Optional[float] = None
     gates: list = field(default_factory=list)
@@ -205,6 +213,12 @@ class ShadowReport:
             f"分母=有效配对轮次）",
             f"degraded_errors: {self.degraded_errors} "
             f"({pct(self.degraded_rate)})",
+            f"观察 raw_len P50/P90/P99 "
+            f"{self.raw_len_p50}/{self.raw_len_p90}/"
+            f"{self.raw_len_p99} denoised_changed="
+            f"{self.denoised_changed_turns} "
+            f"rule_hit_kind={self.rule_hit_kind_counts} "
+            f"gates_fired={self.gates_fired_counts}",
             f"前置层延迟 P50 {ms(self.latency_p50_ms)} / "
             f"P95 {ms(self.latency_p95_ms)}（观测护栏 ≤30ms）",
             "",
@@ -324,6 +338,10 @@ def summarize_shadow_logs(
             "top1_risk": router.get("top1_risk"),
             "top1_confidence": router.get("top1_confidence"),
             "final": final, "expanded": bool(recog.get("expanded")),
+            "raw_len": recog.get("raw_len"),
+            "denoised_changed": recog.get("denoised_changed"),
+            "rule_hit_kind": recog.get("rule_hit_kind"),
+            "gates_fired": recog.get("gates_fired"),
             "feedback": None,
             # trace only for divergence display, never for metrics
             "path": " -> ".join(
@@ -501,6 +519,25 @@ def summarize_shadow_logs(
                 path=turn["path"], _raw=raw))
     valid = [t for t in selected if not t["legacy"]]
     report.valid_turns = len(valid)
+    raw_lens = sorted(
+        float(t["raw_len"]) for t in valid
+        if isinstance(t.get("raw_len"), (int, float)))
+    report.raw_len_p50 = _percentile(raw_lens, 0.50)
+    report.raw_len_p90 = _percentile(raw_lens, 0.90)
+    report.raw_len_p99 = _percentile(raw_lens, 0.99)
+    report.denoised_changed_turns = sum(
+        1 for t in valid if t.get("denoised_changed") is True)
+    for t in valid:
+        kind = t.get("rule_hit_kind")
+        if isinstance(kind, str) and kind:
+            report.rule_hit_kind_counts[kind] = \
+                report.rule_hit_kind_counts.get(kind, 0) + 1
+        gates = t.get("gates_fired")
+        if isinstance(gates, list):
+            for gate in gates:
+                if isinstance(gate, str) and gate:
+                    report.gates_fired_counts[gate] = \
+                        report.gates_fired_counts.get(gate, 0) + 1
     if valid:
         report.feedback_coverage = feedback_turns / len(valid)
         report.expansion_rate = report.expansion_turns / len(valid)

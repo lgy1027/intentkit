@@ -32,52 +32,19 @@ from __future__ import annotations
 import hashlib
 import re
 
+from ...language import clean_query  # noqa: F401  (re-export)
 from ...models import IntentSpec, RecognitionRequest
 from ...taxonomy import Taxonomy
 from ..base import DIRECT_HIT, GRAY_ZONE, LOW_CONFIDENCE
 
-
-# Colloquial filler stripped before embedding (P0 lightweight):
-# greetings / politeness shells carry no intent signal and pull
-# the query vector toward generic seeds. Only affixes are
-# stripped, iteratively, and only while a real remainder stays.
-_QUERY_PREFIXES = (
-    "你好你好", "您好您好", "你好呀", "你好啊", "您好", "你好",
-    "请问一下", "请问下", "请问", "麻烦帮我看看", "麻烦帮我看一下", "麻烦你帮我", "麻烦帮我",
-    "麻烦你", "麻烦", "帮我看看", "帮我看一下", "帮我查一下",
-    "帮我查查", "帮我", "我想问一下", "我想问下", "问一下",
-    "那个", "就是", "嗯", "啊", "诶", "哎",
-)
-_QUERY_SUFFIXES = (
-    "谢谢你", "谢谢", "麻烦了", "可以吗", "行吗", "好吗",
-    "好不好", "行不行", "吧", "啊", "呀", "呢", "哦", "哈",
-)
-_AFFIX_SEP = " ，,。！？!?、~～·…:：;；"
-
-
-def clean_query(text: str) -> str:
-    """Strip colloquial prefix/suffix filler for embedding.
-    Returns the original text when stripping would leave
-    fewer than 2 meaningful characters."""
-    cleaned = (text or "").strip()
-    changed = True
-    while changed and len(cleaned) > 2:
-        changed = False
-        for prefix in _QUERY_PREFIXES:
-            if cleaned.startswith(prefix):
-                rest = cleaned[len(prefix):].strip(_AFFIX_SEP)
-                if len(rest) >= 2:
-                    cleaned, changed = rest, True
-                break
-        if changed:
-            continue
-        for suffix in _QUERY_SUFFIXES:
-            if cleaned.endswith(suffix):
-                rest = cleaned[:-len(suffix)].strip(_AFFIX_SEP)
-                if len(rest) >= 2:
-                    cleaned, changed = rest, True
-                break
-    return cleaned or (text or "")
+# clean_query lives in intentkit.language (single source for
+# control-language definitions) and is re-exported here for the
+# coarse plugins. Denoising isolation contract: cleaned text is
+# matching input ONLY (embedding / SetFit encoding). Control
+# decisions -- confirm gate, consult gate, reference/escape
+# detection -- always read the raw text, because denoising
+# strips exactly the interrogative/reference markers
+# （可以吗/那个） those gates look for.
 
 
 def scoped_specs(request: RecognitionRequest,

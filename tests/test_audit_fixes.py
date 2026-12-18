@@ -93,7 +93,7 @@ class TestStateForgery(unittest.TestCase):
         r2 = engine.recognize("AB123456", state=r1.next_state)
         self.assertEqual(r2.action, Action.CONFIRM)
         self.assertIn("_sig", r2.next_state)
-        r3 = engine.recognize("好", state=r2.next_state)
+        r3 = engine.recognize("确认", state=r2.next_state)
         self.assertEqual((r3.intent, r3.action), ("apply_refund", Action.EXECUTE))
         # Tampered: swap the order id inside the signed state.
         forged = json.loads(json.dumps(r2.next_state))
@@ -145,7 +145,9 @@ class TestConfirmMatching(unittest.TestCase):
             self.assertNotEqual(r.action, Action.EXECUTE, text)
 
     def test_plain_affirmations_still_confirm(self):
-        for text in ("好", "好的。", "确认", "可以", "嗯", "就这个"):
+        # Bare "好" is deliberately absent: high-risk confirm no
+        # longer accepts it (see test_structural_fixes).
+        for text in ("好的。", "确认", "可以", "嗯", "就这个"):
             r = self.engine.recognize(text, state=dict(self.state))
             self.assertEqual(r.action, Action.EXECUTE, text)
 
@@ -169,7 +171,7 @@ class TestSlotFillReentersPolicy(unittest.TestCase):
         r2 = self.engine.recognize("AB123456", state=r1.next_state)
         self.assertEqual(r2.intent, "apply_refund")
         self.assertEqual(r2.action, Action.CONFIRM)
-        r3 = self.engine.recognize("好", state=r2.next_state)
+        r3 = self.engine.recognize("确认", state=r2.next_state)
         self.assertEqual(r3.action, Action.EXECUTE)
         self.assertEqual(r3.slots["order_id"], "AB123456")
 

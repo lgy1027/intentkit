@@ -236,11 +236,11 @@ class TestReferenceScenarios(unittest.TestCase):
         engine = Engine(
             taxonomy, policy=DecisionPolicy(fallback_action=Action.HUMAN)
         )
-        # Single keyword hit (0.86) on a high-risk intent -> confirm first.
+        # Single keyword hit (capped 0.74) on high risk -> confirm.
         result = engine.recognize("退款，订单 AB123456")
         self.assertEqual(result.intent, "apply_refund")
         self.assertEqual(result.action, Action.CONFIRM)
-        confirmed = engine.recognize("好", state=result.next_state)
+        confirmed = engine.recognize("确认", state=result.next_state)
         self.assertEqual(confirmed.action, Action.EXECUTE)
 
 

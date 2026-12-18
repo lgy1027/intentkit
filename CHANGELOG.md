@@ -3,6 +3,50 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循语义化版本。0.x 阶段 API 可能有破坏性变更，会在此标注。
 
+## [0.6.4] - 2026-12-18
+
+结构性修复（Gemini 评审定稿）：只修结构与安全洞，数字阈值
+（粗筛/提权 margin/长度闸门）一个未动，等 shadow 真实日志校准。
+
+- **确认门堵洞**：高风险待确认读原始回复——疑问形
+  （「确认下单吗？」/确认吗/可以吗）与裸单字「好」不再判确认，
+  改为复述追问并保留 pending；明确词（确认/是的/好的确认等）
+  照常执行。低风险确认行为不变。
+- **单关键词不越执行线**：规则单关键词分硬封顶 0.74（执行线
+  0.75 之下、clarify 线 0.45 之上），只推入灰区/clarify，
+  绝不直达执行；`accepts()` 结构拒绝单关键词与 guarded 证据
+  （guarded 上限 0.89 永不放行是刻意设计：分级材料必须经
+  主后端复核）。内部探针/切换/拆分改读证据种类判强信号，
+  不再靠分数代理。**行为变化**：纯规则模式下单关键词命令
+  （如「查订单 A123」）先 clarify、肯定后执行；复合段同理。
+- **业务动词表删除**：pending 态新命令识别改走 taxonomy 探针
+  （其他意图的 keyword/example 原文命中即信号，表外领域
+  同样成立）；框架只留 15 个领域无关控制面逃生词，
+  `Engine(escape_phrases=...)` 可注入覆盖。
+- **否定词表单一真源**：`intentkit/language.py` 统一语义否定/
+  控制中止/伪否定定义，rule 与 multi 两路引用同一函数
+  （修复 multi 副本缺「取消」的漂移）；流程中止词（算了）
+  不再否定其后新命令。降噪 `clean_query` 只喂匹配，
+  控制面判定一律吃原始文本（契约写明并有测试）。
+- **提示词先验删除**：LLM 系统提示删业务域判定先验
+  （冻结优先/查询优先等），unknown 改中性表述；新增
+  `LLMRecognizer(prompt_policy_hints=...)` 宿主注入优先级约定，
+  默认空。
+- **shadow 观察字段**：`recognition` / `router_decision` 日志加
+  `raw_len` / `denoised_changed` / `rule_hit_kind`
+  （none/exact/multi_kw/single_kw）/ `gates_fired`（内部启发式
+  触发标签）；LLM 判 unknown 时 router 记录保留粗筛 top1 分数。
+  `intentkit report` 聚合这些字段（raw_len 分位数、计数），
+  旧日志缺字段不崩、不参与门槛判定。`gates_fired` 标签补齐：
+  `single_kw_capped`、逃生三层
+  （`pending_escape_probe` + `escape_keyword` /
+  `escape_lead_in` / `escape_taxonomy_probe`，替代旧
+  `verb_escape`）。边界核对（Gemini 评审）：否定确认
+  （不要确认/别执行/不确认）不执行、纯「算了/不办了」
+  正常清 pending（补漏词表）、填槽文本带其他意图单个
+  关键词不误逃生（结构化提取成功优先、单关键词本身
+  不能切走）；cancel+新命令残余子句不再被整句取消吞掉。
+
 ## [0.6.3] - 2026-12-18
 
 可观测性增强（Gemini 评审定稿）：只做离线体检，不新增

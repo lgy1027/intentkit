@@ -22,7 +22,9 @@ class TestSplitting(unittest.TestCase):
         self.voice = engine("voice-assistant")
 
     def test_strong_connector_split(self):
-        r = self.voice.recognize("查一下上海天气，顺便播报新闻")
+        # 天气+温度 two keywords: lone keyword segments clarify
+        # under the single-keyword cap (test_structural_fixes).
+        r = self.voice.recognize("查一下上海天气温度，顺便播报新闻")
         self.assertEqual([s.intent for s in r.intents],
                          ["query_weather", "play_news"])
         self.assertEqual(r.intent, "query_weather")  # first sub-intent
@@ -130,7 +132,7 @@ class TestQueue(unittest.TestCase):
         eng = engine("vertical-service", state_secret="s3cret")
         r = eng.recognize("查一下我的订单AB123456，顺便申请退货AB123456")
         self.assertIn("_sig", r.next_state)
-        r2 = eng.recognize("好", state=r.next_state)
+        r2 = eng.recognize("确认", state=r.next_state)
         self.assertEqual(r2.intents[0].action, Action.EXECUTE)
         tampered = dict(r.next_state)
         tampered["queue"] = {"items": [], "completed": []}
@@ -167,7 +169,7 @@ class TestHighRisk(unittest.TestCase):
         r = self.vertical.recognize(
             "申请退货AB123456，顺便查一下物流AB123456")
         self.assertEqual(r.action, Action.CONFIRM)
-        r2 = self.vertical.recognize("好", state=r.next_state)
+        r2 = self.vertical.recognize("确认", state=r.next_state)
         self.assertEqual([s.intent for s in r2.intents],
                          ["apply_refund", "query_logistics"])
         self.assertEqual(r2.action, Action.EXECUTE)
@@ -190,7 +192,7 @@ class TestAsyncAndDispatch(unittest.TestCase):
             r = await vertical.recognize_async(
                 "查一下我的订单AB123456，顺便申请退货AB123456")
             return await vertical.recognize_async(
-                "好", state=r.next_state)
+                "确认", state=r.next_state)
 
         r2 = asyncio.run(run())
         self.assertEqual(r2.intents[0].action, Action.EXECUTE)
@@ -206,7 +208,7 @@ class TestAsyncAndDispatch(unittest.TestCase):
             clarify=lambda r, c: calls.append(f"ask:{r.intent}"),
             fallback=lambda r, c: calls.append("fallback"),
         )
-        r = voice.recognize("查一下上海天气，顺便我想听歌")
+        r = voice.recognize("查一下上海天气温度，顺便我想听歌")
         outcomes = dispatcher.dispatch_all(r)
         self.assertEqual(calls, ["weather", "ask:play_music"])
         self.assertEqual(len(outcomes), 2)
