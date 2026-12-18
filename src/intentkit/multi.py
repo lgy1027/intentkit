@@ -36,6 +36,7 @@ import re
 from dataclasses import dataclass
 from typing import Iterable, Optional
 
+from .language import is_negated_before
 from .models import IntentSpec
 from .slots import compile_pattern
 
@@ -120,13 +121,9 @@ _OBJECT_VERB_TAIL = re.compile(
     r"(看看|看一下|查看|了解一下|查一下|搜一下|搜索|总结一下|翻译一下|"
     r"分析一下|读一下|打开|关于)$"
 )
-_NEGATION = re.compile(r"(不要|不想|不用|不许|不准|别再|别|勿|禁止|撤销|停止|不|没)")
-_NOT_NEGATION = (
-    "不错", "不过", "不但", "不光", "不止", "不仅", "不管", "不论",
-    "不然", "不如", "不妨", "不禁", "不由", "不愧", "不免", "不至于",
-    "没关系", "没事", "没错", "没问题", "没什么", "没准",
-)
-_CLAUSE_SPLIT = re.compile(r"[，。；;！？!?、\n]")
+# Negation: single source in intentkit.language, shared with
+# the rule recognizer (this module's copy previously lacked 取消,
+# so the two layers disagreed on "取消退款，查一下订单").
 # Imperative verb-stem shape: 把这单退了 / 帮我把这个取消掉. The stem
 # char is mapped to intents whose keyword/example starts with it, so
 # phrasings the taxonomy never listed verbatim ("退了" vs 退款/退货/
@@ -160,14 +157,7 @@ def _overlaps(span: tuple[int, int], spans: Iterable[tuple[int, int]]) -> bool:
     return any(span[0] < end and start < span[1] for start, end in spans)
 
 
-def _negated(text: str, match_start: int) -> bool:
-    clause_start = 0
-    for m in _CLAUSE_SPLIT.finditer(text, 0, match_start):
-        clause_start = m.end()
-    prefix = text[clause_start:match_start][-8:]
-    for word in _NOT_NEGATION:
-        prefix = prefix.replace(word, "")
-    return bool(_NEGATION.search(prefix))
+_negated = is_negated_before
 
 
 def _extend_left_imperative(text: str, start: int) -> int:

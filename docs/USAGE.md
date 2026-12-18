@@ -1,6 +1,6 @@
 # intentkit 使用说明
 
-版本：0.6.3 · Python ≥ 3.10 · 核心零依赖 · MIT License
+版本：0.6.4 · Python ≥ 3.10 · 核心零依赖 · MIT License
 
 接口签名与字段契约见 [API.md](API.md)；本文讲用法与流程。
 
@@ -133,7 +133,7 @@ PYTHONPATH=src python3 -m unittest discover -s tests
 验证安装：
 
 ```bash
-python3 -c "import intentkit; print(intentkit.__version__)"   # 0.6.3
+python3 -c "import intentkit; print(intentkit.__version__)"   # 0.6.4
 ```
 
 ## 2. 快速开始
@@ -165,7 +165,7 @@ r = engine.recognize("晴天", state=r.next_state)
 r = engine.recognize("我要退款，订单AB123456")
 # r.intent="apply_refund", r.action=confirm（高风险一律确认）
 # r.slots={"order_id": "AB123456"}, r.clarify_question="确认要执行「申请退款」吗?"
-r = engine.recognize("好", state=r.next_state)
+r = engine.recognize("确认", state=r.next_state)  # 高风险须明确确认，裸「好」只会复述追问
 # r.intent="apply_refund", r.action=execute, r.slots={"order_id": "AB123456"}
 
 r = engine.recognize("今天天气怎么样")
@@ -637,7 +637,7 @@ result = engine.recognize("查一下我的订单AB123456,顺便申请退货AB123
 # result.intents == [SubIntentResult(query_order, execute, ...),
 #                    SubIntentResult(apply_refund, confirm, ...)]
 # result.action == confirm，clarify_question 只问退款那件
-result = engine.recognize("好", state=result.next_state)   # 队列推进
+result = engine.recognize("确认", state=result.next_state)   # 高风险队列推进（裸「好」不确认）
 ```
 
 处理规则：

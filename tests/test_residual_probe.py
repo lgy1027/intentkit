@@ -57,7 +57,7 @@ class TestSixMisses(unittest.TestCase):
     def test_refund_confirm_affirm_and_deny(self):
         eng = engine("vertical-service")
         r = eng.recognize("查一下我的订单AB123456把这单退了")
-        r2 = eng.recognize("好", state=r.next_state)
+        r2 = eng.recognize("确认", state=r.next_state)
         self.assertEqual(r2.intents[0].intent, "apply_refund")
         self.assertEqual(r2.intents[0].action, Action.EXECUTE)
 
@@ -141,7 +141,7 @@ class TestSwitchAndState(unittest.TestCase):
         eng = engine("vertical-service", state_secret="s3cret")
         r = eng.recognize(self.TEXT)
         self.assertIn("_sig", r.next_state)
-        r2 = eng.recognize("好", state=r.next_state)
+        r2 = eng.recognize("确认", state=r.next_state)
         self.assertEqual(r2.intents[0].action, Action.EXECUTE)
         tampered = dict(r.next_state)
         tampered["queue"] = {"items": [], "completed": []}

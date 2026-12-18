@@ -1,6 +1,6 @@
 # intentkit 接口文档
 
-版本 0.6.3 · Python ≥ 3.10 · 核心零依赖 · MIT
+版本 0.6.4 · Python ≥ 3.10 · 核心零依赖 · MIT
 
 一句话进来，结构化决策出去：调哪个工具、参数是什么、能不能直接执行。
 用法叙事见 [USAGE.md](USAGE.md)，设计见 [PIPELINE.md](PIPELINE.md)。
@@ -259,6 +259,7 @@ intentkit report logs.jsonl [logs.jsonl.1 ...] \
 | `backend_timeout` | `None` | 异步主后端默认超时（秒） |
 | `now_fn` / `state_now_fn` | 本地时钟 | 相对时间参考 / 信封过期时钟（测试固定用） |
 | `log_sink` / `mask_fn` | `None` | 日志回流 / 脱敏 |
+| `escape_phrases` | 内置 15 词 | 控制面逃生词覆盖（pending 态新命令信号；taxonomy 探针不受影响） |
 | `namespace` | `"default"` | 本引擎签发 state 的命名空间 |
 
 `DecisionPolicy`（候选+槽位+风险 → action，纯函数）：
@@ -277,13 +278,17 @@ RuleRecognizer(accept_confidence=0.90, accept_margin=0.08,
 LLMRecognizer(chat=None, async_chat=None, max_candidates=3,
               routing="auto", routing_min_intents=16,
               routing_fallback_confidence=0.55,
-              segment_routing=None, routing_chat=None, async_routing_chat=None)
+              segment_routing=None, routing_chat=None, async_routing_chat=None,
+              prompt_policy_hints="")
 ```
 
 `LLMRecognizer` 至少给 `chat` / `async_chat` 之一；`routing="auto"`
 在意图 ≥16 时两级分组路由。模型输出按不可信输入逐字段校验；
 窄子集下模型可答 `none_of_above`（明确请求但子集无匹配），
 触发扩容或全量回退，永不作为结果 intent 泄漏。
+`prompt_policy_hints` 是宿主注入的优先级约定（如「查询类优先于
+办理类」），拼进分类/路由/pending 裁决的系统提示；框架提示词
+本身不含业务域先验，默认空。
 
 ---
 
@@ -389,9 +394,9 @@ engine.report_outcome(result.metadata["log_id"], Outcome.USER_CORRECTED,
 
 | kind | 内容 |
 |---|---|
-| `recognition` | 每轮一条：turn_id、expanded（none_of_above 是否扩容）、text、result、trace、latency、session_id |
+| `recognition` | 每轮一条：turn_id、expanded（none_of_above 是否扩容）、text、result、trace、latency、session_id，及观察字段 raw_len / denoised_changed / rule_hit_kind（none/exact/multi_kw/single_kw）/ gates_fired（内部启发式触发标签：confirm_interrogative_blocked、confirm_bare_ack_blocked、single_kw_capped、pending_escape_probe + escape_keyword/escape_lead_in/escape_taxonomy_probe 三层、pending_len_gate、gray_rule_promoted） |
 | `feedback` | `report_outcome` 一条：log_id、turn_id（宿主传了才有）、outcome（executed/cancelled/user_corrected 等）、correct_intent |
-| `router_decision` | SetFit 每轮一条：turn_id、双 hash、decision（实际路由结论，shadow 下恒 low_confidence）、raw_decision（原始三态，shadow 验收看它）、top1/top1_risk/margin、status、latency |
+| `router_decision` | SetFit 每轮一条：turn_id、双 hash、decision（实际路由结论，shadow 下恒 low_confidence）、raw_decision（原始三态，shadow 验收看它）、top1/top1_confidence/top1_risk/margin（判 unknown 时也保留粗筛 top1 分数）、status、latency，及同 recognition 的观察字段 |
 
 `AsyncJsonlLogSink` 有界队列+后台线程，溢出/写失败计入
 `dropped_count` 并打 warning，`max_bytes` 自动轮转（默认

@@ -27,6 +27,7 @@ from .multi import (
     segment_valid,
 )
 from .policy import DecisionPolicy
+from .recognizers.rule import is_strong_hit
 from .slots import (
     compile_pattern,
     extract_slots_detailed,
@@ -128,7 +129,16 @@ class ResidualProbe:
         found = find_residual_signals(
             text, specs, result.intent, covered, primary_start)
         if result.action in (Action.EXECUTE, Action.CONFIRM):
-            found = [s for s in found if s.strong]
+            # A capped single keyword scores far below a multi-
+            # keyword primary, so the whole-utterance margin no
+            # longer flags ambiguity -- but the second intent is
+            # still sitting in the candidate list. Probe weak
+            # signals whose intent already surfaced as a strong
+            # evidence hit, or the second request drops silently
+            # （查一下上海天气播报新闻）.
+            by_intent = {c.intent: c for c in result.candidates}
+            found = [s for s in found if s.strong
+                     or is_strong_hit(by_intent.get(s.intent))]
         best: dict[int, ResidualSignal] = {}
         for sig in found:
             left = text[:sig.split_at].strip(" ，,。；;")
@@ -165,11 +175,15 @@ class ResidualProbe:
             else (left_text, left))
         if residual.intent != signal.intent:
             return False
-        # Rule-segment confidence bar: a lone noun keyword (0.86 is
-        # the one-keyword hint; below that is not a request signal).
+        # Rule-segment signal bar: a lone keyword is a request
+        # signal for split validation (is_strong_hit reads the
+        # evidence kind; its capped score only bars execution).
         # Backend (LLM) segments use the clarify bar instead.
-        bar = 0.85 if residual.source == "rule" else 0.60
-        if residual.confidence < bar:
+        if residual.source == "rule":
+            top = residual.candidates[0] if residual.candidates else None
+            if not is_strong_hit(top):
+                return False
+        elif residual.confidence < 0.60:
             return False
         if not self._residual_request_like(residual_text, signal):
             return False

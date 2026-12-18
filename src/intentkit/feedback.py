@@ -29,6 +29,7 @@ from datetime import datetime, timezone
 from enum import Enum
 from typing import Any, Callable, Optional, Protocol, runtime_checkable
 
+from .language import clean_query
 from .models import RecognitionResult
 
 # Entry kinds written to the sink. One stream, two record types,
@@ -48,7 +49,10 @@ _TURN_ID: "contextvars.ContextVar[Optional[str]]" = \
 
 
 def begin_turn() -> "contextvars.Token[Optional[str]]":
-    """Start a log-correlation turn; returns the reset token."""
+    """Start a log-correlation turn; returns the reset token.
+    Also resets the per-turn observation bag below."""
+    _GATES_FIRED.set([])
+    _RULE_HIT_KIND.set(None)
     return _TURN_ID.set(uuid.uuid4().hex)
 
 
@@ -58,6 +62,57 @@ def end_turn(token: "contextvars.Token[Optional[str]]") -> None:
 
 def current_turn_id() -> Optional[str]:
     return _TURN_ID.get()
+
+
+# Per-turn observation bag for the shadow first-week audit
+# fields: which internal heuristics fired (gates_fired) and how
+# the rule stage's top candidate matched (rule_hit_kind). Light
+# labels only, recorded at the decision points and read back by
+# the log-entry builders; recording outside a turn (no
+# begin_turn) is a no-op so library callers that never log pay
+# nothing. Segment-parallel turns share the caller's context
+# copy, so labels from worker threads may not all land -- the
+# fields are sampling evidence, not accounting.
+_GATES_FIRED: "contextvars.ContextVar[Optional[list]]" = \
+    contextvars.ContextVar("intentkit_gates_fired", default=None)
+_RULE_HIT_KIND: "contextvars.ContextVar[Optional[str]]" = \
+    contextvars.ContextVar("intentkit_rule_hit_kind", default=None)
+
+RULE_HIT_KINDS = ("none", "exact", "multi_kw", "single_kw")
+
+
+def record_gate(label: str) -> None:
+    """Note that an internal heuristic gate fired this turn."""
+    gates = _GATES_FIRED.get()
+    if gates is not None and label not in gates:
+        gates.append(label)
+
+
+def current_gates() -> list:
+    return list(_GATES_FIRED.get() or [])
+
+
+def set_rule_hit_kind(kind: Optional[str]) -> None:
+    if kind in RULE_HIT_KINDS:
+        _RULE_HIT_KIND.set(kind)
+
+
+def current_rule_hit_kind() -> Optional[str]:
+    return _RULE_HIT_KIND.get()
+
+
+def _observation_fields(text: str) -> dict[str, Any]:
+    """Shadow-audit observation fields for one log entry.
+    ``denoised_changed`` tells offline review whether query
+    denoising would have altered this text (control decisions
+    always read the raw text; this only measures exposure)."""
+    raw = text or ""
+    return {
+        "raw_len": len(raw),
+        "denoised_changed": clean_query(raw) != raw.strip(),
+        "rule_hit_kind": current_rule_hit_kind() or "none",
+        "gates_fired": current_gates(),
+    }
 
 
 class Outcome(str, Enum):
@@ -188,6 +243,7 @@ def build_log_entry(
     entry: dict[str, Any] = {
         "kind": LOG_KIND_RECOGNITION,
         "turn_id": turn_id or current_turn_id(),
+        **_observation_fields(text),
         "expanded": any("expanded=true" in (t.detail or "")
                         for t in result.trace),
         # Forced namespace tag: log-feedback streams of different
@@ -308,6 +364,7 @@ def build_router_log_entry(
         "kind": LOG_KIND_ROUTER,
         "id": uuid.uuid4().hex,
         "turn_id": turn_id or current_turn_id(),
+        **_observation_fields(text),
         "ts": _now_iso(),
         "namespace": namespace or "default",
         "text": _mask_value(text, mask_fn),
