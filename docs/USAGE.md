@@ -974,7 +974,9 @@ SetFit 产物包 = `manifest.json`（`toolset_hash` 绑定工具定义、
 工具集漂移（hash 不一致）自动禁直达、压灰区；`router_mode`
 三档 `off`（不加载）/ `shadow`（只算只记、路由零影响，默认）/
 `active`（正常路由）是回滚开关——先 shadow 跑真实流量、用回流
-日志重标阈值再切 active。产物损坏降级灰区，不打崩轮次。
+日志重标阈值再切 active。接入步骤与切流判定表（direct 精度、
+高风险误直达、OOS 误直达率、扩容率上限）见
+[SHADOW.md](SHADOW.md)。产物损坏降级灰区，不打崩轮次。
 manifest 字段与训练侧辅助见 API.md §6.1，实测数字见 PIPELINE.md。
 
 ## 11. 常见问题
