@@ -3,14 +3,28 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循语义化版本。0.x 阶段 API 可能有破坏性变更，会在此标注。
 
-## [Unreleased]
+## [0.6.2] - 2026-12-18
 
+降接入门槛（Gemini 评审定稿）：链路不再加层，只做离线体检与
+排查工具；阈值三档预设明确不做（分数不可比、阈值归插件）。
+
+- **`result.explain()`**：四行纯文本排查摘要（决策/候选 margin/
+  trace 路径/分流原因），只格式化已有字段，零新采集。
+- **离线 lint** `lint_taxonomy` + CLI `intentkit lint`：描述相似
+  （词法 TF-IDF 默认阈值 0.60，传 `embed_fn` 走语义 0.85，
+  边界段不计入）、缺描述/缺示例、规则正则交叉实测。
+  8 场景 328 工具实测约 0.07s、2 条警告（均为真邻居对）；
+  GitHub MCP 公开工具清单（46 工具）抽查相似警告 2/4 为真邻居。
 - **链路追踪查看器** `tools/trace_viewer.html`：零依赖单文件，
   拖入/粘贴回流 JSONL 本地渲染（recognition / router_decision /
   feedback 混排）；左列表搜索/状态过滤/耗时排序/分页 100，
   右详情决策摘要、六步瀑布、候选排名与阈值分差、
   `none_of_above` 扩容对比、`slot_overwritten` 高亮、Raw JSON
   折叠复制。不进默认包依赖（仅随 sdist 分发）。
+- **文档修正**：README.en.md、docs/FEATURES.md 的 SetFit 安装
+  命令改为带 `@ git+https://github.com/lgy1027/intentkit.git`
+  的写法，避免误装 PyPI 上他人的同名包。
+- 验收：494 测试全过。
 
 ## [0.6.1] - 2026-12-16
 

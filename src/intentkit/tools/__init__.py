@@ -33,6 +33,7 @@ from .evaluate import (
     evaluate_async,
     load_dataset,
 )
+from .lint import LintReport, PatternConflict, SimilarPair, lint_taxonomy
 from .feedback import (
     ApplyEnrichReport,
     JsonlLogSink,
@@ -57,7 +58,11 @@ __all__ = [
     "GateDecision",
     "IntentEnrichReport",
     "JsonlLogSink",
+    "LintReport",
     "MergeReport",
+    "PatternConflict",
+    "SimilarPair",
+    "lint_taxonomy",
     "PlattCalibrator",
     "Suspect",
     "SyncReport",
