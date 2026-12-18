@@ -52,7 +52,8 @@ GLiNER 灰区消歧实测淘汰(CPU 延迟约 7s、增量内存约 734MB,
   → 疑似错误 → 标注 → 回灌示例;
 - **离线体检与排查**:`intentkit lint` 查工具描述撞车、缺描述/示例、
   规则正则串扰;`result.explain()` 四行看清一句话为什么这么分流;
-  都是离线/纯格式化,零运行时开销;
+  `intentkit report` 把 shadow 回流日志算成切流判定
+  (PASS / FAIL / 数据不足);都是离线/纯格式化,零运行时开销;
 - **大 taxonomy 瘦身**:意图分组两级路由,prompt token 约 -45%;
 - **多租户与热更新**:namespace 硬隔离 + `allowed_intents`
   白名单裁剪;注册表是不可变快照,`reload` 旁路构建校验后

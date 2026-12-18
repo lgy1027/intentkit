@@ -34,6 +34,7 @@ from .evaluate import (
     load_dataset,
 )
 from .lint import LintReport, PatternConflict, SimilarPair, lint_taxonomy
+from .report import ShadowReport, summarize_shadow_logs
 from .feedback import (
     ApplyEnrichReport,
     JsonlLogSink,
@@ -61,6 +62,7 @@ __all__ = [
     "LintReport",
     "MergeReport",
     "PatternConflict",
+    "ShadowReport",
     "SimilarPair",
     "lint_taxonomy",
     "PlattCalibrator",
@@ -88,6 +90,7 @@ __all__ = [
     "load_log",
     "merge_into_dataset",
     "self_check_enrichment",
+    "summarize_shadow_logs",
     "sync_tools",
     "sync_tools_async",
 ]

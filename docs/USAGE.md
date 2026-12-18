@@ -1,6 +1,6 @@
 # intentkit 使用说明
 
-版本：0.6.2 · Python ≥ 3.10 · 核心零依赖 · MIT License
+版本：0.6.3 · Python ≥ 3.10 · 核心零依赖 · MIT License
 
 接口签名与字段契约见 [API.md](API.md)；本文讲用法与流程。
 
@@ -133,7 +133,7 @@ PYTHONPATH=src python3 -m unittest discover -s tests
 验证安装：
 
 ```bash
-python3 -c "import intentkit; print(intentkit.__version__)"   # 0.6.2
+python3 -c "import intentkit; print(intentkit.__version__)"   # 0.6.3
 ```
 
 ## 2. 快速开始

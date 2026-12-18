@@ -1,6 +1,6 @@
 # intentkit 接口文档
 
-版本 0.6.2 · Python ≥ 3.10 · 核心零依赖 · MIT
+版本 0.6.3 · Python ≥ 3.10 · 核心零依赖 · MIT
 
 一句话进来，结构化决策出去：调哪个工具、参数是什么、能不能直接执行。
 用法叙事见 [USAGE.md](USAGE.md)，设计见 [PIPELINE.md](PIPELINE.md)。
@@ -184,7 +184,10 @@ result = await engine.recognize_async(text, state=None, timeout=None, ...)
 **多租户**：`register_tools(tools, namespace="a")` / `load_namespace(...)`
 在一个 Engine 托管多个隔离空间（taxonomy/哈希/日志隔离，后端与 policy 共享）。
 
-**结果回传**：`engine.report_outcome(result.metadata["log_id"], Outcome.EXECUTED)`
+**结果回传**：`engine.report_outcome(result.metadata["log_id"], Outcome.EXECUTED)`；
+或存下 `result.turn_id` 隔几轮再
+`engine.report_outcome(Outcome.EXECUTED, turn_id=result.turn_id)`
+（feedback 记录带 `turn_id`，离线 join 优先用它）
 把执行结果回流日志（§6.2）；日志未开时 no-op 返回 `False`。
 
 ---
@@ -206,6 +209,29 @@ intentkit lint taxonomy.json [--threshold 0.6] [--top 15] [--json]
 边界段（`【边界】`/`边界：`/`注意：`/`Not for:` 等）不计入，避免惩罚已写清边界的描述）、缺描述/缺示例、
 规则正则交叉实测（A 的示例命中 B 的正则、共用同一条正则）。
 离线工具，零运行时开销；有警告时 CLI 退出码为 1。
+
+### 3.7 离线 shadow 体检（切流判定）
+
+```python
+from intentkit.tools import summarize_shadow_logs
+report = summarize_shadow_logs(
+    "logs.jsonl", profile="prod")
+print(report.to_text())      # 六个数 + 逐条门槛 + 分歧样本
+report.verdict               # "PASS" | "FAIL" | "INSUFFICIENT_DATA"
+report.export_divergences("diff.jsonl")  # 分歧原始记录，查看器可开
+```
+
+```bash
+intentkit report logs.jsonl [logs.jsonl.1 ...] \
+    [--profile prod|dogfood] [--hash <id>|--all-hashes] \
+    [--export-divergences diff.jsonl] [--json]
+```
+
+吃回流 JSONL（recognition / router_decision / feedback 同流），
+按 [SHADOW.md](SHADOW.md) 门槛给三态结论；样本不足强制
+`INSUFFICIENT_DATA`。CLI 退出码 PASS=0 / FAIL=1 / 数据不足=3。
+`AsyncJsonlLogSink(path, max_bytes=32MiB, backups=5)` 自动轮转，
+丢弃计数看 `sink.dropped_count`（溢出/写失败打 warning）。
 
 ## 4. 配置参考
 
@@ -356,15 +382,20 @@ engine.report_outcome(result.metadata["log_id"], Outcome.USER_CORRECTED,
                       correct_intent="play_music")
 ```
 
-同一日志流三种记录（`kind` 区分，离线按 id 关联）：
+同一日志流三种记录（`kind` 区分）。每轮一个 `turn_id` 同时写进
+`recognition` 与 `router_decision`（也盖在
+`RecognitionResult.turn_id` 上供宿主存下），离线精确 join；
+`feedback` 优先靠 `turn_id`、其次 `log_id` 关联 recognition：
 
 | kind | 内容 |
 |---|---|
-| `recognition` | 每轮一条：text、result、trace、latency、session_id |
-| `feedback` | `report_outcome` 一条：outcome（executed/cancelled/user_corrected 等） |
-| `router_decision` | SetFit 每轮一条：双 hash、decision、top1/margin；final_intent 离线 join 回填 |
+| `recognition` | 每轮一条：turn_id、expanded（none_of_above 是否扩容）、text、result、trace、latency、session_id |
+| `feedback` | `report_outcome` 一条：log_id、turn_id（宿主传了才有）、outcome（executed/cancelled/user_corrected 等）、correct_intent |
+| `router_decision` | SetFit 每轮一条：turn_id、双 hash、decision（实际路由结论，shadow 下恒 low_confidence）、raw_decision（原始三态，shadow 验收看它）、top1/top1_risk/margin、status、latency |
 
-`AsyncJsonlLogSink` 有界队列+后台线程，溢出丢弃计数，不阻塞主链路。
+`AsyncJsonlLogSink` 有界队列+后台线程，溢出/写失败计入
+`dropped_count` 并打 warning，`max_bytes` 自动轮转（默认
+32 MiB、留 5 份），不阻塞主链路。
 本地查看用 `tools/trace_viewer.html`（单文件拖入 JSONL，数据不出本机）。
 
 ---
