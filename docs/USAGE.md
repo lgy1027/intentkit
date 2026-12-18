@@ -99,13 +99,18 @@ flowchart TD
 
 ## 1. 安装
 
-> **PyPI 状态**：PyPI 上的 `intentkit` 是**另一个项目**
-> （crestalnetwork 的 Agent 平台），不是本项目；本项目尚未发布
-> 到 PyPI，`pip install intentkit` 会装错包。现阶段请用
-> `pip install git+https://github.com/lgy1027/intentkit.git`
-> 或源码安装。包名核查记录见 `docs/PACKAGE-NAME.md`。
+> **PyPI 状态**：本项目在 PyPI 上的发行包名是 `pyintentkit`
+> （`import intentkit` 不变）；PyPI 上的 `intentkit` 是**另一个
+> 项目**（crestalnetwork 的 Agent 平台），`pip install intentkit`
+> 会装错包。包名核查记录见 `docs/PACKAGE-NAME.md`。
 
-源码安装（推荐，当前唯一可靠方式）：
+PyPI 安装（推荐）：
+
+```bash
+pip install pyintentkit
+```
+
+源码安装：
 
 ```bash
 git clone <仓库地址> intentkit
@@ -123,7 +128,7 @@ PYTHONPATH=src python3 -m unittest discover -s tests
 核心零依赖：框架不 import 任何模型 SDK。接 LLM 时由接入方提供一个
 `chat_fn` 函数（见 §5.2），用哪家模型、哪个客户端都行。SetFit 粗筛
 插件需可选 extra（仅 onnxruntime，懒加载）：
-`pip install "intentkit[setfit] @ git+https://github.com/lgy1027/intentkit.git"`。
+`pip install "pyintentkit[setfit]"`。
 
 验证安装：
 

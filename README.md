@@ -109,9 +109,9 @@ GLiNER 灰区消歧实测淘汰(CPU 延迟约 7s、增量内存约 734MB,
 ## 快速开始
 
 ```bash
-# 注意:PyPI 上的 intentkit 是另一个项目(见 docs/PACKAGE-NAME.md),
-# 本项目尚未发布到 PyPI,请从 GitHub 安装:
-pip install git+https://github.com/lgy1027/intentkit.git
+# PyPI 发行包名为 pyintentkit(import 名仍为 intentkit;
+# PyPI 上的 intentkit 是另一个项目,见 docs/PACKAGE-NAME.md):
+pip install pyintentkit
 # 或克隆后从源码: pip install .
 ```
 
@@ -769,7 +769,7 @@ deprecated 名字:新项目,当前名字与格式就是唯一名字与格式。
   router_decision 日志回流;GLiNER 灰区实测淘汰,组合锁定
   SetFit 前置 + 灰区 Jev/LLM + 真实日志回流。469 测试;
 - **后续**:真实流量 shadow 对比后切 active 并重标阈值,
-  真实数据接入优先;PyPI 发布(包名待定,
+  真实数据接入优先;PyPI 发布(发行包名 pyintentkit,
   见 docs/PACKAGE-NAME.md)。
 
 ## 文档索引
