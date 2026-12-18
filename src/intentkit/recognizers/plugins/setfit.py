@@ -81,7 +81,15 @@ def toolset_hash(specs: Iterable) -> str:
     ``[tool_id, description, sorted parameter names]``. Examples /
     keywords are deliberately excluded -- they are training data,
     not the contract; changing them does not invalidate a trained
-    artifact (same reasoning as schema_hash)."""
+    artifact (same reasoning as schema_hash). Risk tier is also
+    excluded, deliberately: risk is host policy, not something the
+    model trains on, so re-tiering a tool must not invalidate the
+    artifact (hash mismatch forces shadow downgrade / retrain).
+    Offline accounting does not need it in the hash either -- each
+    router log record freezes ``top1_risk`` at decision time, so
+    a later risk change cannot drift old logs' high-risk numbers;
+    report bucketing by this hash therefore stays sound across
+    risk-only changes."""
     rows = []
     for spec in specs:
         rows.append([
@@ -490,6 +498,10 @@ class SetFitRecognizer:
             live_hash=live_hash, manifest_hash=manifest_hash,
             hash_match=hash_match, start=start,
             raw_decision=raw_decision,
+            top1_risk=(taxonomy.get(candidates[0].intent).risk
+                       if candidates
+                       and taxonomy.get(candidates[0].intent)
+                       else None),
             model_version=manifest.get("model_version"),
             expand=expand_answers(
                 [(intent, p) for p, intent in ranked],
@@ -499,7 +511,7 @@ class SetFitRecognizer:
     def _finish(self, request, decision, candidates, *, mode, status,
                 live_hash, manifest_hash, hash_match, start,
                 raw_decision, error=None, model_version=None,
-                expand=None):
+                expand=None, top1_risk=None):
         latency_ms = (time.perf_counter() - start) * 1000
         info = {
             "status": status,
@@ -532,6 +544,8 @@ class SetFitRecognizer:
                     toolset_hash=live_hash,
                     manifest_toolset_hash=manifest_hash,
                     hash_match=hash_match, status=status,
+                    raw_decision=raw_decision,
+                    top1_risk=top1_risk,
                     latency_ms=latency_ms,
                     session_id=(request.metadata or {}).get(
                         "session_id"),

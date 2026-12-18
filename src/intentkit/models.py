@@ -448,6 +448,14 @@ class RecognitionResult:
     next_state: dict[str, Any] = field(default_factory=dict)
     trace: list[TraceStep] = field(default_factory=list)
     metadata: dict[str, Any] = field(default_factory=dict)
+    # Log-correlation id of this turn (same value stamped into the
+    # router_decision / recognition log records). The host may
+    # persist it and pass it back later -- possibly turns later,
+    # after the ContextVar has moved on -- via
+    # ``Engine.report_outcome(..., turn_id=result.turn_id)`` so
+    # the feedback record joins this turn offline. None when
+    # logging is off (no sink, no turn is opened).
+    turn_id: Optional[str] = None
 
     def to_dict(self) -> dict:
         d = asdict(self)

@@ -17,7 +17,10 @@ signature (``_sig``) is never logged.
 """
 from __future__ import annotations
 
+import contextvars
 import json
+import logging
+import os
 import queue
 import threading
 import uuid
@@ -33,6 +36,28 @@ from .models import RecognitionResult
 LOG_KIND_RECOGNITION = "recognition"
 LOG_KIND_FEEDBACK = "feedback"
 LOG_KIND_ROUTER = "router_decision"
+
+# Per-turn correlation id: the Engine sets it before recognition
+# starts, so the router_decision logged mid-turn and the
+# recognition logged after it carry the same ``turn_id`` and join
+# exactly offline (feedback already joins via ``log_id``).
+# ContextVar: concurrent turns (threads / asyncio tasks) each see
+# their own value.
+_TURN_ID: "contextvars.ContextVar[Optional[str]]" = \
+    contextvars.ContextVar("intentkit_turn_id", default=None)
+
+
+def begin_turn() -> "contextvars.Token[Optional[str]]":
+    """Start a log-correlation turn; returns the reset token."""
+    return _TURN_ID.set(uuid.uuid4().hex)
+
+
+def end_turn(token: "contextvars.Token[Optional[str]]") -> None:
+    _TURN_ID.reset(token)
+
+
+def current_turn_id() -> Optional[str]:
+    return _TURN_ID.get()
 
 
 class Outcome(str, Enum):
@@ -151,12 +176,20 @@ def build_log_entry(
     latency_ms: float,
     mask_fn: Optional[MaskFn] = None,
     namespace: Optional[str] = None,
+    turn_id: Optional[str] = None,
 ) -> dict[str, Any]:
     """One recognition log entry (JSON-ready). ``id`` is what the
     caller passes back to ``Engine.report_outcome``; the Engine also
-    stamps it into ``result.metadata["log_id"]``."""
+    stamps it into ``result.metadata["log_id"]``. ``turn_id``
+    correlates with the same turn's ``router_decision`` entry;
+    ``expanded`` is the structured none_of_above-expansion flag
+    (derived here, once, so offline tools never parse trace
+    strings)."""
     entry: dict[str, Any] = {
         "kind": LOG_KIND_RECOGNITION,
+        "turn_id": turn_id or current_turn_id(),
+        "expanded": any("expanded=true" in (t.detail or "")
+                        for t in result.trace),
         # Forced namespace tag: log-feedback streams of different
         # namespaces must never mix (enrich backfill is per-space).
         "namespace": namespace or "default",
@@ -215,16 +248,24 @@ def build_log_entry(
 
 def build_feedback_entry(
     *,
-    log_id: str,
+    log_id: Optional[str] = None,
     outcome: Outcome,
     correct_intent: Optional[str] = None,
     note: Optional[str] = None,
     namespace: Optional[str] = None,
+    turn_id: Optional[str] = None,
 ) -> dict[str, Any]:
     entry: dict[str, Any] = {
         "kind": LOG_KIND_FEEDBACK,
         "id": uuid.uuid4().hex,
         "log_id": log_id,
+        # Turn correlation, when the host persisted
+        # ``result.turn_id`` and reports the outcome in a later
+        # turn (the ContextVar has long moved on by then, so this
+        # is never filled from ``current_turn_id()`` -- a feedback
+        # record must not claim the reporting turn). Offline join
+        # prefers turn_id, falls back to log_id.
+        "turn_id": turn_id,
         "ts": _now_iso(),
         "outcome": outcome.value,
         "namespace": namespace or "default",
@@ -247,6 +288,9 @@ def build_router_log_entry(
     manifest_toolset_hash: Optional[str] = None,
     hash_match: Optional[bool] = None,
     status: str = "ok",
+    raw_decision: Optional[str] = None,
+    top1_risk: Optional[str] = None,
+    turn_id: Optional[str] = None,
     latency_ms: float = 0.0,
     namespace: Optional[str] = None,
     session_id: Optional[str] = None,
@@ -263,6 +307,7 @@ def build_router_log_entry(
     entry: dict[str, Any] = {
         "kind": LOG_KIND_ROUTER,
         "id": uuid.uuid4().hex,
+        "turn_id": turn_id or current_turn_id(),
         "ts": _now_iso(),
         "namespace": namespace or "default",
         "text": _mask_value(text, mask_fn),
@@ -273,10 +318,19 @@ def build_router_log_entry(
         "hash_match": hash_match,
         "status": status,
         "decision": decision,
+        # Raw three-state verdict before shadow/hash-drift
+        # downgrades: in shadow mode ``decision`` is forced to
+        # low_confidence, so without this the offline report
+        # cannot measure direct precision at all.
+        "raw_decision": raw_decision,
         "candidates": [
             {"intent": c.get("intent"),
              "confidence": c.get("confidence")} for c in candidates],
         "top1": top.get("intent") if top else None,
+        # Risk tier of top1 at decision time (taxonomy may change
+        # later; the log freezes the tier the verdict was made
+        # under, so offline high-risk accounting cannot drift).
+        "top1_risk": top1_risk,
         "top1_confidence": top.get("confidence") if top else None,
         "margin": (round(top["confidence"] - second["confidence"], 6)
                    if top and second else None),
@@ -291,23 +345,39 @@ def build_router_log_entry(
     return entry
 
 
+_log = logging.getLogger("intentkit.feedback")
+
+
 class AsyncJsonlLogSink:
     """Non-blocking JSONL sink for the reflux hook (Step 4 定稿).
 
     ``__call__`` only enqueues (bounded queue; overflow drops and
-    counts in ``dropped`` -- telemetry must never stall or OOM the
-    recognition path); a daemon writer thread appends lines and
-    flushes per batch. ``close()`` drains. No fsync: this is
-    training telemetry, not a ledger. Contains raw text unless the
-    producer masked it -- same retention warning as JsonlLogSink.
+    counts in ``dropped_count`` -- telemetry must never stall or
+    OOM the recognition path); a daemon writer thread appends
+    lines and flushes per batch. ``close()`` drains. No fsync:
+    this is training telemetry, not a ledger. Contains raw text
+    unless the producer masked it -- same retention warning as
+    JsonlLogSink.
+
+    Rotation: when the file would exceed ``max_bytes`` (default
+    32 MiB; ``None`` disables), the writer rolls it to
+    ``<path>.1`` .. ``<path>.<backups>`` before writing the next
+    batch, so a week of shadow traffic cannot grow one file
+    without bound. Queue overflow and write failures increment
+    ``dropped_count`` and log a warning -- drops are never
+    silent. (``dropped`` remains as a read alias.)
     """
 
-    def __init__(self, path, max_queue: int = 10000):
+    def __init__(self, path, max_queue: int = 10000,
+                 max_bytes: Optional[int] = 32 * 1024 * 1024,
+                 backups: int = 5):
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._queue: "queue.Queue[Optional[str]]" = queue.Queue(
             maxsize=max(1, int(max_queue)))
-        self.dropped = 0
+        self._max_bytes = max_bytes
+        self._backups = max(0, int(backups))
+        self._dropped = 0
         self._lock = threading.Lock()
         self._closed = False
         self._thread = threading.Thread(
@@ -315,30 +385,59 @@ class AsyncJsonlLogSink:
             daemon=True)
         self._thread.start()
 
+    @property
+    def dropped_count(self) -> int:
+        with self._lock:
+            return self._dropped
+
+    @property
+    def dropped(self) -> int:
+        return self.dropped_count
+
+    def _count_dropped(self, n: int, why: str) -> None:
+        with self._lock:
+            self._dropped += n
+            total = self._dropped
+        _log.warning("AsyncJsonlLogSink dropped %d log line(s) "
+                     "(%s); total dropped=%d path=%s",
+                     n, why, total, self.path)
+
     def __call__(self, entry: dict[str, Any]) -> None:
         try:
             line = json.dumps(entry, ensure_ascii=False)
         except (TypeError, ValueError):
             line = json.dumps(_json_safe(entry), ensure_ascii=False)
         with self._lock:
-            if self._closed:
-                self.dropped += 1
-                return
+            closed = self._closed
+        if closed:
+            self._count_dropped(1, "sink closed")
+            return
         try:
             self._queue.put_nowait(line)
         except queue.Full:
-            with self._lock:
-                self.dropped += 1
+            self._count_dropped(1, "queue full")
+
+    def _rotate(self) -> None:
+        if self._backups == 0:
+            self.path.unlink(missing_ok=True)
+            return
+        for i in range(self._backups, 0, -1):
+            src = self.path if i == 1 else Path(
+                f"{self.path}.{i - 1}")
+            dst = Path(f"{self.path}.{i}")
+            if src.exists():
+                os.replace(src, dst)
 
     def _writer(self) -> None:
-        with open(self.path, "a", encoding="utf-8") as fh:
+        fh = None
+        size = 0
+        try:
             while True:
                 line = self._queue.get()
                 if line is None:
                     self._queue.task_done()
                     break
-                fh.write(line + "\n")
-                # Drain whatever is already queued, one flush.
+                batch = [line]
                 stop = False
                 while True:
                     try:
@@ -349,12 +448,41 @@ class AsyncJsonlLogSink:
                         stop = True
                         self._queue.task_done()
                         break
-                    fh.write(nxt + "\n")
+                    batch.append(nxt)
                     self._queue.task_done()
-                fh.flush()
+                try:
+                    if fh is None:
+                        fh = open(self.path, "a", encoding="utf-8")
+                        size = self.path.stat().st_size
+                    for line in batch:
+                        payload = line + "\n"
+                        nbytes = len(payload.encode("utf-8"))
+                        if self._max_bytes and size > 0 and \
+                                size + nbytes > self._max_bytes:
+                            fh.close()
+                            fh = None
+                            self._rotate()
+                            fh = open(self.path, "a",
+                                      encoding="utf-8")
+                            size = 0
+                        fh.write(payload)
+                        size += nbytes
+                    fh.flush()
+                except OSError as exc:
+                    self._count_dropped(
+                        len(batch), f"write failed: {exc}")
+                    if fh is not None:
+                        try:
+                            fh.close()
+                        except OSError:
+                            pass
+                        fh = None
                 self._queue.task_done()
                 if stop:
                     break
+        finally:
+            if fh is not None:
+                fh.close()
 
     def close(self, timeout: float = 5.0) -> None:
         with self._lock:

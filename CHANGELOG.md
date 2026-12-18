@@ -3,6 +3,31 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循语义化版本。0.x 阶段 API 可能有破坏性变更，会在此标注。
 
+## [0.6.3] - 2026-12-18
+
+可观测性增强（Gemini 评审定稿）：只做离线体检，不新增
+MetricsSink 抽象、不接 OpenTelemetry。
+
+- **shadow 体检报告** `summarize_shadow_logs` + CLI
+  `intentkit report`：回流 JSONL → 六个数（direct 精度/一致率、
+  三态占比、OOS 误直达率、扩容率、延迟 P50/P95、插件降级率）
+  + 对照 SHADOW.md 门槛的三态判定（PASS / FAIL /
+  INSUFFICIENT_DATA，样本不足不给 PASS）；toolset_hash 分桶、
+  分歧样本导出 JSONL 进 trace 查看器复核、流式聚合容忍脏行。
+- **日志字段补齐**（report 前置项）：router 记录加
+  `raw_decision`（shadow 下 `decision` 恒 low_confidence，
+  原始三态此前未落盘）与 `top1_risk`（决策时冻结，工具集
+  改 risk 后旧日志口径不漂移）；`recognition` 与
+  `router_decision` 加每轮关联 `turn_id` 精确 join（feedback
+  已有 log_id）；recognition 加结构化 `expanded` 标记。
+  旧格式日志缺字段时 report 标数据不足，不模糊关联、
+  不解析 trace 字符串猜。
+- **`result.turn_id` 暴露**：宿主存下后可跨轮次
+  `report_outcome(turn_id=...)` 回报 feedback，离线精确 join。
+- **`AsyncJsonlLogSink` 轮转与丢弃可见**：`max_bytes` 轮转
+  （默认 32 MiB、留 5 份），队列溢出/写盘失败计入
+  `dropped_count` 并打 warning，不再静默吞。
+
 ## [0.6.2] - 2026-12-18
 
 降接入门槛（Gemini 评审定稿）：链路不再加层，只做离线体检与

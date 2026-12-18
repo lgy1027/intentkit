@@ -90,8 +90,11 @@ from .feedback import (
     LogSink,
     MaskFn,
     Outcome,
+    begin_turn,
     build_feedback_entry,
     build_log_entry,
+    current_turn_id,
+    end_turn,
 )
 from .models import (
     Action,
@@ -930,11 +933,16 @@ class Engine:
                     text, history, state, metadata, multi_intent,
                     residual_probe, allowed_intents)
             start = time.perf_counter()
-            result = self._recognize(
-                text, history, state, metadata, multi_intent,
-                residual_probe, allowed_intents)
-            self._emit_log(text, state, metadata, result,
-                           (time.perf_counter() - start) * 1000)
+            turn_token = begin_turn()
+            try:
+                result = self._recognize(
+                    text, history, state, metadata, multi_intent,
+                    residual_probe, allowed_intents)
+                result.turn_id = current_turn_id()
+                self._emit_log(text, state, metadata, result,
+                               (time.perf_counter() - start) * 1000)
+            finally:
+                end_turn(turn_token)
             return result
         finally:
             _ACTIVE_SNAPSHOT.reset(token)
@@ -990,11 +998,16 @@ class Engine:
                     text, state, history, metadata, timeout,
                     multi_intent, residual_probe, allowed_intents)
             start = time.perf_counter()
-            result = await self._recognize_async(
-                text, state, history, metadata, timeout,
-                multi_intent, residual_probe, allowed_intents)
-            self._emit_log(text, state, metadata, result,
-                           (time.perf_counter() - start) * 1000)
+            turn_token = begin_turn()
+            try:
+                result = await self._recognize_async(
+                    text, state, history, metadata, timeout,
+                    multi_intent, residual_probe, allowed_intents)
+                result.turn_id = current_turn_id()
+                self._emit_log(text, state, metadata, result,
+                               (time.perf_counter() - start) * 1000)
+            finally:
+                end_turn(turn_token)
             return result
         finally:
             _ACTIVE_SNAPSHOT.reset(token)
@@ -1048,31 +1061,52 @@ class Engine:
 
     def report_outcome(
         self,
-        log_id: str,
-        outcome: Union[Outcome, str],
+        log_id: Optional[str] = None,
+        outcome: Union[Outcome, str, None] = None,
         correct_intent: Optional[str] = None,
         note: Optional[str] = None,
         namespace: Optional[str] = None,
+        turn_id: Optional[str] = None,
     ) -> bool:
         """Report what happened after a recognition (executed /
         confirm rejected / cancelled / user corrected ...), keyed by
-        the ``log_id`` stamped into ``result.metadata``. The caller
-        owns the conversation loop, so signals like cancel or
-        topic-switch are reported here, never guessed by the
-        framework. Returns False (no-op) when logging is off.
-        ``namespace`` tags the feedback entry with the namespace the
-        recognition ran in (forced tag, same as log entries)."""
+        the ``log_id`` stamped into ``result.metadata`` and/or the
+        ``turn_id`` on the result. Persist ``result.turn_id`` and
+        pass it back here -- even turns later -- as
+        ``report_outcome(outcome, turn_id=result.turn_id)`` or
+        ``report_outcome(turn_id=..., outcome=...)``; the feedback
+        record carries it so the offline report joins the original
+        turn exactly. At least one of ``log_id`` / ``turn_id`` is
+        required. The caller owns the conversation loop, so signals
+        like cancel or topic-switch are reported here, never guessed
+        by the framework. Returns False (no-op) when logging is off
+        or no key is given. ``namespace`` tags the feedback entry
+        with the namespace the recognition ran in (forced tag, same
+        as log entries)."""
+        # Allow report_outcome(outcome, turn_id=...): a lone
+        # positional that is a known outcome value is the outcome,
+        # not a log_id.
+        if outcome is None and log_id is not None:
+            try:
+                outcome = Outcome(log_id)
+                log_id = None
+            except ValueError:
+                pass
+        if outcome is None or (log_id is None and turn_id is None):
+            return False
         space = self._resolve_namespace(namespace)
         if space is not self:
             return space.report_outcome(
                 log_id, outcome, correct_intent=correct_intent,
-                note=note)
+                note=note, turn_id=turn_id)
         if self._log_sink is None:
             return False
         entry = build_feedback_entry(
-            log_id=str(log_id), outcome=Outcome(outcome),
+            log_id=str(log_id) if log_id is not None else None,
+            outcome=Outcome(outcome),
             correct_intent=correct_intent, note=note,
-            namespace=self.namespace)
+            namespace=self.namespace,
+            turn_id=str(turn_id) if turn_id is not None else None)
         try:
             self._log_sink(entry)
         except Exception:

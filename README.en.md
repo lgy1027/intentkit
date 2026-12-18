@@ -79,11 +79,12 @@ Chinese; this README mirrors the Chinese one.
   annotation → example backfill loop, including the SetFit
   `router_decision` stream (shadow disagreements become retraining
   data).
-- **Offline lint & explain**: `intentkit lint` flags colliding tool
-  descriptions, missing descriptions/examples, and rule-regex
+- **Offline lint, explain & report**: `intentkit lint` flags colliding
+  tool descriptions, missing descriptions/examples, and rule-regex
   cross-talk; `result.explain()` shows in four lines why an utterance
-  routed the way it did. Both are offline/formatting only, zero
-  runtime cost.
+  routed the way it did; `intentkit report` turns shadow reflux logs
+  into a cutover verdict (PASS / FAIL / insufficient data). All
+  offline/formatting only, zero runtime cost.
 - **Large-taxonomy slimming**: intent-group two-stage routing cuts LLM
   prompt tokens by ~45%.
 - **Multi-tenancy & hot reload**: namespace hard isolation plus
