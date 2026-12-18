@@ -1,6 +1,6 @@
 # intentkit 接口文档
 
-版本 0.6.1 · Python ≥ 3.10 · 核心零依赖 · MIT
+版本 0.6.2 · Python ≥ 3.10 · 核心零依赖 · MIT
 
 一句话进来，结构化决策出去：调哪个工具、参数是什么、能不能直接执行。
 用法叙事见 [USAGE.md](USAGE.md)，设计见 [PIPELINE.md](PIPELINE.md)。
@@ -157,6 +157,10 @@ result = await engine.recognize_async(text, state=None, timeout=None, ...)
 | `slot_sources` | 每槽来源（rule/entity/llm/user_clarify）与原文位置 |
 | `trace` / `metadata` | 每步 stage/detail/耗时；`log_id`、`llm_calls` 等 |
 
+排查路由时用 `result.explain()`：四行纯文本（决策 / 候选 top1-top2
+与 margin / trace 路径 / 分流原因），只格式化结果上已有字段，
+不新增采集。阈值在插件与 policy 里，结果上没有，explain 不编造。
+
 ### 3.4 多意图
 
 复合请求（「查余额再转 200」）拆成 `result.intents` 有序队列，
@@ -184,6 +188,24 @@ result = await engine.recognize_async(text, state=None, timeout=None, ...)
 把执行结果回流日志（§6.2）；日志未开时 no-op 返回 `False`。
 
 ---
+
+### 3.6 离线 lint（工具定义体检）
+
+```python
+from intentkit.tools import lint_taxonomy
+report = lint_taxonomy(taxonomy)                 # 词法 TF-IDF，阈值 0.60
+report = lint_taxonomy(taxonomy, embed_fn=embed) # 语义余弦，阈值 0.85
+print(report.to_text())   # 或 report.to_dict() 拿结构化结果
+```
+
+```bash
+intentkit lint taxonomy.json [--threshold 0.6] [--top 15] [--json]
+```
+
+三项检查：描述两两相似（只列最严重的 Top-15 对，附重合词；
+边界段（`【边界】`/`边界：`/`注意：`/`Not for:` 等）不计入，避免惩罚已写清边界的描述）、缺描述/缺示例、
+规则正则交叉实测（A 的示例命中 B 的正则、共用同一条正则）。
+离线工具，零运行时开销；有警告时 CLI 退出码为 1。
 
 ## 4. 配置参考
 

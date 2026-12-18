@@ -454,3 +454,76 @@ class RecognitionResult:
         d["action"] = self.action.value
         d["intents"] = [s.to_dict() for s in self.intents]
         return d
+
+    def explain(self) -> str:
+        """Four-line debug summary (decision / candidates+margin /
+        trace path / reason) formatted only from fields already on
+        the result. Thresholds live in plugins/policy, not here,
+        so none are invented; trace details carry stage verdicts."""
+        ranked = [c for c in self.candidates if c.intent != "unknown"]
+        cand = "no candidates"
+        if ranked:
+            top = ranked[0]
+            cand = f"top1={top.intent}:{top.confidence:.2f}"
+            if len(ranked) > 1:
+                second = ranked[1]
+                cand += (f" top2={second.intent}:{second.confidence:.2f}"
+                         f" margin={top.confidence-second.confidence:.2f}")
+            if top.evidence:
+                cand += f" evidence={top.evidence}"
+        # Merge consecutive same-stage entries (step2 verdict +
+        # engine adjustment) so the path reads as one step, and
+        # qualify margin by its basis: rule/coarse margins are
+        # measured on different scores and must not collide with
+        # each other or the Candidates margin above.
+        gray_agree = any(t.detail.startswith("gray+rule agree")
+                         for t in self.trace)
+        parts: list[list[str]] = []
+        for t in self.trace:
+            detail_t = t.detail
+            if gray_agree and t.stage == "step2":
+                # The plugin verdict was gray_zone; the engine
+                # upgraded it on rule agreement. Do not let the
+                # final entry read as a raw-score direct_hit.
+                detail_t = detail_t.replace(
+                    " decision=direct_hit top=", " gray_top=")
+            if t.stage == "rule":
+                detail_t = detail_t.replace(" margin=",
+                                            " rule_margin=")
+            elif t.stage == "step2":
+                detail_t = detail_t.replace(" margin=",
+                                            " coarse_margin=")
+            elif t.stage == "step5" and detail_t.startswith("gate: "):
+                # action/intent repeat the Decision line; keep
+                # only risk/scope/retrieval.
+                detail_t = "gate: " + " ".join(
+                    tok for tok in detail_t[6:].split()
+                    if not tok.startswith(("action=", "intent=")))
+            if parts and parts[-1][0] == t.stage:
+                parts[-1][1] += f"; {detail_t}"
+            else:
+                parts.append([t.stage, detail_t])
+        path = " -> ".join(f"{stage}({d})" for stage, d in parts) \
+            or "no trace"
+        detail = " ".join(t.detail for t in self.trace)
+        if self.action is Action.CLARIFY and self.missing_slots:
+            reason = f"missing slots: {', '.join(self.missing_slots)}"
+        elif self.action is Action.CONFIRM:
+            reason = "understood but gated: confirmation required"
+        elif self.action is Action.FALLBACK:
+            reason = "no intent accepted (unknown / out of scope)"
+        elif gray_agree:
+            reason = "gray+rule agree -> direct; LLM review skipped"
+        elif "gray_zone" in detail:
+            reason = "coarse gray_zone; LLM reviewed the Top-K subset"
+        elif "direct_hit" in detail:
+            reason = "coarse direct_hit; LLM review skipped"
+        else:
+            reason = f"decided by {self.source}" if self.source \
+                else "see trace"
+        return "\n".join([
+            f"Decision: {self.action.value} -> {self.intent or 'unknown'}"
+            f" (confidence={self.confidence:.2f},"
+            f" source={self.source or '-'})",
+            f"Candidates: {cand}", f"Path: {path}",
+            f"Reason: {reason}"])

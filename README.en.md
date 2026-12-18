@@ -79,6 +79,11 @@ Chinese; this README mirrors the Chinese one.
   annotation → example backfill loop, including the SetFit
   `router_decision` stream (shadow disagreements become retraining
   data).
+- **Offline lint & explain**: `intentkit lint` flags colliding tool
+  descriptions, missing descriptions/examples, and rule-regex
+  cross-talk; `result.explain()` shows in four lines why an utterance
+  routed the way it did. Both are offline/formatting only, zero
+  runtime cost.
 - **Large-taxonomy slimming**: intent-group two-stage routing cuts LLM
   prompt tokens by ~45%.
 - **Multi-tenancy & hot reload**: namespace hard isolation plus
@@ -94,7 +99,8 @@ Chinese; this README mirrors the Chinese one.
 # docs/PACKAGE-NAME.md); this project is not on PyPI yet.
 pip install git+https://github.com/lgy1027/intentkit.git
 # or from a clone: pip install .
-# optional SetFit front-router plugin: pip install "intentkit[setfit]"
+# optional SetFit front-router plugin:
+pip install "intentkit[setfit] @ git+https://github.com/lgy1027/intentkit.git"
 ```
 
 Minimal example (rule backend, zero dependencies):

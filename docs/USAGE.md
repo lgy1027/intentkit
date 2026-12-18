@@ -1,6 +1,6 @@
 # intentkit 使用说明
 
-版本：0.6.1 · Python ≥ 3.10 · 核心零依赖 · MIT License
+版本：0.6.2 · Python ≥ 3.10 · 核心零依赖 · MIT License
 
 接口签名与字段契约见 [API.md](API.md)；本文讲用法与流程。
 
@@ -128,7 +128,7 @@ PYTHONPATH=src python3 -m unittest discover -s tests
 验证安装：
 
 ```bash
-python3 -c "import intentkit; print(intentkit.__version__)"   # 0.6.1
+python3 -c "import intentkit; print(intentkit.__version__)"   # 0.6.2
 ```
 
 ## 2. 快速开始
@@ -505,6 +505,9 @@ result = engine.recognize(
 | `trace` | list | 每阶段的 detail 与 `latency_ms`，排障第一现场 |
 | `metadata` | dict | 附加信息（队列状态、log_id、探针命中等） |
 
+排查一句话为什么这么分流，不用翻 trace：`print(result.explain())`
+四行看清决策、候选 margin、走过的路径和分流原因。
+
 ## 6. 处理五种 action
 
 每轮三件事：传 text 和 state 进去；存回 `next_state`；按 action
@@ -785,6 +788,13 @@ PYTHONPATH=src python3 -m intentkit.tools.enrich --tools tools.json \
 强制重 enrich、`--gate-threshold` 门禁通过率线（默认 0.8）。
 CI 里把退出码 2 当警告、1 当失败即可；门禁未过的意图已被降级
 （guarded / exact / off），上线不会串扰，只是更多流量落 LLM。
+
+上线前先给工具定义做个体检，查描述撞车、缺描述/示例、规则正则串扰：
+
+```bash
+intentkit lint intents.json          # 有警告退出码 1，无警告 0
+intentkit lint intents.json --json   # 结构化输出，给 CI 用
+```
 
 换工具后别忘了：映射表（意图 → 新工具）同步更新；用新工具集的
 标注集重跑评估（§10.1）再上线；旧 state 里的意图名若已被删除，
