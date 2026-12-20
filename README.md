@@ -1,9 +1,9 @@
 # intentkit
 
-[English](README.en.md) · [设计文档](docs/DESIGN.md) · [新特性](docs/FEATURES.md) ·
-[使用说明](docs/USAGE.md) · [对接说明](docs/INTEGRATION.md) ·
-[八场景验证报告](docs/VALIDATION-8-SCENARIOS.md) ·
-[Changelog](CHANGELOG.md) · MIT License
+[English](https://github.com/lgy1027/intentkit/blob/main/README.en.md) · [设计文档](https://github.com/lgy1027/intentkit/blob/main/docs/DESIGN.md) · [新特性](https://github.com/lgy1027/intentkit/blob/main/docs/FEATURES.md) ·
+[使用说明](https://github.com/lgy1027/intentkit/blob/main/docs/USAGE.md) · [对接说明](https://github.com/lgy1027/intentkit/blob/main/docs/INTEGRATION.md) ·
+[八场景验证报告](https://github.com/lgy1027/intentkit/blob/main/docs/VALIDATION-8-SCENARIOS.md) ·
+[Changelog](https://github.com/lgy1027/intentkit/blob/main/CHANGELOG.md) · MIT License
 
 **通用意图识别框架:一句话进来,结构化决策出去——意图、槽位、
 置信度、动作(execute / clarify / confirm / fallback / human)。**
@@ -15,7 +15,7 @@
 意图定义在框架里,工具定义在外面,中间一层薄映射——意图是用户想干
 什么,工具是系统怎么干,两者不是一一对应的。
 
-![intentkit 架构](docs/architecture.png)
+![intentkit 架构](https://raw.githubusercontent.com/lgy1027/intentkit/main/docs/architecture.png)
 
 整体架构核心未变(契约 + 意图定义 + 评估闭环、工具外置、框架
 无状态)。当前为六步级联流水线:会话短路 → 精确规则 →
@@ -27,8 +27,8 @@
 每轮 router_decision 日志回流,shadow 分歧样本标注后重训。
 GLiNER 灰区消歧实测淘汰(CPU 延迟约 7s、增量内存约 734MB,
 数量级超标),灰区走 Jev / LLM。设计理由与 ADR 见
-[docs/DESIGN.md](docs/DESIGN.md),流水线定稿与实测见
-[docs/PIPELINE.md](docs/PIPELINE.md)。
+[docs/DESIGN.md](https://github.com/lgy1027/intentkit/blob/main/docs/DESIGN.md),流水线定稿与实测见
+[docs/PIPELINE.md](https://github.com/lgy1027/intentkit/blob/main/docs/PIPELINE.md)。
 
 ## 特性
 
@@ -256,7 +256,7 @@ integer / money / date / time / datetime / enum / boolean)。
 `{"raw": 原话片段, "value": 规范化值}`,引擎校验 raw 逐字出现并
 用自己的解析器重新规范化,不信任模型算术。导入器从 JSON Schema
 的 type/format 推断槽位类型。诊断与设计细节见
-[docs/SLOT-NORMALIZATION.md](docs/SLOT-NORMALIZATION.md)。
+[docs/SLOT-NORMALIZATION.md](https://github.com/lgy1027/intentkit/blob/main/docs/SLOT-NORMALIZATION.md)。
 
 ## 识别流程(四步,固定顺序)
 
@@ -350,7 +350,7 @@ result = await engine.recognize_async("晴天", state=result.next_state,
 
 一句话多个请求("查一下上海天气,顺便播报新闻")走**拆分 + 队列**:
 按连接词拆段,每段走现有单意图识别,结果排队列。设计与调研见
-[docs/MULTI-INTENT.md](docs/MULTI-INTENT.md)。
+[docs/MULTI-INTENT.md](https://github.com/lgy1027/intentkit/blob/main/docs/MULTI-INTENT.md)。
 
 ```python
 result = engine.recognize("查一下我的订单AB123456,顺便申请退货AB123456")
@@ -434,7 +434,7 @@ OpenAI function 风格都吃)转成意图定义草稿——工具名→意图名
 `properties` 的参数仍生成必填槽位,布尔/非对象 schema 容错处理,
 所有修复记录在 `spec.metadata[META_IMPORT_WARNINGS]`;工具名归一化
 碰撞或归一化为保留名 `unknown`/空时报错并指出原始工具名。完整流程见
-[examples/general-agent](examples/general-agent/README.md)
+[examples/general-agent](https://github.com/lgy1027/intentkit/blob/main/examples/general-agent/README.md)
 的 `generate_intents.py`。工具定义始终留在外面。
 
 ## 换工具 / 加工具:自动 enrichment
@@ -515,7 +515,7 @@ result = engine.recognize(text, state=state,
                           metadata={"session_id": session_id})
 # 调用方回传结果:取消/拒绝确认/话题切换只有对话循环层看得见,
 # 框架不猜,由调用方或适配器上报
-engine.report_outcome(result.metadata["log_id"], Outcome.USER_CORRECTED,
+engine.report_outcome(Outcome.USER_CORRECTED, turn_id=result.turn_id,
                       correct_intent="play_music")
 ```
 
@@ -554,7 +554,7 @@ print(apply_enrich_candidates(taxonomy, enrich_candidates(rows)).to_dict())
 
 ### 链路追踪查看器
 
-回流日志不用对着 JSONL 肉眼排障:[tools/trace_viewer.html](tools/trace_viewer.html)
+回流日志不用对着 JSONL 肉眼排障:[tools/trace_viewer.html](https://github.com/lgy1027/intentkit/blob/main/tools/trace_viewer.html)
 是零依赖单文件页面,浏览器直接打开,把 `JsonlLogSink` /
 `AsyncJsonlLogSink` 写出的 JSONL 拖进去(或粘贴)即可本地渲染,
 不上传、不联网、不进默认包依赖。识别(`recognition`)、粗筛
@@ -579,7 +579,7 @@ print(apply_enrich_candidates(taxonomy, enrich_candidates(rows)).to_dict())
 企业办公、智能家居/车载、金融理财、通用助理、医疗健康、出行旅行、
 开发者运维,每场景 39–43 个工具(共 328 个),零人工 enrichment,
 测试说法与 enrich 生成示例独立编写(口语/省略/错别字),2142 条单轮
-+ 320 条多轮剧本。完整报告:[docs/VALIDATION-8-SCENARIOS.md](docs/VALIDATION-8-SCENARIOS.md)。
++ 320 条多轮剧本。完整报告:[docs/VALIDATION-8-SCENARIOS.md](https://github.com/lgy1027/intentkit/blob/main/docs/VALIDATION-8-SCENARIOS.md)。
 
 | 指标 | 结果 |
 |---|---|
@@ -602,16 +602,19 @@ print(apply_enrich_candidates(taxonomy, enrich_candidates(rows)).to_dict())
   主力是 LLM 后端;
 - 测试集为独立编写的合成说法,不是真实用户日志;真实覆盖率要靠
   日志回流闭环在生产中迭代;
+- 内置语言规则与规范化当前针对中文(zh-CN)优化;英文/多语场景
+  请直接依赖 Embedding / SetFit / LLM 级联阶段,规则快通道不保证
+  覆盖;
 - 多轮整段通过率 73.8%,剩余失败以槽位对齐(必填口径/
   枚举归一)与指代宿主投影缺失为主,归因见
-  [docs/MULTI-TURN-ATTRIBUTION.md](docs/MULTI-TURN-ATTRIBUTION.md)。
+  [docs/MULTI-TURN-ATTRIBUTION.md](https://github.com/lgy1027/intentkit/blob/main/docs/MULTI-TURN-ATTRIBUTION.md)。
 
 ## 公平基准:与原生 Function Calling 对比
 
 "为什么不直接让主 Agent 用 Function Calling 选工具?"我们做了
 同模型、同工具描述的公平对比(强提示 FC:高风险清单+确认规则
 写进系统提示;八场景分层 256 条单轮,deepseek-flash)。
-完整报告:[docs/BENCHMARK-FC.md](docs/BENCHMARK-FC.md)。
+完整报告:[docs/BENCHMARK-FC.md](https://github.com/lgy1027/intentkit/blob/main/docs/BENCHMARK-FC.md)。
 
 - **任务上限持平**:任务准确率三组同为 0.953——FC 先选前置
   只读查询、多走一轮也能办成,intentkit 不声称上限更高;
@@ -627,7 +630,7 @@ print(apply_enrich_candidates(taxonomy, enrich_candidates(rows)).to_dict())
   P50 2.77s / P95 **3.97s**(1.73 调用/请求)。延迟敏感选
   全量档,成本敏感选两级路由——明确取舍,不是免费午餐。
   尾延迟诊断与优化验收见
-  [docs/P95-DIAGNOSIS.md](docs/P95-DIAGNOSIS.md)。
+  [docs/P95-DIAGNOSIS.md](https://github.com/lgy1027/intentkit/blob/main/docs/P95-DIAGNOSIS.md)。
 
 透明边界:intentkit prompt 带每意图至多 3 条 enrich 示例,
 FC 组没有;合成说法、单模型单次运行,数字是量级参考。
@@ -644,9 +647,9 @@ FC 组没有;合成说法、单模型单次运行,数字是量级参考。
 
 | 场景 | 意图 | 标注 | unknown | accuracy | slot | action 分布 |
 |---|---|---|---|---|---|---|
-| [语音助手](examples/voice-assistant/README.md) | 10 | 124 | 14 | 0.952 | 0.880 | execute 91 / clarify 13 / fallback 20 |
-| [通用 Agent](examples/general-agent/README.md) | 10 | 102 | 24 | 0.941 | 0.955 | clarify 54 / execute 16 / confirm 2 / fallback 30 |
-| [垂域客服](examples/vertical-service/README.md) | 10 | 100 | 17 | 0.920 | 0.875 | execute 40 / clarify 29 / human 19 / confirm 8 / fallback 4 |
+| [语音助手](https://github.com/lgy1027/intentkit/blob/main/examples/voice-assistant/README.md) | 10 | 124 | 14 | 0.952 | 0.880 | execute 91 / clarify 13 / fallback 20 |
+| [通用 Agent](https://github.com/lgy1027/intentkit/blob/main/examples/general-agent/README.md) | 10 | 102 | 24 | 0.941 | 0.955 | clarify 54 / execute 16 / confirm 2 / fallback 30 |
+| [垂域客服](https://github.com/lgy1027/intentkit/blob/main/examples/vertical-service/README.md) | 10 | 100 | 17 | 0.920 | 0.875 | execute 40 / clarify 29 / human 19 / confirm 8 / fallback 4 |
 
 通用 Agent 的 clarify 占一半是真实信号:自由文本槽位规则抽不出来,
 要靠 LLM 主后端。垂域 unknown 全部转人工,没有硬套意图。
@@ -668,7 +671,7 @@ FC 组没有;合成说法、单模型单次运行,数字是量级参考。
   `make_async_triage_node`)、WSGI HTTP 服务(WSGI 是同步协议,
   保持同步;异步宿主直接调 `recognize_async`)、MCP stdio server
   (对接 Hermes/OpenClaw 等 MCP 客户端,见
-  [docs/mcp-adapter.md](docs/mcp-adapter.md))。
+  [docs/mcp-adapter.md](https://github.com/lgy1027/intentkit/blob/main/docs/mcp-adapter.md))。
   都不 import 目标框架。
 
 ## 架构与模块职责
@@ -775,25 +778,25 @@ deprecated 名字:新项目,当前名字与格式就是唯一名字与格式。
 
 ## 文档索引
 
-- [docs/DESIGN.md](docs/DESIGN.md) — 设计文档:定位、契约、定义格式、状态机、安全边界、ADR
-- [docs/PIPELINE.md](docs/PIPELINE.md) — 六步级联流水线定稿、SetFit/GLiNER 实测与落地验收
-- [docs/FEATURES.md](docs/FEATURES.md) — 新特性:双后端、两级路由、多轮、多意图、enrich、回流、校准、异步、适配器
-- [docs/INTEGRATION.md](docs/INTEGRATION.md) — 对接说明:映射表、四种集成形态、Hermes/OpenClaw、生产清单
-- [docs/DESIGN-v1.md](docs/DESIGN-v1.md) — 设计 v1:契约、定义格式、流程、里程碑
-- [docs/USAGE.md](docs/USAGE.md) — 使用说明:安装、定义意图、装配、action 处理、换工具、评估回流、FAQ
-- [docs/API.md](docs/API.md) — 接口文档:北向 API、配置参考、插件 SPI、产物包、日志格式、错误与降级
-- [docs/VALIDATION-8-SCENARIOS.md](docs/VALIDATION-8-SCENARIOS.md) — 八场景验证与修复复测报告
-- [docs/MULTI-TURN-ATTRIBUTION.md](docs/MULTI-TURN-ATTRIBUTION.md) — 多轮失败归因与 v0.4 基线
-- [docs/BENCHMARK-FC.md](docs/BENCHMARK-FC.md) — 与原生 Function Calling 的公平基准
-- [docs/P95-DIAGNOSIS.md](docs/P95-DIAGNOSIS.md) — 尾延迟诊断与优化验收
-- [docs/PACKAGE-NAME.md](docs/PACKAGE-NAME.md) — PyPI 包名冲突记录
-- [docs/MULTI-INTENT.md](docs/MULTI-INTENT.md) — 多意图调研、选型与残余探针
-- [docs/SLOT-NORMALIZATION.md](docs/SLOT-NORMALIZATION.md) — 槽位类型与规范化诊断/设计
-- [docs/mcp-adapter.md](docs/mcp-adapter.md) — MCP stdio 适配器(Hermes/OpenClaw 等)
-- [docs/AUDIT-2026-12-13.md](docs/AUDIT-2026-12-13.md) — 安全审计报告(18 项,已全部修复)
-- [docs/research-2026-12-13.md](docs/research-2026-12-13.md) — 业界意图识别调研(含 Jev/Laya)
-- [CHANGELOG.md](CHANGELOG.md) · [CONTRIBUTING.md](CONTRIBUTING.md)
+- [docs/DESIGN.md](https://github.com/lgy1027/intentkit/blob/main/docs/DESIGN.md) — 设计文档:定位、契约、定义格式、状态机、安全边界、ADR
+- [docs/PIPELINE.md](https://github.com/lgy1027/intentkit/blob/main/docs/PIPELINE.md) — 六步级联流水线定稿、SetFit/GLiNER 实测与落地验收
+- [docs/FEATURES.md](https://github.com/lgy1027/intentkit/blob/main/docs/FEATURES.md) — 新特性:双后端、两级路由、多轮、多意图、enrich、回流、校准、异步、适配器
+- [docs/INTEGRATION.md](https://github.com/lgy1027/intentkit/blob/main/docs/INTEGRATION.md) — 对接说明:映射表、四种集成形态、Hermes/OpenClaw、生产清单
+- [docs/DESIGN-v1.md](https://github.com/lgy1027/intentkit/blob/main/docs/DESIGN-v1.md) — 设计 v1:契约、定义格式、流程、里程碑
+- [docs/USAGE.md](https://github.com/lgy1027/intentkit/blob/main/docs/USAGE.md) — 使用说明:安装、定义意图、装配、action 处理、换工具、评估回流、FAQ
+- [docs/API.md](https://github.com/lgy1027/intentkit/blob/main/docs/API.md) — 接口文档:北向 API、配置参考、插件 SPI、产物包、日志格式、错误与降级
+- [docs/VALIDATION-8-SCENARIOS.md](https://github.com/lgy1027/intentkit/blob/main/docs/VALIDATION-8-SCENARIOS.md) — 八场景验证与修复复测报告
+- [docs/MULTI-TURN-ATTRIBUTION.md](https://github.com/lgy1027/intentkit/blob/main/docs/MULTI-TURN-ATTRIBUTION.md) — 多轮失败归因与 v0.4 基线
+- [docs/BENCHMARK-FC.md](https://github.com/lgy1027/intentkit/blob/main/docs/BENCHMARK-FC.md) — 与原生 Function Calling 的公平基准
+- [docs/P95-DIAGNOSIS.md](https://github.com/lgy1027/intentkit/blob/main/docs/P95-DIAGNOSIS.md) — 尾延迟诊断与优化验收
+- [docs/PACKAGE-NAME.md](https://github.com/lgy1027/intentkit/blob/main/docs/PACKAGE-NAME.md) — PyPI 包名冲突记录
+- [docs/MULTI-INTENT.md](https://github.com/lgy1027/intentkit/blob/main/docs/MULTI-INTENT.md) — 多意图调研、选型与残余探针
+- [docs/SLOT-NORMALIZATION.md](https://github.com/lgy1027/intentkit/blob/main/docs/SLOT-NORMALIZATION.md) — 槽位类型与规范化诊断/设计
+- [docs/mcp-adapter.md](https://github.com/lgy1027/intentkit/blob/main/docs/mcp-adapter.md) — MCP stdio 适配器(Hermes/OpenClaw 等)
+- [docs/AUDIT-2026-12-13.md](https://github.com/lgy1027/intentkit/blob/main/docs/AUDIT-2026-12-13.md) — 安全审计报告(18 项,已全部修复)
+- [docs/research-2026-12-13.md](https://github.com/lgy1027/intentkit/blob/main/docs/research-2026-12-13.md) — 业界意图识别调研(含 Jev/Laya)
+- [CHANGELOG.md](https://github.com/lgy1027/intentkit/blob/main/CHANGELOG.md) · [CONTRIBUTING.md](https://github.com/lgy1027/intentkit/blob/main/CONTRIBUTING.md)
 
 ## License
 
-[MIT](LICENSE) © 2026 Li (lgy1027)
+[MIT](https://github.com/lgy1027/intentkit/blob/main/LICENSE) © 2026 Li (lgy1027)

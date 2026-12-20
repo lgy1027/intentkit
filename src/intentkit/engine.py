@@ -81,6 +81,7 @@ import copy
 import math
 import threading
 import time
+import warnings
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from typing import Any, Callable, Optional, Union
@@ -89,6 +90,7 @@ from .context import ContextHandler, build_result, slot_question, vague_request
 from .feedback import (
     LogSink,
     MaskFn,
+    TURN_ID_PREFIX,
     Outcome,
     begin_turn,
     build_feedback_entry,
@@ -1084,7 +1086,8 @@ class Engine:
         ``report_outcome(turn_id=..., outcome=...)``; the feedback
         record carries it so the offline report joins the original
         turn exactly. At least one of ``log_id`` / ``turn_id`` is
-        required. The caller owns the conversation loop, so signals
+        required; ``log_id`` is a legacy compatibility key -- new
+        integrations should persist ``result.turn_id`` only. The caller owns the conversation loop, so signals
         like cancel or topic-switch are reported here, never guessed
         by the framework. Returns False (no-op) when logging is off
         or no key is given. ``namespace`` tags the feedback entry
@@ -1099,6 +1102,16 @@ class Engine:
                 log_id = None
             except ValueError:
                 pass
+        # A turn_-prefixed positional is a turn_id passed in the
+        # log_id slot (report_outcome(result.turn_id, outcome)):
+        # reroute it instead of silently losing the feedback join.
+        if (turn_id is None and isinstance(log_id, str)
+                and log_id.startswith(TURN_ID_PREFIX)):
+            warnings.warn(
+                "report_outcome: first positional argument looks "
+                "like a turn_id; pass it as turn_id=result.turn_id",
+                UserWarning, stacklevel=2)
+            turn_id, log_id = log_id, None
         if outcome is None or (log_id is None and turn_id is None):
             return False
         space = self._resolve_namespace(namespace)

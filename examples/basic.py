@@ -1,7 +1,8 @@
 """Run: PYTHONPATH=src python3 examples/basic.py
 
-Four-step flow demo: context -> rule fast path -> LLM main -> policy.
-The LLM here is a fake callable; swap in any real chat model with the
+Six-step cascade demo: deterministic front layers settle most
+requests, the LLM recognizer here is only the grey-zone fallback.
+It is a fake callable; swap in any real chat model with the
 signature (system_prompt, user_prompt) -> str (JSON). The framework
 never imports a provider SDK.
 """
@@ -19,7 +20,8 @@ taxonomy = Taxonomy.load(Path(__file__).with_name("intents.json"))
 
 
 def fake_llm(system: str, user: str) -> str:
-    if "包裹" in user.rsplit("用户输入:", 1)[-1] or "订单" in user.rsplit("用户输入:", 1)[-1]:
+    text = user.split("<<<USER_INPUT>>>")[-1].split("<<<END_USER_INPUT>>>")[0]
+    if "包裹" in text or "订单" in text:
         return json.dumps({
             "candidates": [{"intent": "order_status", "confidence": 0.88,
                             "reason": "询问包裹位置"}],
@@ -36,7 +38,7 @@ engine = Engine(taxonomy, recognizer=LLMRecognizer(fake_llm))
 for text in [
     "帮我查一下订单 A123 到哪了",   # rule fast path + slot -> execute
     "我要退款",                     # high risk + missing order_id -> clarify
-    "我的包裹什么时候到",           # rule unsure -> LLM main backend
+    "我的包裹什么时候到",           # rule unsure -> LLM fallback
     "今天天气怎么样",               # unknown -> fallback
 ]:
     r = engine.recognize(text)

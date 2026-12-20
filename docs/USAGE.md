@@ -864,7 +864,7 @@ result = engine.recognize(text, state=state,
 metadata={"session_id": session_id})
 # 调用方回传结果：取消/拒绝确认/话题切换只有对话循环层看得见，
 # 框架不猜，由调用方或适配器上报
-engine.report_outcome(result.metadata["log_id"], Outcome.USER_CORRECTED,
+engine.report_outcome(Outcome.USER_CORRECTED, turn_id=result.turn_id,
 correct_intent="play_music")
 ```
 

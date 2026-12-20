@@ -5,6 +5,7 @@ import json
 import re
 import tempfile
 import unittest
+import warnings
 from pathlib import Path
 
 from intentkit import Engine, IntentSpec, Outcome, SlotSpec, Taxonomy
@@ -165,6 +166,34 @@ class LogRecordingTests(unittest.TestCase):
         self.assertEqual(fb["correct_intent"], "play_music")
         with self.assertRaises(ValueError):
             eng.report_outcome("x", "not_an_outcome")
+
+    def test_report_outcome_turn_id_positional_rerouted(self):
+        # Misplaced turn_id in the log_id slot must warn and still
+        # land in the turn_id field, never silently lose the join.
+        entries = []
+        eng = Engine(make_taxonomy(), log_sink=entries.append)
+        result = eng.recognize("播报新闻")
+        self.assertTrue(result.turn_id.startswith("turn_"))
+        with self.assertWarns(UserWarning):
+            ok = eng.report_outcome(result.turn_id, Outcome.EXECUTED)
+        self.assertTrue(ok)
+        fb = entries[-1]
+        self.assertEqual(fb["turn_id"], result.turn_id)
+        self.assertIsNone(fb["log_id"])
+
+    def test_report_outcome_legacy_and_keyword_no_warning(self):
+        entries = []
+        eng = Engine(make_taxonomy(), log_sink=entries.append)
+        result = eng.recognize("播报新闻")
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            self.assertTrue(eng.report_outcome(
+                result.metadata["log_id"], Outcome.EXECUTED))
+            self.assertTrue(eng.report_outcome(
+                Outcome.EXECUTED, turn_id=result.turn_id))
+        self.assertEqual(entries[-2]["log_id"],
+                         result.metadata["log_id"])
+        self.assertEqual(entries[-1]["turn_id"], result.turn_id)
 
 
 class SuspectDetectionTests(unittest.TestCase):

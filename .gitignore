@@ -18,3 +18,6 @@ annotation.jsonl
 models/
 .venv-setfit/
 models-hf/
+
+# example runtime output
+logs.jsonl

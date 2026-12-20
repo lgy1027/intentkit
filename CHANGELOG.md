@@ -3,6 +3,22 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循语义化版本。0.x 阶段 API 可能有破坏性变更，会在此标注。
 
+## [0.6.5] - 2026-12-21
+
+- **report_outcome 防静默丢反馈**：新生成的 `turn_id` 带
+  `turn_` 前缀；把 `result.turn_id` 误传到第一个位置参数
+  （log_id 槽位）时发 `UserWarning` 并自动改记到 `turn_id`
+  字段，不再返回 True 却 join 不上。旧式
+  `report_outcome(log_id, outcome)` 合法调用不受影响；
+  `log_id` 明确降为 legacy 兼容键，文档统一只教
+  `report_outcome(outcome, turn_id=result.turn_id)`。
+- 新增 `examples/cascade_shadow_demo.py` 端到端组合示例
+  （外部 chat_fn/embed_fn、BM25 粗筛、日志回流、explain、
+  CascadeRecognizer，零密钥可跑）。
+- 文档口径收口：FEATURES 更新至 0.6.4，examples/basic.py
+  改为六步级联表述（LLM 只兜底），README 补中文规则适用
+  范围声明，PyPI 相对链接改绝对链接。
+
 ## [0.6.4] - 2026-12-18
 
 结构性修复（Gemini 评审定稿）：只修结构与安全洞，数字阈值

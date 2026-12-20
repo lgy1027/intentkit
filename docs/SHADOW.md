@@ -19,7 +19,7 @@
    recognition 同轮）/ `log_id` 关联。**开日志即留存用户原文**：留存期与脱敏口径先定，
    `mask_fn` 在写盘前脱敏，不要开完再补。
 3. **宿主回报结果**：执行完成、被取消、被用户纠正时调
-   `engine.report_outcome(result.metadata["log_id"], Outcome...)`；
+   `engine.report_outcome(Outcome..., turn_id=result.turn_id)`；
    也可以把 `result.turn_id` 存下来、隔几轮再
    `engine.report_outcome(Outcome..., turn_id=result.turn_id)`
    回报，feedback 记录带 `turn_id`，离线优先按它 join 原轮次。

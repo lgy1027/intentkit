@@ -48,12 +48,19 @@ _TURN_ID: "contextvars.ContextVar[Optional[str]]" = \
     contextvars.ContextVar("intentkit_turn_id", default=None)
 
 
+# New turn ids carry this prefix so report_outcome can tell a
+# misplaced turn_id (passed positionally as log_id) from a legacy
+# log_id -- both used to be bare uuid hex, indistinguishable, and
+# the misplaced form silently lost the feedback join.
+TURN_ID_PREFIX = "turn_"
+
+
 def begin_turn() -> "contextvars.Token[Optional[str]]":
     """Start a log-correlation turn; returns the reset token.
     Also resets the per-turn observation bag below."""
     _GATES_FIRED.set([])
     _RULE_HIT_KIND.set(None)
-    return _TURN_ID.set(uuid.uuid4().hex)
+    return _TURN_ID.set(TURN_ID_PREFIX + uuid.uuid4().hex)
 
 
 def end_turn(token: "contextvars.Token[Optional[str]]") -> None:

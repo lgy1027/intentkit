@@ -184,7 +184,7 @@ result = await engine.recognize_async(text, state=None, timeout=None, ...)
 **多租户**：`register_tools(tools, namespace="a")` / `load_namespace(...)`
 在一个 Engine 托管多个隔离空间（taxonomy/哈希/日志隔离，后端与 policy 共享）。
 
-**结果回传**：`engine.report_outcome(result.metadata["log_id"], Outcome.EXECUTED)`；
+**结果回传**：`engine.report_outcome(Outcome.EXECUTED, turn_id=result.turn_id)`；
 或存下 `result.turn_id` 隔几轮再
 `engine.report_outcome(Outcome.EXECUTED, turn_id=result.turn_id)`
 （feedback 记录带 `turn_id`，离线 join 优先用它）
@@ -383,14 +383,14 @@ from intentkit import AsyncJsonlLogSink, Outcome
 engine = Engine(taxonomy, recognizer=LLMRecognizer(chat_fn),
                 log_sink=AsyncJsonlLogSink("logs.jsonl"),
                 mask_fn=lambda s: re.sub(r"\d", "*", s))
-engine.report_outcome(result.metadata["log_id"], Outcome.USER_CORRECTED,
+engine.report_outcome(Outcome.USER_CORRECTED, turn_id=result.turn_id,
                       correct_intent="play_music")
 ```
 
 同一日志流三种记录（`kind` 区分）。每轮一个 `turn_id` 同时写进
 `recognition` 与 `router_decision`（也盖在
 `RecognitionResult.turn_id` 上供宿主存下），离线精确 join；
-`feedback` 优先靠 `turn_id`、其次 `log_id` 关联 recognition：
+`feedback` 优先靠 `turn_id`、其次 legacy `log_id`（兼容旧集成，新接入只存 `result.turn_id`）关联 recognition：
 
 | kind | 内容 |
 |---|---|

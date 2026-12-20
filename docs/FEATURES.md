@@ -1,4 +1,4 @@
-# intentkit 新特性（0.6.1）
+# intentkit 新特性（0.6.4）
 
 intentkit 是一个通用意图识别框架：**一句话进来，结构化决策出去**——
 意图、槽位、置信度，以及下一步动作
@@ -11,11 +11,12 @@ intentkit 是一个通用意图识别框架：**一句话进来，结构化决�
 中间由调用方做一层薄映射——意图是用户想干什么，工具是系统怎么干，
 两者不是一一对应的。
 
-本文按能力逐项说明各版本特性（当前 v0.6.1）：每项先讲
+本文按能力逐项说明各版本特性（当前 v0.6.4）：每项先讲
 **解决什么问题**，再给**最小代码示例**，最后写清
 **适用边界 / 代价**。章节标题标注版本归属：§1–§10 为 0.3.0
 基线能力，文末依次是 0.4.0 生产级边界层与 0.5.0 六步级联、
-0.6.0 SetFit 前置路由、0.6.1 扩容出口与实体纠正。注意 0.5.0
+0.6.0 SetFit 前置路由、0.6.1 扩容出口与实体纠正，文末另有
+0.6.2–0.6.4 的可观测与结构性修复。注意 0.5.0
 起运行时架构已翻转为级联流水线（LLM 只兜底），§1 的「四步」
 是 0.3.0 时的形状，现行六步见文末 0.5.0 节与
 [PIPELINE.md](PIPELINE.md)。
@@ -393,7 +394,7 @@ result = engine.recognize(text, state=state,
                           metadata={"session_id": session_id})
 # 调用方回传结果:取消/拒绝确认/话题切换只有对话循环层看得见,
 # 框架不猜,由调用方或适配器上报
-engine.report_outcome(result.metadata["log_id"], Outcome.USER_CORRECTED,
+engine.report_outcome(Outcome.USER_CORRECTED, turn_id=result.turn_id,
                       correct_intent="play_music")
 ```
 
@@ -900,3 +901,28 @@ engine = Engine(
   这是已知缺口，不装已验证。
 - 扩容只发生一次且只传尾巴，成本上限可控；插件不返回
   尾巴时行为与 0.6.0 一致。
+
+## 可观测与结构性修复（2026-12-18，v0.6.2–0.6.4）
+
+### 解决什么问题
+
+框架侧功能收口后，补的是「接真实流量时能不能看清、会不会
+静默丢数据」：
+
+- **explain() / lint（0.6.2）**：`result.explain()` 四行调试摘要
+  （决策/候选与 margin/trace 路径/原因）；`intentkit lint` 零依赖
+  检查意图定义重叠与正则冲突，定义期就暴露近义意图。
+- **shadow 健康报告（0.6.3）**：`intentkit report` 读日志给出
+  PASS / FAIL / INSUFFICIENT_DATA 三态与分歧样本导出；日志补
+  `raw_decision`、冻结 `top1_risk`、`turn_id` 精确 join；
+  `AsyncJsonlLogSink` 轮转 + 丢弃计数。回流只教一种写法：
+  `report_outcome(Outcome..., turn_id=result.turn_id)`，
+  `log_id` 降为 legacy 兼容键。
+- **确认门与单关键词结构修复（0.6.4）**：疑问形/裸「好」不能
+  确认高风险动作；单关键词分封顶 0.74 永不直达执行；否定词
+  单一真源；控制面判定读原始文本。详见 CHANGELOG。
+
+### 适用边界 / 代价
+
+- 以上全部是机制与结构修复，**不含任何阈值再标定**：识别数字
+  仍为合成集口径，真实 shadow 日志进来前不调阈值、不扩功能。
