@@ -191,7 +191,9 @@ class LogRecordingTests(unittest.TestCase):
                 result.metadata["log_id"], Outcome.EXECUTED))
             self.assertTrue(eng.report_outcome(
                 Outcome.EXECUTED, turn_id=result.turn_id))
-        self.assertEqual(entries[-2]["log_id"],
+            self.assertTrue(eng.report_outcome(
+                outcome=Outcome.EXECUTED, turn_id=result.turn_id))
+        self.assertEqual(entries[-3]["log_id"],
                          result.metadata["log_id"])
         self.assertEqual(entries[-1]["turn_id"], result.turn_id)
 

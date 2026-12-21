@@ -1108,8 +1108,8 @@ class Engine:
         if (turn_id is None and isinstance(log_id, str)
                 and log_id.startswith(TURN_ID_PREFIX)):
             warnings.warn(
-                "report_outcome: first positional argument looks "
-                "like a turn_id; pass it as turn_id=result.turn_id",
+                "report_outcome: log_id looks like a turn_id; "
+                "pass it as turn_id=result.turn_id",
                 UserWarning, stacklevel=2)
             turn_id, log_id = log_id, None
         if outcome is None or (log_id is None and turn_id is None):

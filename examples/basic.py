@@ -20,6 +20,7 @@ taxonomy = Taxonomy.load(Path(__file__).with_name("intents.json"))
 
 
 def fake_llm(system: str, user: str) -> str:
+    assert "<<<USER_INPUT>>>" in user, "prompt marker changed; update fake_llm"
     text = user.split("<<<USER_INPUT>>>")[-1].split("<<<END_USER_INPUT>>>")[0]
     if "包裹" in text or "订单" in text:
         return json.dumps({
