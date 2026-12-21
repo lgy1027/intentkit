@@ -32,11 +32,14 @@ class IntentMetadata(TypedDict, total=False):
 # its historical bool shape for the two ends -- True == "full",
 # False == "off" -- so existing taxonomy JSON loads and round-trips
 # unchanged; the graded middle levels are strings:
-#   True / "full"   full rule evidence, may skip the main backend
-#   "guarded"       strong evidence only, score capped below the
-#                   fast-path accept bar (main backend reviews)
-#   "exact"         exact-example / pattern hits only
+#   True / "full"   host-explicit: multi-keyword hits may skip the
+#                   main backend (single keyword still boost-only)
+#   "guarded"       never direct; hits only boost into LLM pool
+#   "exact"         DEFAULT: whole-utterance exact-example match
+#                   directs; keyword/substring/pattern hits only
+#                   boost into the LLM Top-K pool (LLM may veto)
 #   False / "off"   rule stage never matches this intent
+#                   (control plane confirm/cancel/negation stays)
 # Assigned by the enrichment gate (tools/enrich.py), which separates
 # weak coverage (harmless misses) from cross-fire (stealing other
 # intents) instead of disabling the fast path wholesale.
@@ -133,6 +136,16 @@ class SlotSpec:
     maximum: Optional[float] = None
     min_length: Optional[int] = None
     max_length: Optional[int] = None
+    # Cross-turn slot inheritance (2026-12-21): when the previous
+    # executed turn was the SAME intent and this turn did not
+    # restate this slot, the engine fills it from the structured
+    # last-turn snapshot (state last_intent/last_slots) -- the
+    # follow-up shape ("只看国内的" inherits topic). Opt-in per
+    # slot: query/filter dimensions (topic/city/category) suit
+    # it; amounts, counts and target ids must stay False so a
+    # new command never silently reuses them. A value stated
+    # this turn always wins; a different intent never inherits.
+    inheritable: bool = False
 
     @property
     def blocking(self) -> bool:
@@ -198,6 +211,7 @@ class SlotSpec:
             "maximum": self.maximum,
             "min_length": self.min_length,
             "max_length": self.max_length,
+            "inheritable": self.inheritable,
         }
         for key in ("minimum", "maximum", "min_length", "max_length"):
             if d.get(key) is None:
@@ -212,6 +226,8 @@ class SlotSpec:
             d.pop("allow_default", None)
         if not d.get("choice_aliases"):
             d.pop("choice_aliases", None)
+        if not d.get("inheritable"):
+            d.pop("inheritable", None)
         return d
 
 
@@ -246,7 +262,7 @@ class IntentSpec:
     # This is a runtime behaviour switch, so it is an explicit
     # field, not a metadata magic key. It is read from this field
     # only; putting it in metadata is a load error (see from_dict).
-    rule_fast_path: Any = True
+    rule_fast_path: Any = "exact"
     # Routing group for two-stage LLM recognition (groups.py):
     # intents sharing a group are presented together after the
     # router picks the group. None = auto-clustered from
@@ -283,6 +299,9 @@ class IntentSpec:
                 f"intent spec must be an object, got {type(d).__name__}"
             )
         d = dict(d)
+        # Legacy key from the removed sibling co-retrieval
+        # (0.6.6 slim): old taxonomy JSON still loads, ignored.
+        d.pop("confusable_with", None)
         unknown = set(d) - set(cls.__dataclass_fields__)
         if unknown:
             raise ValueError(
@@ -306,7 +325,7 @@ class IntentSpec:
 
     def to_dict(self) -> dict:
         # Manual (not asdict): see SlotSpec.to_dict.
-        return {
+        d = {
             "name": self.name,
             "description": self.description,
             "display_name": self.display_name,
@@ -320,6 +339,7 @@ class IntentSpec:
             "group": self.group,
             "metadata": copy.deepcopy(dict(self.metadata)),
         }
+        return d
 
 
 @dataclass

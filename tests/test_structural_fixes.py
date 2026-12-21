@@ -455,6 +455,7 @@ class TestGateLabels(unittest.TestCase):
         engine = Engine(
             make_taxonomy(), coarse_retriever=FakeCoarse(),
             retrieval_min_tools=1, rule_accept_confidence=0.99,
+            rule_keyword_direct=True,
             log_sink=entries.append)
         r = engine.recognize("查订单看订单状态 A123")
         self.assertEqual(r.action, Action.EXECUTE)

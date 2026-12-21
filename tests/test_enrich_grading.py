@@ -26,11 +26,11 @@ class LevelFieldTest(unittest.TestCase):
         tax = Taxonomy.from_dict({"intents": [
             {"name": "a", "rule_fast_path": True},
             {"name": "b", "rule_fast_path": False},
-            {"name": "c"},  # absent -> full
+            {"name": "c"},  # absent -> exact (2026-12-21 default)
         ]})
         self.assertIs(tax.get("a").rule_fast_path, True)
         self.assertIs(tax.get("b").rule_fast_path, False)
-        self.assertEqual(tax.get("c").fast_path_level, "full")
+        self.assertEqual(tax.get("c").fast_path_level, "exact")
         again = Taxonomy.from_dict(tax.to_dict())
         self.assertIs(again.get("b").rule_fast_path, False)
 
@@ -102,13 +102,18 @@ class TierScoringTest(unittest.TestCase):
         self.assertIsNone(Engine(tax).recognize("退").intent)
 
     def test_exact_tier_ignores_keywords_and_substrings(self):
+        # 2026-12-21: exact tier directs only on whole-utterance
+        # verbatim example; keyword/substring hits score as boost
+        # signals but accepts() refuses them.
         tax = self._tax()
-        cands, _ = self._candidates(tax, "换货")
-        self.assertEqual(cands["exact_intent"].confidence, GUARDED_CAP)
-        cands, _ = self._candidates(tax, "我要申请换货")
-        self.assertNotIn("exact_intent", cands)
-        cands, _ = self._candidates(tax, "换货吧")
-        self.assertNotIn("exact_intent", cands)
+        cands, stage = self._candidates(tax, "换货")
+        self.assertEqual(cands["exact_intent"].confidence, 1.0)
+        cands, stage = self._candidates(tax, "我要申请换货")
+        self.assertIn("exact_intent", cands)
+        self.assertFalse(RuleRecognizer().accepts(stage))
+        cands, stage = self._candidates(tax, "换货吧")
+        self.assertIn("exact_intent", cands)
+        self.assertFalse(RuleRecognizer().accepts(stage))
 
     def test_shared_stem_lone_keyword_is_hint_only(self):
         # 订单 appears in >=4 other intents' material: a domain

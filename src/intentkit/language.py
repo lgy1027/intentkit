@@ -35,6 +35,7 @@ conflated again:
 from __future__ import annotations
 
 import re
+from typing import Optional
 
 # Words containing 不/没 that are not negations; stripped before
 # checking so "不错/没问题" never negates what follows.
@@ -108,6 +109,50 @@ CONTROL_ESCAPE_PHRASES = (
     "先帮我", "帮我", "我想", "我要", "另外", "先别",
     "停一下", "等一下", "顺便",
 )
+
+# Pure negation command (2026-12-21): the whole utterance only
+# negates an action ("不用调音量啦，现在的声音听着刚刚好") and
+# carries no replacement command. The negation suppresses the
+# negated intent in the rule layer, but a sibling intent sharing
+# the noun （查音量状态） could still score on the clean tail and
+# execute -- the engine's fallthrough guard uses this shape check
+# to land such turns on unknown instead. A replacement/alternative
+# marker anywhere after the negation ("不用A，改成B" / "别重启了，
+# 先看日志" / "不是退款，是查订单") disqualifies: that is a real
+# new command and must recognize normally. Idioms where the
+# negation word is not negating an action （别忘了/不用谢/不要紧）
+# are excluded up front.
+_PURE_NEGATION_RE = re.compile(
+    r"^\s*(我|你|请|麻烦你|麻烦)?\s*"
+    r"(不用|不要|无需|无须|不许|不准|别再|别|禁止|勿)"
+    r"(?P<rest>.+)$")
+_NEGATION_IDIOM_RE = re.compile(
+    r"^\s*(我|你|请|麻烦你|麻烦)?\s*"
+    r"(别忘了|别忘记|别担心|别客气|不用谢|不要紧|别紧张|别着急)")
+_ALTERNATIVE_MARKER_RE = re.compile(
+    r"(改成|换成|换一个|而是|[，,]是|帮我|我要|我想|给我|"
+    r"先(看|查|听|放|播|开|关|调|发|订|买|处理|确认))")
+
+
+def pure_negation_span(text: str) -> Optional[str]:
+    """The negated clause of a pure negation command, or None.
+
+    Returns the text after the negation marker up to the first
+    clause boundary (where the negated action's keywords live),
+    so callers can check whether some *other* intent was the one
+    being negated. None when the utterance is not a pure negation
+    command or carries a replacement command."""
+    text = (text or "").strip()
+    if not text or _NEGATION_IDIOM_RE.match(text):
+        return None
+    match = _PURE_NEGATION_RE.match(text)
+    if not match:
+        return None
+    rest = match.group("rest")
+    if _ALTERNATIVE_MARKER_RE.search(rest):
+        return None
+    return _CLAUSE_SPLIT.split(rest, maxsplit=1)[0]
+
 
 # Request lead-ins, the subset of the escape phrases that ask
 # for something new rather than aborting/switching topic.

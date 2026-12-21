@@ -690,6 +690,73 @@ def _apply_boundary(
     report.boundary_added = True
 
 
+BOUNDARY_SUGGEST_SYSTEM_PROMPT = """你为意图识别框架写互排边界建议。给定一个意图和它最容易混淆的兄弟意图,
+用一两句话写清:什么情况用本意图、什么情况转选兄弟意图(点名兄弟意图)。
+只依据给定的意图定义,不要编造定义里没有的能力。只输出建议文本,不要解释。"""
+
+
+def suggest_conflict_boundaries(
+    taxonomy: Taxonomy,
+    chat: ChatFn,
+    *,
+    embed_fn=None,
+    threshold: Optional[float] = None,
+    max_siblings: int = 3,
+) -> dict[str, str]:
+    """Minimal boundary suggestions for lint conflict pairs.
+
+    One chat call per conflicting intent; returns
+    {intent_name: suggestion_text} for human review. Never writes
+    the taxonomy -- a human edits the description (e.g. appends a
+    【边界】 clause) after reviewing. Chat failures skip that
+    intent. Deterministic given chat; siblings derive from lint
+    conflict detection (similar pairs + pattern cross-fires) and
+    definitions only, no eval-set peeking."""
+    from .lint import lint_taxonomy
+    lint = lint_taxonomy(taxonomy, embed_fn=embed_fn,
+                         threshold=threshold, top_n=0)
+    ranked: dict[str, list[tuple[float, str]]] = {}
+    for pair in lint.similar_pairs:
+        ranked.setdefault(pair.a, []).append((pair.similarity, pair.b))
+        ranked.setdefault(pair.b, []).append((pair.similarity, pair.a))
+    siblings: dict[str, list[str]] = {
+        name: [b for _sim, b in sorted(sibs, key=lambda kv: -kv[0])]
+        for name, sibs in ranked.items()}
+    for conflict in lint.pattern_conflicts:
+        for a, b in ((conflict.example_intent, conflict.pattern_intent),
+                     (conflict.pattern_intent, conflict.example_intent)):
+            lst = siblings.setdefault(a, [])
+            if b != a and b not in lst:
+                lst.append(b)
+    suggestions: dict[str, str] = {}
+    for name in taxonomy.names():
+        sib_names = siblings.get(name, [])[:max_siblings]
+        if not sib_names:
+            continue
+        spec = taxonomy.get(name)
+        lines = [f"意图: {spec.name}",
+                 f"描述: {strip_boundary(spec.description) or '(无)'}"]
+        if spec.examples:
+            lines.append("示例: " + " / ".join(spec.examples[:5]))
+        lines.append("兄弟意图:")
+        for sib_name in sib_names:
+            sib = taxonomy.get(sib_name)
+            if sib is None:
+                continue
+            lines.append(
+                f"- {sib.name}: {strip_boundary(sib.description)}")
+            if sib.examples:
+                lines.append("  示例: " + " / ".join(sib.examples[:3]))
+        try:
+            text = chat(BOUNDARY_SUGGEST_SYSTEM_PROMPT,
+                        "\n".join(lines))
+        except Exception:
+            continue
+        if isinstance(text, str) and text.strip():
+            suggestions[name] = text.strip()
+    return suggestions
+
+
 _MINING_EDGE_STOP = set("的了给我要一下帮请麻烦看看这个那个是还有多少")
 
 

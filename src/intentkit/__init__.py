@@ -47,7 +47,7 @@ from .state import (
 )
 from .taxonomy import NONE_OF_ABOVE, UNKNOWN, Taxonomy
 
-__version__ = "0.6.5"
+__version__ = "0.6.6"
 
 __all__ = [
     "Action",

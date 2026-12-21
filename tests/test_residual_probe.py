@@ -163,6 +163,10 @@ class TestAsyncAndBackend(unittest.TestCase):
         # With a main backend, the residual segment is recognized by
         # the backend; a validated split beats the clarify downgrade.
         def chat(system, user):
+            if "查一下我的订单" in user:
+                return json.dumps({"candidates": [
+                    {"intent": "query_order", "confidence": 0.9}],
+                    "slots": {}})
             if "把这单退了" in user:
                 return json.dumps({"candidates": [
                     {"intent": "apply_refund", "confidence": 0.9}],
@@ -175,8 +179,11 @@ class TestAsyncAndBackend(unittest.TestCase):
         r = eng.recognize("查一下我的订单AB123456把这单退了")
         self.assertEqual([s.intent for s in r.intents],
                          ["query_order", "apply_refund"])
+        # Whole utterance now goes through the backend (exact-tier
+        # default); the validated second segment is high-risk
+        # refund, so outcome is confirm rather than split.
         self.assertEqual(r.metadata["residual_probe"][0]["outcome"],
-                         "split")
+                         "confirm")
 
 
 if __name__ == "__main__":

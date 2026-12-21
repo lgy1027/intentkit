@@ -52,15 +52,15 @@ class EscapeHatchTest(unittest.TestCase):
 
 
 class ScaleSwitchTest(unittest.TestCase):
-    def test_retrieval_skipped_at_or_below_10_in_scope(self):
+    def test_retrieval_skipped_below_8_in_scope(self):
         engine = validation_engine("assistant")
         names = [s.name for s in engine.taxonomy.all()]
         self.assertGreater(len(names), 10)
         self.assertTrue(engine.pipeline_scope()["retrieval_enabled"])
         self.assertFalse(engine.pipeline_scope(
-            names[:10])["retrieval_enabled"])
+            names[:7])["retrieval_enabled"])
         self.assertTrue(engine.pipeline_scope(
-            names[:11])["retrieval_enabled"])
+            names[:8])["retrieval_enabled"])
 
     def test_custom_threshold_and_validation(self):
         engine = validation_engine(

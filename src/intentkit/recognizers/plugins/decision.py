@@ -68,7 +68,7 @@ class DecisionModelRecognizer:
         client: DecisionClient,
         extra_questions: Optional[dict] = None,
         include_history: bool = True,
-        top_k: int = 5,
+        top_k: int = 8,
         direct_threshold: float = 0.85,
         gray_threshold: float = 0.40,
         direct_margin: float = 0.15,

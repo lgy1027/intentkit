@@ -19,6 +19,7 @@ from .enrich import (
     IntentEnrichReport,
     SyncReport,
     enrich_choice_aliases,
+    suggest_conflict_boundaries,
     enrich_taxonomy,
     enrich_taxonomy_async,
     grade_rule_fast_path,
@@ -29,11 +30,14 @@ from .enrich import (
 from .evaluate import (
     EngineLike,
     EvalReport,
+    GateReport,
     evaluate,
     evaluate_async,
     load_dataset,
+    run_gate,
 )
-from .lint import LintReport, PatternConflict, SimilarPair, lint_taxonomy
+from .lint import (
+    LintReport, PatternConflict, SimilarPair, lint_taxonomy)
 from .report import ShadowReport, summarize_shadow_logs
 from .feedback import (
     ApplyEnrichReport,
@@ -56,6 +60,7 @@ __all__ = [
     "EngineLike",
     "EnrichReport",
     "EvalReport",
+    "GateReport",
     "GateDecision",
     "IntentEnrichReport",
     "JsonlLogSink",
@@ -76,6 +81,7 @@ __all__ = [
     "compare_evaluation",
     "enrich_candidates",
     "enrich_choice_aliases",
+    "suggest_conflict_boundaries",
     "enrich_taxonomy",
     "enrich_taxonomy_async",
     "evaluate",
@@ -87,6 +93,7 @@ __all__ = [
     "fit_calibrator",
     "fit_platt",
     "load_dataset",
+    "run_gate",
     "load_log",
     "merge_into_dataset",
     "self_check_enrichment",

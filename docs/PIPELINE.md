@@ -50,11 +50,11 @@ UUID/标准日期/邮箱等格式特征缓存，Step 3 定完工具后复用。
 
 按作用域内工具数自动短路，不教条走满六步：
 
-- **≤10 个工具**（`retrieval_min_tools=11` 默认）：跳过 Step 2
+- **<8 个工具**（`retrieval_min_tools=8` 默认）：跳过 Step 2
   检索，Step 1 未定则 Step 4 直接在全集上选（小集检索是
   过度设计、徒增误召回）。Step A 已落地此开关与 trace/metadata
   报告，检索实现在 Step B。
-- **11–50**：Step 2 粗筛 Top-K 后再定工具/兜底；相似工具
+- **8–50**：Step 2 粗筛 Top-K 后再定工具/兜底；相似工具
   冲突在注册期检测预警（相似比数量更伤准确率）。
 - **50+**：预筛选必需；namespace/分组先裁域再粗筛。
 
@@ -257,12 +257,12 @@ Step 1 direct 精度 0.956；切 active 前应先 shadow 跑真实
 - **Top-K `none_of_above` 出口**：Step 4 LLM 看窄子集时多一个
   出口——明确请求但子集都不匹配填 `none_of_above`，与
   `unknown`（闲聊/域外）区分，不再硬选最接近的。粗筛插件
-  契约新增第 5 点：随 Top-K 返回 Rank 6–10 尾巴 + 插件自有
+  契约新增第 5 点：随 Top-K 返回 Rank K+1–2K 尾巴 + 插件自有
   `min_score` 阈值（分数跨插件不可比，阈值随尾巴走；
   embedding/SetFit 用 gray 下限，BM25 用 gray_min_score，
   决策模型用 gray_threshold）。扩容条件全满足才扩：首轮
-  top 明确 `none_of_above` + Rank 6 原始分达阈值；增量调用
-  只传 Rank 6–10（+ 出口），最多扩 1 次；二次仍
+  top 明确 `none_of_above` + Rank K+1 原始分达阈值；增量调用
+  只传 Rank K+1–2K（+ 出口），最多扩 1 次；二次仍
   `none_of_above` 落 unknown/clarify，不第三次、不回头硬选
   Top-K；总排名 ≤5（无尾巴）不扩。trace 记
   `expanded=true/false` 与 `expand_skip_reason`

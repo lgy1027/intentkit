@@ -166,7 +166,8 @@ def thaw_taxonomy(taxonomy: Taxonomy) -> Taxonomy:
                 for code, surfaces in (s.choice_aliases or {}).items()},
             free_text=s.free_text, prompt=s.prompt,
             minimum=s.minimum, maximum=s.maximum,
-            min_length=s.min_length, max_length=s.max_length)
+            min_length=s.min_length, max_length=s.max_length,
+            inheritable=s.inheritable)
             for s in spec.slots]
         specs.append(IntentSpec(
             name=spec.name, description=spec.description,
@@ -177,8 +178,8 @@ def thaw_taxonomy(taxonomy: Taxonomy) -> Taxonomy:
             risk=spec.risk, tool=spec.tool,
             rule_fast_path=spec.rule_fast_path, group=spec.group,
             metadata=copy.deepcopy(dict(spec.metadata))))
-    return Taxonomy(specs, name=taxonomy.name,
-                    version=taxonomy.version)
+    return Taxonomy(
+        specs, name=taxonomy.name, version=taxonomy.version)
 
 
 @dataclass(frozen=True)

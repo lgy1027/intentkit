@@ -4,18 +4,16 @@ Handles the high-frequency, fixed-phrasing head of traffic at ~zero cost,
 and anything that must never be left to a model (commands, IDs, buttons
 already encoded as text, etc.).
 
-Per-intent fast-path levels (IntentSpec.rule_fast_path, assigned by
-the enrichment gate): "full" (True) scores as always; "guarded"
-material cross-fired in self-check, so only strong evidence counts
-and every score is capped at GUARDED_CAP -- below the default
-accept bar, so a guarded top candidate never skips the main
-backend, while rule-only mode can still execute/clarify on it; a
-single 2-char keyword claims at clarify strength only for
-low/medium risk (hint-only for high risk: 2-char stems are exactly
-what near-synonym intents share). "exact"
-material only fires on a verbatim example or a validated pattern.
-"off" (False) never matches here (the residual probe still sees
-its examples/keywords as second-request signals).
+Per-intent fast-path levels (IntentSpec.rule_fast_path; default
+"exact", Gemini design gate 2026-12-21): "exact" directs ONLY on
+a whole-utterance verbatim example; keyword / example-substring /
+pattern hits score capped and merely boost the intent into the
+LLM Top-K pool (engine force-include, LLM may veto). "guarded"
+never directs, boost only. "full" (True) is host-explicit opt-in:
+multi-keyword hits may direct, a single keyword still only boosts
+(SINGLE_KEYWORD_CAP). "off" (False) never matches here (control
+plane confirm/cancel/negation lives outside this stage; the
+residual probe still sees examples/keywords as signals).
 
 Negation (audit #5): a substring hit inside a negated clause ("我不要
 退款") must not fast-path to execute. When every match for an intent is
@@ -193,9 +191,18 @@ class RuleRecognizer:
         accept_margin: float = 0.08,
         group_narrowing: bool = False,
         group_narrowing_top_groups: int = 3,
+        keyword_direct: bool = False,
     ) -> None:
         self.accept_confidence = accept_confidence
         self.accept_margin = accept_margin
+        # Recall-boost mode (2026-12-21, default): fuzzy keyword /
+        # example-substring hits never accept (skip the backend);
+        # the engine force-includes them in the LLM Top-K pool
+        # where the LLM can veto. Only exact-example / pattern
+        # hits direct. Hosts that calibrated keyword direct may
+        # restore it with keyword_direct=True (Engine:
+        # rule_keyword_direct=True).
+        self.keyword_direct = keyword_direct
         self.group_narrowing = group_narrowing
         self.group_narrowing_top_groups = max(
             1, int(group_narrowing_top_groups))
@@ -296,31 +303,30 @@ class RuleRecognizer:
             hits: list[tuple[float, str, int | None]] = []
             if text in entry.exact:
                 # Authored exact utterance: never negation-checked.
-                # Graded tiers cap even this below the accept bar:
-                # the material as a whole cross-fired in self-check,
-                # so the main backend still reviews it.
-                score = 1.0 if level == "full" else GUARDED_CAP
+                # full/exact direct on it; guarded material cross-
+                # fired in self-check, capped for backend review.
+                score = GUARDED_CAP if level == "guarded" else 1.0
                 hits.append((score, "exact example", None))
-            elif level != "exact":
+            else:
                 for example in entry.substring_examples:
                     idx = text.find(example)
                     if idx >= 0:
-                        score = 0.96 if level == "full" else GUARDED_CAP
+                        score = GUARDED_CAP if level == "guarded" else 0.96
                         hits.append((score, "example substring", idx))
                         break
             for pattern in spec.patterns:
                 m = compile_pattern(pattern, re.IGNORECASE).search(text)
                 if m:
-                    score = 0.98 if level == "full" else GUARDED_CAP
+                    score = GUARDED_CAP if level == "guarded" else 0.98
                     hits.append((score, f"pattern: {pattern}", m.start()))
-            if level != "exact":
+            if True:
                 keyword_hits = []
                 for keyword, keyword_lower in entry.keywords:
                     idx = lowered.find(keyword_lower)
                     if idx >= 0:
                         keyword_hits.append((keyword, idx))
                 if keyword_hits:
-                    if level == "full":
+                    if level in ("full", "exact"):
                         # One keyword hit is a hint, hard-capped
                         # below the execute bar (SINGLE_KEYWORD_CAP);
                         # two or more clear the fast-path bar.
@@ -395,16 +401,30 @@ class RuleRecognizer:
         """FastPathRecognizer contract: is this stage result decisive
         enough that the main backend must not be woken?
 
-        Structural guards, independent of the configured bars:
-        single-keyword evidence never accepts (a lone mention is
-        a hint, not a decision), and guarded-tier evidence never
-        accepts (graded material always gets backend review)."""
+        Direct rights by evidence (2026-12-21): whole-utterance
+        exact example (full/exact tier) directs; pattern and
+        multi-keyword direct only for host-explicit "full" tier
+        (unprefixed evidence) or keyword_direct=True; single
+        keyword, example-substring, guarded and exact-tier fuzzy
+        hits never direct -- they boost into the LLM pool."""
         top = stage.top()
         if top is None:
             return False
-        if evidence_hit_kind(top.evidence) == "single_kw":
+        ev = top.evidence or ""
+        if ev.startswith("guarded ") or ev.startswith("negated:"):
             return False
-        if (top.evidence or "").startswith("guarded "):
+        kind = evidence_hit_kind(ev)
+        if kind == "single_kw":
+            return False
+        if ev in ("exact example", "exact exact example"):
+            pass  # full/exact verbatim: direct-eligible
+        elif ev.startswith("pattern:"):
+            pass  # full-tier pattern (tier-prefixed capped below)
+        elif kind == "multi_kw" and ev.startswith("keywords:"):
+            pass  # full-tier multi-keyword (host-explicit)
+        elif self.keyword_direct and kind in ("multi_kw", "exact"):
+            pass  # host restored fuzzy direct (substring etc.)
+        else:
             return False
         return (
             top.confidence >= self.accept_confidence

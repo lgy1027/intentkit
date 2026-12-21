@@ -775,8 +775,8 @@ engine.snapshot_history()         # 保留的最近 5 个快照
    BERT/SetFit 同接口，缩到 Top-K（默认 K=5）。三态结论
    （`direct_hit` / `gray_zone` / `low_confidence`）与阈值归
    插件，引擎只许单向降级（高风险 direct 降 gray 复核、
-   插件异常降 low）。作用域内工具 ≤10 时整级跳过
-   （`retrieval_min_tools=11` 默认）。
+   插件异常降 low）。作用域内工具 <8 时整级跳过
+   （`retrieval_min_tools=8` 默认）。
 3. **定工具后分层抽参**：工具定死才抽参——规则/类型解析 →
    可选 NER 插件 → 轻量 LLM 只看这 1 个工具 schema 纯填参。
    工具未定前边缩边抽会产生脏槽位，所以顺序不能反。
@@ -800,7 +800,7 @@ from intentkit.recognizers.plugins import BM25Recognizer
 
 # 粗筛插件经 coarse_retriever 注入;不传则无第 2 步(小工具集本就跳过)
 engine = Engine(taxonomy, recognizer=LLMRecognizer(chat_fn),
-                coarse_retriever=BM25Recognizer(top_k=5))
+                coarse_retriever=BM25Recognizer(top_k=8))
 # BM25 零依赖但永不 direct_hit(词法不判语义),只输出 gray/low
 ```
 
@@ -879,7 +879,7 @@ engine = Engine(
 - **Top-K 截断会把正确答案切在外面**。第 4 步 LLM 在窄子集
   里可明确回答 `none_of_above`（都不匹配）；粗筛插件随
   Top-K 返回扩容尾巴（Rank K+1..K+5 + 自有 `min_score`
-  门槛），Rank 6 原始分达门槛才增量扩容一次、只传尾巴，
+  门槛），Rank K+1 原始分达门槛才增量扩容一次、只传尾巴，
   二次仍 none 落 unknown/clarify；总排名 ≤5 不扩。
   trace 记 `expanded` / `expand_skip_reason`。
   embedding/BM25/SetFit/决策模型四类插件契约统一带尾巴。
@@ -926,3 +926,14 @@ engine = Engine(
 
 - 以上全部是机制与结构修复，**不含任何阈值再标定**：识别数字
   仍为合成集口径，真实 shadow 日志进来前不调阈值、不扩功能。
+
+## 未发布：三个通用机制（真实集成第二轮）
+
+- **LLM compact 输出**：`LLMRecognizer(output_mode="compact")`
+  为默认，分类只输出单决策 JSON，灰区延迟不再被
+  candidates+reason 长文吃掉；`"verbose"` 保留旧格式。
+- **跨轮槽位继承**：`SlotSpec(inheritable=True)` 的槽位在
+  同意图追问未重述时从上轮结构化快照补齐（「只看国内的」
+  继承 topic），本轮新值优先，跨意图不继承。
+- **纯否定防穿透**：纯否定命令（「不用调音量啦」）落
+  unknown，不穿透到同名词兄弟意图；带替代指令正常识别。

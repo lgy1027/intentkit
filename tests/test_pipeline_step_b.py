@@ -216,7 +216,7 @@ class TestThreeStateEngineRouting(unittest.TestCase):
             name = "boom"
 
             def recognize(self, request, taxonomy):
-                raise AssertionError("must be skipped at <=10 tools")
+                raise AssertionError("must be skipped below 8 tools")
 
         llm = CountingLLM("intent_1")
         engine = Engine(make_taxonomy(5),

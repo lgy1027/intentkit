@@ -254,6 +254,7 @@ class TestRuleUpgradeGate(unittest.TestCase):
             intent="cancel_appointment",
             slots={"department": "心内科"})
         engine = Engine(taxonomy(), now_fn=FIXED_NOW,
+                        rule_keyword_direct=True,
                         recognizer=LLMRecognizer(chat, routing="off"))
         r = engine.recognize("取消明天心内科的挂号")
         self.assertEqual(chat.calls, 1)
@@ -265,6 +266,7 @@ class TestRuleUpgradeGate(unittest.TestCase):
     def test_complete_low_risk_zero_llm_calls(self):
         chat = CountingChat()
         engine = Engine(taxonomy(), now_fn=FIXED_NOW,
+                        rule_keyword_direct=True,
                         recognizer=LLMRecognizer(chat, routing="off"))
         r = engine.recognize("查订单AB123456")
         self.assertEqual(chat.calls, 0)

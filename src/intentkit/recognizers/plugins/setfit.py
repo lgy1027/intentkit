@@ -287,7 +287,7 @@ class SetFitRecognizer:
                  head_weights: Optional[Sequence[Sequence[float]]] = None,
                  head_bias: Optional[Sequence[float]] = None,
                  router_mode: Optional[str] = None,
-                 top_k: int = 5,
+                 top_k: int = 8,
                  log_sink: Optional[Callable[[dict], None]] = None,
                  mask_fn: Optional[Callable[[str], str]] = None,
                  threads: int = 1):

@@ -15,7 +15,7 @@ scope, LLM only as fallback.
   1. exact rules (fast path; unambiguous -> done)
   2. coarse Top-K retrieval, pluggable (embedding / BM25 /
      decision model / BERT classifier, same interface);
-     skipped when the scope has <=10 tools (retrieval_min_tools).
+     skipped when the scope has <8 tools (retrieval_min_tools).
      Step B: single coarse plugin (no RRF hybrid in phase one).
   3. layered slot extraction after the tool is fixed
      (rules -> optional NER plugin -> light LLM, single schema)
@@ -79,6 +79,7 @@ import asyncio
 import contextvars
 import copy
 import math
+import re
 import threading
 import time
 import warnings
@@ -107,6 +108,7 @@ from .models import (
     TraceStep,
 )
 from .importer import import_tools
+from .language import pure_negation_span
 from .multi import (
     MAX_SEGMENTS,
     has_dependency_marker,
@@ -168,6 +170,22 @@ from .state import (
 )
 from .taxonomy import NONE_OF_ABOVE, UNKNOWN, Taxonomy
 
+# Inheritable-slot snapshot freshness (2026-12-21, Gemini P1):
+# a follow-up minutes later is a new topic, not a refinement --
+# inheriting a stale topic silently pollutes it. Snapshots are
+# stamped with last_turn_ts (epoch seconds) when sealed; older
+# than this, no inheritance. Legacy state without the stamp is
+# treated as fresh (compat: it predates the stamp).
+INHERITABLE_SNAPSHOT_TTL_SECONDS = 300.0
+
+
+def _negation_phrase_long_enough(phrase: str) -> bool:
+    """Substring evidence bar for the negation guard's taxonomy
+    scan: 2 chars suffice for CJK (调音量）, but a 2-char ASCII
+    keyword ("FM"/"AI") substring-matches half the alphabet's
+    accidents, so pure-ASCII phrases need >= 3."""
+    return len(phrase) >= (3 if phrase.isascii() else 2)
+
 # The snapshot serving the current request, set once at recognize
 # entry (owner id + snapshot, so nested calls into another engine
 # or namespace cannot cross-read). ContextVar: async tasks and the
@@ -210,6 +228,10 @@ class Engine:
         # or to an injected fast path exposing accept_* attributes.
         rule_accept_confidence: Optional[float] = None,
         rule_accept_margin: Optional[float] = None,
+        # Fuzzy keyword/example-substring rule hits: default
+        # recall-boost into the LLM Top-K pool (LLM may veto),
+        # never direct. True restores calibrated keyword direct.
+        rule_keyword_direct: bool = False,
         max_clarify_attempts: int = 2,
         topic_switch_threshold: float = 0.85,
         # Topic-switch probe while awaiting a free-text slot:
@@ -262,9 +284,9 @@ class Engine:
         state_now_fn: Optional[Callable[[], float]] = None,
         # Pipeline Step 2 scale switch (ADR-13): coarse Top-K
         # retrieval only pays off above this many tools in scope;
-        # at or below retrieval_min_tools-1 (default 10) it is
+        # at or below retrieval_min_tools-1 (default 7) it is
         # skipped and Step 4 sees the whole (small) scope.
-        retrieval_min_tools: int = 11,
+        retrieval_min_tools: int = 8,
         # Step 2 coarse retriever plugin (embedding / BM25 /
         # decision model / BERT classifier -- same Recognizer
         # protocol, three-state decision on StageResult). None =
@@ -292,6 +314,7 @@ class Engine:
         # Knobs retained so register_tools/load_namespace can spawn
         # sibling namespace engines sharing this engine's backends.
         self._escape_phrases = escape_phrases
+        self._rule_keyword_direct = rule_keyword_direct
         self._max_clarify_attempts = max_clarify_attempts
         self._topic_switch_threshold = topic_switch_threshold
         self._state_secret = state_secret
@@ -320,6 +343,7 @@ class Engine:
                 accept_margin=(
                     0.08 if rule_accept_margin is None
                     else rule_accept_margin),
+                keyword_direct=rule_keyword_direct,
             )
         elif fast_path is not None:
             if rule_accept_confidence is not None and \
@@ -328,6 +352,8 @@ class Engine:
             if rule_accept_margin is not None and \
                     hasattr(fast_path, "accept_margin"):
                 fast_path.accept_margin = rule_accept_margin
+            if hasattr(fast_path, "keyword_direct"):
+                fast_path.keyword_direct = rule_keyword_direct
         self.recognizer = recognizer
         self.coarse_retriever = coarse_retriever
         self.fast_path: Optional[FastPathRecognizer] = fast_path
@@ -724,6 +750,7 @@ class Engine:
             retrieval_min_tools=self.retrieval_min_tools,
             coarse_retriever=self.coarse_retriever,
             escape_phrases=self._escape_phrases,
+            rule_keyword_direct=self._rule_keyword_direct,
         )
         child._secret_overridden = state_secret is not _UNSET
         if tool_schemas:
@@ -1554,6 +1581,23 @@ class Engine:
                     {"slot": name, "value": value,
                      **result.slot_sources.get(name, {})}
                     for name, value in (result.slots or {}).items()]}
+        # Inheritable snapshot stamp + cancel clearing (Gemini
+        # P1): a delivered last_intent/last_slots snapshot carries
+        # its epoch so the next turn can enforce the freshness
+        # TTL; a cancelled flow must not leave a snapshot behind
+        # for a later follow-up to inherit from (the cancel paths
+        # already rebuild next_state empty -- this keeps the
+        # invariant explicit at the single seal point, covering
+        # queue cancellation too).
+        if isinstance(result.next_state, dict):
+            if (result.metadata or {}).get("cancelled_intent") \
+                    or (result.metadata or {}).get("cancelled_queue"):
+                for key in ("last_intent", "last_slots",
+                            "last_turn_ts", "last_confidence"):
+                    result.next_state.pop(key, None)
+            elif result.next_state.get("last_intent"):
+                result.next_state["last_turn_ts"] = float(
+                    self._state_now())
         session = SessionState.from_flat(result.next_state)
         if session.context or session.queue:
             ttl = (self.pending_confirm_ttl_seconds
@@ -2066,6 +2110,49 @@ class Engine:
                 "calibration",
                 describe() if callable(describe) else "calibration applied",
             ))
+        # Pure-negation fallthrough guard (2026-12-21): "不用调音量
+        # 啦，现在的声音听着刚刚好" negates the volume action, but
+        # a sibling intent sharing the noun can still score on the
+        # clean tail and execute. When the utterance is a pure
+        # negation command (no replacement command) and some OTHER
+        # intent is the negated one -- a negated-evidence candidate,
+        # or a taxonomy keyword/example of another intent inside
+        # the negated clause -- the turn lands on unknown instead
+        # of penetrating to the sibling. If the top candidate IS
+        # the negated intent, existing scoring already handles it.
+        negated_span = pure_negation_span(request.text)
+        if negated_span:
+            top_real = next(
+                (c for c in candidates if c.intent != UNKNOWN), None)
+            if top_real is not None:
+                negated_intents = {
+                    c.intent for c in candidates
+                    if (c.evidence or "").startswith("negated:")}
+                if not negated_intents:
+                    for other in self.taxonomy.all():
+                        if other.name == top_real.intent:
+                            continue
+                        if any(phrase
+                               and _negation_phrase_long_enough(phrase)
+                               and phrase in negated_span
+                               for phrase in (*other.keywords,
+                                              *other.examples)):
+                            negated_intents.add(other.name)
+                            break
+                # A verbatim exact-example top whose own phrasing
+                # carries the negation ("别放歌了") is the authored
+                # command itself, not sibling penetration.
+                _exact_top = (top_real.evidence or "") in (
+                    "exact example", "exact exact example")
+                if not _exact_top and \
+                        negated_intents - {top_real.intent}:
+                    trace.append(TraceStep(
+                        "negation_guard",
+                        f"pure negation of {sorted(negated_intents)}; "
+                        f"suppressed sibling {top_real.intent}"))
+                    candidates = [Candidate(
+                        UNKNOWN, 0.90, "negation_guard",
+                        "pure negation command, no replacement")]
         # Best real intent; an unknown ranked first is handled by the
         # policy (near-tie adopts the real intent, clear win falls back).
         top = next((c for c in candidates if c.intent != UNKNOWN), None)
@@ -2120,6 +2207,51 @@ class Engine:
                         "source": "llm",
                         "raw_span": [idx, idx + len(frag)]
                         if idx >= 0 else None}
+            # Cross-turn inheritable slots (2026-12-21): same
+            # intent as the last executed turn, slot declared
+            # inheritable, not restated this turn -> fill from
+            # the structured last-turn snapshot. Runs before the
+            # missing-required judgement and covers optional
+            # slots too (the follow-up topic case: "只看国内的"
+            # inherits topic, restates only location). This
+            # turn's values always win; a different intent never
+            # inherits here. The broader missing-required pool
+            # below is unchanged.
+            prior_state = request.state if isinstance(
+                request.state, dict) else {}
+            snapshot_ts = prior_state.get("last_turn_ts")
+            snapshot_fresh = (
+                not isinstance(snapshot_ts, (int, float))
+                or isinstance(snapshot_ts, bool)
+                or self._state_now() - float(snapshot_ts)
+                <= INHERITABLE_SNAPSHOT_TTL_SECONDS)
+            if snapshot_fresh and prior_state.get(
+                    "last_intent") == spec.name and isinstance(
+                    prior_state.get("last_slots"), dict):
+                inherited = {
+                    s.name: prior_state["last_slots"][s.name]
+                    for s in spec.slots
+                    if s.inheritable and s.name not in slots
+                    and s.name in prior_state["last_slots"]}
+                if inherited:
+                    candidate_slots = validate_slots(
+                        spec, {**inherited, **slots})
+                    kept = [n for n in inherited
+                            if n in candidate_slots
+                            and n not in slots]
+                    if kept:
+                        slots = candidate_slots
+                        slots, _raw, _failed = normalize_slots(
+                            spec, slots, now)
+                        for n in kept:
+                            if n in slots:
+                                slot_sources[n] = {
+                                    "source": "inherited",
+                                    "raw_span": None}
+                        trace.append(TraceStep(
+                            "context",
+                            f"inherited inheritable slots {kept} "
+                            "from last turn"))
             missing = missing_required(spec, slots)
             if missing:
                 # Temporal string slots ("明天7点闹钟" for a time
@@ -2464,13 +2596,13 @@ class Engine:
                 candidates=fast_stage.candidates,
                 slots={**fast_stage.slots, **stage.slots},
                 slots_raw={**fast_stage.slots_raw, **stage.slots_raw},
-                trace=list(stage.trace),
+                trace=list(stage.trace), answers=stage.answers,
             )
         return StageResult(
             candidates=self._none_as_unknown(stage.candidates),
             slots={**fast_stage.slots, **stage.slots},
             slots_raw={**fast_stage.slots_raw, **stage.slots_raw},
-            trace=list(stage.trace),
+            trace=list(stage.trace), answers=stage.answers,
         )
 
     def _rule_upgrade_gate(self, request, fast_stage):
@@ -2747,6 +2879,33 @@ class Engine:
                 "clarify at zero LLM"))
         return stage
 
+    def _widen_pool(self, request, restrict, fast_stage, trace):
+        """Gray-zone pool widening: rule recall boost -- fuzzy rule
+        hits are force-included (extra cap 2) so coarse truncation
+        cannot bury them; the LLM may still veto. Order: coarse
+        rank, then boost."""
+        if not restrict:
+            return restrict
+        pool = list(restrict)
+        boosted = []
+        if fast_stage is not None:
+            for cand in fast_stage.candidates:
+                if len(boosted) >= 2:
+                    break
+                ev = cand.evidence or ""
+                if (cand.intent in pool or cand.intent == UNKNOWN
+                        or ev.startswith("negated:")
+                        or not request.allows(cand.intent)
+                        or cand.intent not in self.taxonomy):
+                    continue
+                pool.append(cand.intent)
+                boosted.append(cand.intent)
+        if boosted:
+            trace.append(TraceStep(
+                "step2",
+                f"pool widened boosted_by=rule {boosted}"))
+        return pool
+
     def _coarse_stage(self, request, trace, stage=None, error=None,
                       fast_stage=None):
         """Step 2 coarse retrieval verdict (Step B/C 定稿).
@@ -2805,10 +2964,15 @@ class Engine:
             fast_top = fast_stage.top()
             margin_g = ranked[0].confidence - (
                 ranked[1].confidence if len(ranked) > 1 else 0.0)
+            _ev = (fast_top.evidence or "") if fast_top else ""
+            _precise = ("exact example" in _ev
+                        or _ev.startswith("pattern:")
+                        or " pattern:" in _ev)
             if fast_top is not None \
                     and fast_top.intent == ranked[0].intent \
                     and fast_top.confidence >= 0.85 \
-                    and margin_g >= 0.03:
+                    and margin_g >= 0.03 \
+                    and (_precise or self._rule_keyword_direct):
                 decision = DIRECT_HIT
                 record_gate("gray_rule_promoted")
                 trace.append(TraceStep(
@@ -2852,7 +3016,9 @@ class Engine:
                         "step2", f"direct_hit downgraded: {spec.name} "
                         f"boundary neighbour {ranked[1].intent} "
                         f"margin={margin0:.3f}; LLM review"))
-                    restrict = [c.intent for c in ranked]
+                    restrict = self._widen_pool(
+                        request, [c.intent for c in ranked],
+                        fast_stage, trace)
                     top = ranked[0]
                     trace.append(TraceStep(
                         "step2",
@@ -2894,7 +3060,8 @@ class Engine:
                     # said-but-missed fills single-schema, not-said
                     # clarifies at zero LLM. No gray downgrade.
                     stepc = (spec, missing, said)
-        restrict = [c.intent for c in ranked] \
+        restrict = self._widen_pool(
+            request, [c.intent for c in ranked], fast_stage, trace) \
             if decision == GRAY_ZONE else None
         top = ranked[0] if ranked else None
         trace.append(TraceStep(
@@ -3019,10 +3186,10 @@ class Engine:
                      trace):
         """Expansion decision after the first narrow Step 4 call.
 
-        Returns the Rank 6-10 tail intent list when ALL hold: the
+        Returns the Rank K+1..2K tail intent list when ALL hold: the
         LLM top candidate is explicitly none_of_above, the coarse
-        plugin supplied a tail (total ranked > Top-K; <=5 ranked
-        never expands), and Rank 6 raw score clears the plugin's
+        plugin supplied a tail (total ranked > Top-K; <=K ranked
+        never expands), and Rank K+1 raw score clears the plugin's
         own min_score bar. Otherwise None, with the skip reason in
         trace. At most one expansion per turn -- the caller never
         re-enters this for the second call."""
@@ -3036,7 +3203,7 @@ class Engine:
             raw_tail = expand.get("tail")
             if isinstance(raw_tail, list):
                 seen = set(restrict or [])
-                for item in raw_tail[:5]:
+                for item in raw_tail[:16]:
                     if not isinstance(item, dict):
                         continue
                     name, score = item.get("intent"), item.get("score")
@@ -3057,9 +3224,9 @@ class Engine:
                 min_score = float(raw_min)
         if not tail:
             # Empty tail from a contract-honouring plugin means
-            # total ranked <= Top-K (<=5 by default); a plugin
+            # total ranked <= Top-K; a plugin
             # that supplies no expand payload at all is distinct.
-            reason = "candidates_le_5" if isinstance(expand, dict) \
+            reason = "candidates_le_k" if isinstance(expand, dict) \
                 else "no_expand_tail"
             trace.append(TraceStep(
                 "step4",
@@ -3070,20 +3237,20 @@ class Engine:
             trace.append(TraceStep(
                 "step4",
                 "none_of_above expanded=false "
-                "expand_skip_reason=rank6_below_threshold "
-                f"rank6={tail[0][0]} score={tail[0][1]:.4f} "
+                "expand_skip_reason=rank_k1_below_threshold "
+                f"rank_k1={tail[0][0]} score={tail[0][1]:.4f} "
                 f"min_score={min_score}"))
             return None
         names = [name for name, _score in tail]
         trace.append(TraceStep(
             "step4",
             f"none_of_above expanded=true tail={names} "
-            f"rank6_score={tail[0][1]:.4f} min_score={min_score:.4f}"))
+            f"rank_k1_score={tail[0][1]:.4f} min_score={min_score:.4f}"))
         return names
 
     def _expand_result(self, stage, tail, trace):
         """Second (incremental) call result, fenced to the tail:
-        candidates outside Rank 6-10 / unknown / none_of_above are
+        candidates outside the tail bucket / unknown / none_of_above are
         dropped; a second none_of_above lands as UNKNOWN (clarify/
         fallback downstream), never a third call, never a forced
         pick from the first Top-K."""
@@ -3139,7 +3306,13 @@ class Engine:
                     return self._step_c_stage(
                         request, trace, fast_stage, spec,
                         missing, said)
-            if not restrict and self._coarse_enabled(request):
+            _top_ev = (fast_stage.top().evidence or "") \
+                if fast_stage.top() else ""
+            _precise_direct = _top_ev in (
+                "exact example", "exact exact example") or \
+                _top_ev.startswith("pattern:")
+            if not restrict and not _precise_direct and \
+                    self._coarse_enabled(request):
                 # Rule accept bypassed Step 2: cross-check with
                 # the coarse plugin (embed only, zero LLM when it
                 # agrees or is unsure). A confident disagreement
@@ -3213,7 +3386,7 @@ class Engine:
             tail = self._expand_tail(
                 request, coarse_stage, restrict, stage, trace)
             if tail:
-                # Incremental call: ONLY Rank 6-10 (+ the
+                # Incremental call: ONLY the next bucket (+ the
                 # none_of_above exit in the subset prompt).
                 try:
                     stage = self._expand_result(
@@ -3264,7 +3437,13 @@ class Engine:
                     return await self._step_c_stage_async(
                         request, trace, fast_stage, spec,
                         missing, said, timeout)
-            if not restrict and self._coarse_enabled(request):
+            _top_ev = (fast_stage.top().evidence or "") \
+                if fast_stage.top() else ""
+            _precise_direct = _top_ev in (
+                "exact example", "exact exact example") or \
+                _top_ev.startswith("pattern:")
+            if not restrict and not _precise_direct and \
+                    self._coarse_enabled(request):
                 agree, coarse_top, _dec = await asyncio.to_thread(
                     self._coarse_cross_check, request, trace,
                     fast_stage.top().intent if fast_stage.top()

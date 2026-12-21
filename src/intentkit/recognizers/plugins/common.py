@@ -19,7 +19,7 @@ BERT classifier) must honour:
    downgrades to low_confidence (Step 4 LLM, full scope). A
    coarse-stage fault must never become a recognition failure.
 5. Expand tail (P1 none_of_above): alongside the Top-K candidates
-   the plugin returns ``answers["expand"]`` = Rank K+1..K+5 with
+   the plugin returns ``answers["expand"]`` = Rank K+1..2K with
    raw scores plus its OWN ``min_score`` bar for Rank K+1 (scores
    are incomparable across plugins, so the bar travels with the
    tail). The engine expands at most once, only when the Step 4
@@ -54,14 +54,20 @@ def scoped_specs(request: RecognitionRequest,
 
 
 def seed_texts(spec: IntentSpec) -> list[str]:
-    """Index seeds for one intent: examples when present, else
-    name + description so a bare imported tool is still findable."""
+    """Index seeds for one intent: ALL thick-definition material --
+    every example plus description and keywords (2026-12-21 funnel
+    hardening: the coarse index must eat the generated examples,
+    not just the raw description, or colloquial phrasing never
+    reaches Top-K). Name/display fallback keeps a bare imported
+    tool findable."""
     seeds = [e for e in spec.examples if e and e.strip()]
+    if spec.description and spec.description.strip():
+        seeds.append(spec.description.strip())
+    seeds.extend(k for k in spec.keywords if k and k.strip())
     if seeds:
         return seeds
     fallback = " ".join(
-        p for p in (spec.name, spec.display_name or "",
-                    spec.description or "") if p).strip()
+        p for p in (spec.name, spec.display_name or "") if p).strip()
     return [fallback] if fallback else []
 
 
@@ -89,13 +95,14 @@ def three_state(top_score: float, second_score: float, *,
 
 
 def expand_answers(ranked_pairs, top_k: int, min_score: float) -> dict:
-    """answers["expand"] payload: Rank top_k+1 .. top_k+5 (the
-    default Top-5 -> Rank 6-10) with raw plugin scores, plus the
-    plugin-owned bar Rank top_k+1 must clear for the engine to
-    spend the one incremental LLM call. ``ranked_pairs`` is the
-    full scope-cropped ranking as (intent, raw_score) pairs."""
+    """answers["expand"] payload: Rank top_k+1 .. 2*top_k (the
+    next bucket, default Top-8 -> Rank 9-16; never a full-scope
+    fallback) with raw plugin scores, plus the plugin-owned bar
+    Rank top_k+1 must clear for the engine to spend the one
+    incremental LLM call. ``ranked_pairs`` is the full
+    scope-cropped ranking as (intent, raw_score) pairs."""
     tail = [
         {"intent": name, "score": round(float(score), 6)}
-        for name, score in ranked_pairs[top_k:top_k + 5]
+        for name, score in ranked_pairs[top_k:2 * top_k]
     ]
     return {"expand": {"tail": tail, "min_score": float(min_score)}}

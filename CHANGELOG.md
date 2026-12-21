@@ -3,6 +3,82 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循语义化版本。0.x 阶段 API 可能有破坏性变更，会在此标注。
 
+## [0.6.6] - 2026-12-21
+
+真实集成第二轮（语音助手 60 条对照）得出的三个通用机制，
+不带业务词，换场景同样成立：
+
+- **LLM compact 输出档位**：`LLMRecognizer(output_mode=...)`
+  新增，默认 `"compact"`——分类只要求模型输出单决策
+  `{"intent","confidence","slots"}`，不再生成
+  candidates+reason 长文（输出 token 是灰区延迟大头，
+  prompt 裁剪红利此前被输出吃掉）。`"verbose"` 保留旧
+  格式供调试/评估。`StageResult` 契约不变，compact 候选
+  evidence 为空；`unknown`/`none_of_above` 语义与灰区
+  扩容逻辑不变；compact 模式下模型答 verbose 格式仍可解析。
+  **行为变化**：默认输出格式改变，依赖 reason 文本的宿主
+  需显式 `output_mode="verbose"`；且 compact 单候选下
+  `policy.is_ambiguous` 恒为 `False`，LLM 路径不再触发
+  margin 模糊澄清（verbose 保留）。
+- **跨轮槽位继承**：`SlotSpec(inheritable=True)` 声明可
+  继承槽位（topic/city/category 类查询维度；金额/数量/
+  目标 id 不要开）。上一轮同意图已执行、本轮未重述该槽
+  时，引擎在缺槽判定前从结构化快照
+  （`last_intent`/`last_slots`）补齐，可选槽同样覆盖；
+  本轮新值优先，跨意图不继承，`slot_sources` 标
+  `inherited`。taxonomy 序列化往返同步，默认值不入 JSON。
+  快照带 `last_turn_ts`（epoch 秒），超过 300 秒不继承
+  （无时间戳的旧 state 视为不过期）；cancel 后快照清空。
+- **纯否定防穿透守卫**：「不用调音量啦，现在的声音听着
+  刚刚好」这类纯否定命令不再穿透到同名词兄弟意图
+  （查设备状态）执行，落 unknown/fallback；带替代指令
+  （「不用调音量，帮我查天气」）正常识别。判定在
+  `language.pure_negation_span`，trace 记 `negation_guard`。
+- **漏斗补强（准确率契约）**：粗筛 `top_k` 默认 5→8
+  （BM25/Embedding/Decision/SetFit），索引吃厚定义
+  （description+全部 examples/keywords）；`rule_fast_path`
+  默认切 `"exact"`——仅整句完全匹配直达，关键词/子串/
+  pattern 命中只保送进 LLM Top-K 池（额外槽位上限 2，
+  trace 标 `boosted_by=rule`，LLM 可否决），`guarded`
+  永不直达，`full` 需宿主显式配置恢复多关键词直达
+  （单关键词仍只保送），`off` 关闭规则意图匹配保留
+  控制面；`none_of_above` 扩容取下一批
+  Rank K+1–2K，永不回退全量。
+- **粗筛规模开关默认值 11 → 8**：`retrieval_min_tools`
+  默认改为 8，作用域工具数 <8 时跳过粗筛、LLM 直接看
+  全集，≥8 启用粗筛 Top-K。仍可自定义。
+
+- **冲突边界建议（极简）**：`tools.suggest_conflict_boundaries`
+  只对 lint 冲突对（描述相似+正则交叉）调 chat 生成边界建议
+  文本并返回，**不写 taxonomy**，人工审后自行写入描述；
+  lint 冲突报告带一行静态建议。enrich 主流程 boundary
+  维持纯文本子句（`【边界】与X的区别:...`），lint 相似度
+  剥离边界段防循环报警。
+- **compact 欠定约束（中性）**：默认优先选最匹配意图
+  （口语/ASR 线索可还原必须选）；缺关键目标且无上下文时
+  输出 `unknown` 或低置信（<0.70），不硬选。无 clarify
+  专用出口/裸动词守卫，既有 pending_clarify 澄清状态机不变。
+- **intentkit eval 验收跑批器**：taxonomy+blind_eval.jsonl
+  跑真实 Engine，只报意图准确率、误执行（高风险误执行=0、
+  总误执行率≤2% 门禁，均可配上限）与 Pool Recall@K；
+  `--export-failures` 导出 recognition JSONL 供 trace
+  viewer。退出码 0/1/2。槽位/动作指标仍在 `evaluate()`。
+- **temperature 口径**：`chat_fn` 签名不带采样参数，
+  宿主包装层必须锁 `temperature=0`（或接近 0），
+  否则分类方差直接变识别方差；文档已注明。
+- **验证口径披露**：本版机制在自造盲测集上验证
+  （生成与识别同模型，绝对准确率可能高估；温度
+  未锁时复测有方差）。语义粗筛（bge Top-8）漏斗
+  在 blind_v2 与纯 LLM 全量基线持平（94.5%），
+  BM25 词面粗筛对无词面重叠的隐式口语有物理召回
+  上限，仅作零依赖兜底，口语/语音生产部署请接
+  语义粗筛。真实流量验证待集成方第三轮对照。
+- **瘦身说明**：兄弟连坐召回经消融判定砍除（池召回开/关
+  相同），`IntentSpec.confusable_with` /
+  `taxonomy.conflict_neighbors` /
+  `tools.freeze_conflict_neighbors` 一并删除；旧 taxonomy
+  JSON 含这些字段仍可加载（忽略，不再写出）。
+
 ## [0.6.5] - 2026-12-21
 
 - **report_outcome 防静默丢反馈**：新生成的 `turn_id` 带

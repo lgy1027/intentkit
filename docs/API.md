@@ -63,7 +63,7 @@ while True:
 ```
 0 会话短路   待确认/补槽/取消/改口，零模型
 1 精确规则   示例/正则/关键词无歧义命中
-2 粗筛 Top-K 插件缩小候选（≤10 个工具整级跳过）
+2 粗筛 Top-K 插件缩小候选（<8 个工具整级跳过）
 3 槽位抽取   工具已定，只对单 schema 抽参
 4 LLM 兜底   只在 Top-K 内选工具+填参
 5 确认门     高风险一律先确认
@@ -117,7 +117,7 @@ Engine(taxonomy, recognizer=None, policy=None, coarse_retriever=None, ...)
 常用参数（全表见 §4）：
 
 - `recognizer`：主后端，常用 `LLMRecognizer(chat_fn)`；不传 = 纯规则。
-- `coarse_retriever`：第 2 步粗筛插件（§5.2）；工具数 < 11 时整级跳过。
+- `coarse_retriever`：第 2 步粗筛插件（§5.2）；工具数 < 8 时整级跳过。
 - `policy`：`DecisionPolicy` 决策阈值；默认是未校准占位值，上线前用标注集定线。
 - `state_secret`：state 经过不可信通道（HTTP 体、前端回传）时必须设。
 - `log_sink` / `mask_fn`：日志回流与脱敏（§6.2），默认关。
@@ -233,6 +233,28 @@ intentkit report logs.jsonl [logs.jsonl.1 ...] \
 `AsyncJsonlLogSink(path, max_bytes=32MiB, backups=5)` 自动轮转，
 丢弃计数看 `sink.dropped_count`（溢出/写失败打 warning）。
 
+### 3.8 离线 eval 验收（准确率契约门禁）
+
+```python
+from intentkit.tools import run_gate
+report = run_gate(engine, examples)  # blind_eval 行: text/intent/slots/action
+print(report.summary())              # 意图准确率+误执行+Recall@K
+report.gate_passed                   # 高风险误执行=0 且误执行率<=2%
+report.export_failures("failures.jsonl")  # trace viewer 可开
+```
+
+```bash
+intentkit eval taxonomy.json blind_eval.jsonl [--top-k 8] \
+    [--max-misexec-rate 0.02] [--no-coarse] \
+    [--export-failures failures.jsonl] [--json]
+```
+
+LLM 后端走 `INTENTKIT_LLM_*` 环境变量（未设则规则+BM25 粗筛）。
+退出码 PASS=0 / FAIL=1 / 错误=2。槽位/动作等细分指标用
+`evaluate()`，不在门禁里。
+冲突边界建议见 `tools.suggest_conflict_boundaries(taxonomy, chat)`
+（只对 lint 冲突对生成建议文本返回、不写 taxonomy，人工审后写入）。
+
 ## 4. 配置参考
 
 `Engine` 全部参数（显式关键字，无 `**overrides`，未知参数抛 `TypeError`）：
@@ -244,7 +266,7 @@ intentkit report logs.jsonl [logs.jsonl.1 ...] \
 | `policy` | 默认 | `DecisionPolicy`（见下） |
 | `fast_path` | 内置规则 | 第 1 步；`None` 禁用 |
 | `coarse_retriever` | `None` | 第 2 步粗筛插件 |
-| `retrieval_min_tools` | `11` | 工具数低于此跳过粗筛 |
+| `retrieval_min_tools` | `8` | 工具数低于此跳过粗筛 |
 | `calibrator` | `None` | 置信度校准 |
 | `rule_accept_confidence` / `rule_accept_margin` | `0.90` / `0.08` | 规则放行线 |
 | `max_clarify_attempts` | `2` | 同槽最多追问次数 |
@@ -279,7 +301,7 @@ LLMRecognizer(chat=None, async_chat=None, max_candidates=3,
               routing="auto", routing_min_intents=16,
               routing_fallback_confidence=0.55,
               segment_routing=None, routing_chat=None, async_routing_chat=None,
-              prompt_policy_hints="")
+              prompt_policy_hints="", output_mode="compact")
 ```
 
 `LLMRecognizer` 至少给 `chat` / `async_chat` 之一；`routing="auto"`
@@ -289,6 +311,14 @@ LLMRecognizer(chat=None, async_chat=None, max_candidates=3,
 `prompt_policy_hints` 是宿主注入的优先级约定（如「查询类优先于
 办理类」），拼进分类/路由/pending 裁决的系统提示；框架提示词
 本身不含业务域先验，默认空。
+`output_mode="compact"`（默认）只要求模型输出单决策
+`{"intent","confidence","slots"}`，输出 token 大幅减少；
+`"verbose"` 保留 candidates+reason 旧格式供调试/评估。
+两种档位 `StageResult` 契约一致，compact 候选 evidence 为空。
+注意行为差异：compact 只产出单个候选，而
+`policy.is_ambiguous` 对单候选返回 `False`，所以 compact 下
+LLM 路径不再触发 margin 模糊澄清（「你是想 A 还是 B」）——
+近距二选一的澄清只剩 verbose 档位（及规则/粗筛多候选路径）。
 
 ---
 
@@ -341,12 +371,12 @@ LLM 在子集答 `none_of_above` 且 Rank K+1 达门槛才扩容一次，
 内置插件（`intentkit.recognizers.plugins`）：
 
 ```python
-BM25Recognizer(top_k=5, k1=1.5, b=0.75, gray_min_score=1.0)          # 零依赖，永不 direct
-EmbeddingRecognizer(embed, top_k=5, direct_threshold=0.80,
+BM25Recognizer(top_k=8, k1=1.5, b=0.75, gray_min_score=1.0)          # 零依赖，永不 direct
+EmbeddingRecognizer(embed, top_k=8, direct_threshold=0.80,
                     gray_threshold=0.70, direct_margin=0.05)          # embed: list[str]->向量
-DecisionModelRecognizer(client, top_k=5, direct_threshold=0.85,
+DecisionModelRecognizer(client, top_k=8, direct_threshold=0.85,
                         gray_threshold=0.40, direct_margin=0.15)      # Jev/Laya 风格
-SetFitRecognizer(artifact_dir, top_k=5, threads=1)                    # §6.1
+SetFitRecognizer(artifact_dir, top_k=8, threads=1)                    # §6.1
 CascadeRecognizer(stages=[Stage(recognizer, accept_confidence, accept_margin)])
 ```
 
@@ -448,7 +478,7 @@ engine.report_outcome(Outcome.USER_CORRECTED, turn_id=result.turn_id,
 | `slots` | `[]` | 槽位定义 |
 | `risk` | `"low"` | `low`/`medium`/`high`；high 默认一律 confirm |
 | `tool` | `None` | 外部工具名指针 |
-| `rule_fast_path` | `True` | `full`/`guarded`/`exact`/`off` |
+| `rule_fast_path` | `"exact"` | `full`/`guarded`/`exact`/`off` |
 | `group` | `None` | 两级路由分组；`None` 自动聚类 |
 | `metadata` | `{}` | 自由字段 |
 
@@ -466,6 +496,7 @@ engine.report_outcome(Outcome.USER_CORRECTED, turn_id=result.turn_id,
 | `free_text` | `False` | 等此槽时整句回复即槽值 |
 | `prompt` | `None` | 缺槽追问话术 |
 | `minimum`/`maximum`/`min_length`/`max_length` | `None` | 约束；越界回退缺失 |
+| `inheritable` | `False` | 同意图追问未重述时从上轮快照继承（topic/city 类；金额/数量/id 不要开） |
 
 ## 附录 B. state 信封
 

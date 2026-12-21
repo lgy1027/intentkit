@@ -89,11 +89,11 @@ flowchart TD
 1. **精确规则**：示例精确命中 / 正则 / 多关键词无歧义直接定，毫秒级；
 2. **粗筛 Top-K**（可插拔）：SetFit / 向量检索 / BM25 / 决策模型
    三态结论——直达跳过 LLM、灰区 LLM 只看 Top-K、低置信 LLM 看
-   全作用域。作用域 ≤10 个工具时整级跳过（`retrieval_min_tools=11`）；
+   全作用域。作用域 <8 个工具时整级跳过（`retrieval_min_tools=8`）；
 3. **分层槽位抽取**：工具定下后先规则抽参，缺参先追问（零 LLM），
    提到了但抽不出才单 schema LLM 填参，填不出回追问、不回头重选工具；
 4. **LLM 兜底**：只看 Top-K 子集，一次调用选工具 + 填参；子集无
-   匹配答 `none_of_above`，可扩容一次看 Rank 6–10；
+   匹配答 `none_of_above`，可扩容一次看 Rank K+1–2K；
 5. **确认门**（决策策略）：置信度 + margin + 槽位完整性 + 风险
    → action，高风险一律 confirm。
 
@@ -259,7 +259,7 @@ len(taxonomy); taxonomy.names(); taxonomy.get("play_music")
 | `slots` | list[SlotSpec] | 否 | `[]` | 槽位定义，见 §4.2 |
 | `risk` | str | 否 | `"low"` | `low` / `medium` / `high`；`high` 默认一律 confirm（见 §4.3） |
 | `tool` | str | 否 | `None` | 指向外部工具名的引用（如 `"music.play"`）；只是指针，工具定义在外面 |
-| `rule_fast_path` | bool / str | 否 | `True` | 规则快通道放行级别：`True`（full）/ `"guarded"` / `"exact"` / `False`（off），见 §9.3；写进 `metadata` 是加载错误 |
+| `rule_fast_path` | bool / str | 否 | `"exact"` | 规则快通道放行级别：`True`（full）/ `"guarded"` / `"exact"` / `False`（off），见 §9.3；写进 `metadata` 是加载错误 |
 | `group` | str | 否 | `None` | 两级路由分组（见 §4.4）；不写则自动聚类 |
 | `metadata` | dict | 否 | `{}` | 自由字段（权限域、业务标签等）；框架保留键见 `META_*` 常量 |
 
@@ -387,7 +387,7 @@ taxonomy ≥ 16 个意图时先用一份瘦身的分组名单选组，再只带�
 | `state_ttl_seconds` / `pending_confirm_ttl_seconds` | float | `1800` / `300` | state 信封 TTL；`None` 关闭过期 |
 | `replay_guard` | ReplayGuard | 内存 LRU | 高风险确认防重放；多进程注入共享实现，`None` 关闭 |
 | `state_now_fn` | callable | `time.time` | 信封过期时钟；测试固定用 |
-| `retrieval_min_tools` | int | `11` | 粗筛规模开关：作用域工具数低于此值整级跳过 |
+| `retrieval_min_tools` | int | `8` | 粗筛规模开关：作用域工具数低于此值整级跳过 |
 | `coarse_retriever` | Recognizer | `None` | 第 2 步粗筛插件：`BM25Recognizer` / `EmbeddingRecognizer` / `DecisionModelRecognizer` / `SetFitRecognizer`（§10.5） |
 
 后端选型按规模叠：规则（确定性指令、毫秒级、零成本，默认开）→
@@ -958,8 +958,8 @@ ADR-6~11。reload 新增的工具未校准，在有校准证据前粗筛不许�
 插件只缩小 Top-K、永不抽参，三态结论（`direct_hit` 直达 /
 `gray_zone` LLM 只看 Top-K / `low_confidence` LLM 看全作用域）
 由插件用自有阈值给出，引擎只单向降级。LLM 在子集答
-`none_of_above` 且 Rank 6 分数过插件门槛时，扩容一次看
-Rank 6–10。插件契约五条见 API.md §5.2。
+`none_of_above` 且 Rank K+1 分数过插件门槛时，扩容一次看
+Rank K+1–2K。插件契约五条见 API.md §5.2。
 
 ```python
 from intentkit.recognizers.plugins import BM25Recognizer, SetFitRecognizer

@@ -105,7 +105,7 @@ class TestNoneOfAboveExpand(unittest.TestCase):
         self.assertIsNone(r.intent)
         self.assertIn(r.action, (Action.FALLBACK, Action.CLARIFY))
         self.assertIn(
-            "expand_skip_reason=rank6_below_threshold", trace_text(r))
+            "expand_skip_reason=rank_k1_below_threshold", trace_text(r))
 
     def test_candidates_le_5_no_expand(self):
         chat = ScriptedChat(["none_of_above"])
@@ -114,7 +114,7 @@ class TestNoneOfAboveExpand(unittest.TestCase):
         self.assertEqual(len(chat.prompts), 1)
         self.assertIsNone(r.intent)
         self.assertIn(
-            "expand_skip_reason=candidates_le_5", trace_text(r))
+            "expand_skip_reason=candidates_le_k", trace_text(r))
 
     def test_second_none_lands_unknown_no_third_call(self):
         chat = ScriptedChat(["none_of_above", "none_of_above"])
@@ -165,8 +165,8 @@ class TestNoneOfAboveExpand(unittest.TestCase):
         stage = BM25Recognizer().recognize(
             RecognitionRequest(text="办理业务"), tax)
         expand = stage.answers["expand"]
-        self.assertEqual(len(stage.candidates), 5)
-        self.assertEqual(len(expand["tail"]), 5)
+        self.assertEqual(len(stage.candidates), 8)
+        self.assertEqual(len(expand["tail"]), 4)
         self.assertEqual(expand["min_score"], 1.0)
         tail_names = {t["intent"] for t in expand["tail"]}
         self.assertFalse(

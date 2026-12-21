@@ -127,7 +127,8 @@ class SessionState:
                       "pending_clarify", "suspended", "slot_sources")
         _list_keys = ("recent_entities", "pending_clarify_intents",
                       "clarify_candidates")
-        _num_keys = ("attempts", "confidence", "last_confidence")
+        _num_keys = ("attempts", "confidence", "last_confidence",
+                     "last_turn_ts")
         for key in _str_keys:
             if key in context and context[key] is not None and \
                     not isinstance(context[key], str):

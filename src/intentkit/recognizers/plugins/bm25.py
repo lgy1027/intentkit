@@ -42,7 +42,7 @@ def tokenize(text: str) -> list[str]:
 class BM25Recognizer:
     name = "bm25"
 
-    def __init__(self, top_k: int = 5, k1: float = 1.5,
+    def __init__(self, top_k: int = 8, k1: float = 1.5,
                  b: float = 0.75, gray_min_score: float = 1.0):
         self.top_k = max(1, int(top_k))
         self.k1 = k1

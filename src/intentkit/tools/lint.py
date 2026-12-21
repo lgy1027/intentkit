@@ -20,8 +20,8 @@ Three checks, all offline, zero runtime cost, zero new deps:
    collision. Identical regex strings shared by two intents are
    reported too. No static regex-intersection analysis.
 
-This is a report, not a gate: it never raises on findings and
-never suggests rewrites. ``lint_taxonomy`` returns structured
+This is a report, not a gate: it never raises on findings;
+conflict findings carry one static boundary suggestion line. ``lint_taxonomy`` returns structured
 data; the CLI (``intentkit lint taxonomy.json``) prints text.
 """
 from __future__ import annotations
@@ -135,6 +135,11 @@ class LintReport:
                     lines.append(
                         f"  {c.example_intent} 与 {c.pattern_intent} "
                         f"共用同一条正则 {c.pattern!r}")
+        if self.similar_pairs or self.pattern_conflicts:
+            lines.append(
+                "\n建议:为冲突对在描述里补互排边界(写清适用/不适用"
+                "与转选对象),可用 tools.suggest_conflict_boundaries"
+                " 生成建议文本,人工审后写入。")
         if not self.warning_count:
             lines.append("\n无警告。")
         else:

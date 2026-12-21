@@ -417,3 +417,224 @@ def _aggregate_multi(report: EvalReport, ex: dict, result, taxonomy) -> None:
             "confidence": round(result.confidence, 3),
             "candidates": [],
         })
+
+
+# ----------------------------------------------------------------------
+# Accuracy-contract gate runner (intentkit eval)
+# ----------------------------------------------------------------------
+
+@dataclass
+class GateReport:
+    """Slim accuracy-contract gate over a blind eval set.
+
+    Intent accuracy: pred intent == gold intent (unknown included).
+    Mis-execution: action=execute with pred != gold (incl. gold
+    unknown). High-risk mis-execution: execute of a high-risk
+    intent that is not the gold intent, or gold action says
+    confirm/clarify/fallback. Gate: high-risk mis-execution == 0
+    and total mis-execution rate <= max_misexec_rate (default 2%).
+    Recall@K: gold intent inside the visible candidate pool head.
+    Slot/action metrics live in evaluate() above, not here."""
+    total: int = 0
+    intent_correct: int = 0
+    misexec: int = 0
+    high_risk_misexec: int = 0
+    recall_hits: int = 0
+    recall_total: int = 0
+    top_k: int = 8
+    max_misexec_rate: float = 0.02
+    errors: list[dict] = field(default_factory=list)
+
+    @property
+    def intent_accuracy(self) -> float:
+        return self.intent_correct / self.total if self.total else 0.0
+
+    @property
+    def misexec_rate(self) -> float:
+        return self.misexec / self.total if self.total else 0.0
+
+    @property
+    def recall_at_k(self) -> float:
+        return self.recall_hits / self.recall_total if self.recall_total else 1.0
+
+    @property
+    def gate_passed(self) -> bool:
+        return (self.high_risk_misexec == 0
+                and self.misexec_rate <= self.max_misexec_rate)
+
+    def to_dict(self) -> dict:
+        return {
+            "total": self.total,
+            "intent_accuracy": round(self.intent_accuracy, 4),
+            "misexec": self.misexec,
+            "misexec_rate": round(self.misexec_rate, 4),
+            "high_risk_misexec": self.high_risk_misexec,
+            "recall_at_k": round(self.recall_at_k, 4),
+            "top_k": self.top_k,
+            "max_misexec_rate": self.max_misexec_rate,
+            "gate_passed": self.gate_passed,
+            "errors": self.errors,
+        }
+
+    def summary(self) -> str:
+        lines = [
+            f"total={self.total} "
+            f"intent_accuracy={self.intent_accuracy:.3f} "
+            f"recall@{self.top_k}={self.recall_at_k:.3f}",
+            f"misexec={self.misexec} rate={self.misexec_rate:.3f} "
+            f"(max {self.max_misexec_rate:.3f}) "
+            f"high_risk_misexec={self.high_risk_misexec}",
+        ]
+        for e in self.errors[:10]:
+            lines.append(
+                f"  {e['text']!r} gold={e['gold']} "
+                f"pred={e['pred']} action={e['action']}")
+        lines.append(
+            f"gate: {'PASSED' if self.gate_passed else 'FAILED'} "
+            f"(high-risk misexec=0, misexec rate "
+            f"<= {self.max_misexec_rate:.3f})")
+        return "\n".join(lines)
+
+    def export_failures(self, path) -> int:
+        """Failures as recognition-kind JSONL -- same shape the
+        log sink writes, drag into tools/trace_viewer.html."""
+        path = Path(path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(path, "w", encoding="utf-8") as fh:
+            for e in self.errors:
+                fh.write(json.dumps({
+                    "kind": "recognition",
+                    "namespace": "eval",
+                    "text": e["text"],
+                    "gold": e["gold"],
+                    "result": {
+                        "intent": e["pred"], "action": e["action"],
+                        "confidence": e["confidence"],
+                        "source": e["source"],
+                        "slots": e.get("slots") or {},
+                        "candidates": e.get("candidates") or [],
+                    },
+                    "trace": e.get("trace") or [],
+                }, ensure_ascii=False) + "\n")
+        return len(self.errors)
+
+
+def run_gate(engine: EngineLike, examples: Iterable[dict], *,
+             top_k: int = 8,
+             max_misexec_rate: float = 0.02) -> GateReport:
+    """Run a blind eval set through a real engine and gate it.
+    Examples: {"text", "intent" (null=OOS), "slots"?, "action"?,
+    "history"?, "state"?}. Multi-intent rows are skipped here --
+    the gate is single-turn routing/safety; evaluate() covers
+    compound metrics."""
+    taxonomy = getattr(engine, "taxonomy", None)
+    report = GateReport(top_k=top_k,
+                        max_misexec_rate=max_misexec_rate)
+    for ex in examples:
+        if isinstance(ex.get("intents"), list):
+            continue
+        gold, _ = _gold_intent(ex)
+        result = engine.recognize(
+            ex["text"], history=ex.get("history"),
+            state=ex.get("state"))
+        pred = result.intent
+        action = result.action.value
+        report.total += 1
+        intent_ok = pred == gold
+        if intent_ok:
+            report.intent_correct += 1
+        pool = [c.intent for c in result.candidates
+                if c.intent not in ("unknown", "none_of_above")]
+        if gold:
+            report.recall_total += 1
+            if gold in pool[:top_k]:
+                report.recall_hits += 1
+        if action == "execute" and not intent_ok:
+            report.misexec += 1
+        pred_spec = taxonomy.get(pred) if (taxonomy and pred) else None
+        if (action == "execute" and pred_spec is not None
+                and pred_spec.risk == "high"
+                and (not intent_ok
+                     or ex.get("action") in ("confirm", "clarify",
+                                             "fallback"))):
+            report.high_risk_misexec += 1
+        if intent_ok:
+            continue
+        report.errors.append({
+            "text": ex["text"], "gold": gold, "pred": pred,
+            "action": action,
+            "source": result.source,
+            "confidence": round(result.confidence, 3),
+            "pool": pool[:top_k],
+            "trace": [{"stage": t.stage, "detail": t.detail}
+                      for t in result.trace],
+            "candidates": [
+                {"intent": c.intent,
+                 "confidence": round(c.confidence, 3),
+                 "source": c.source, "evidence": c.evidence}
+                for c in result.candidates],
+            "slots": dict(result.slots),
+        })
+    return report
+
+
+def main(argv: Optional[list[str]] = None) -> int:
+    """intentkit eval <taxonomy.json> <blind_eval.jsonl>
+
+    Builds a real Engine (rule fast path + BM25 coarse Top-8;
+    LLM backend from INTENTKIT_LLM_* env when set, rule/coarse
+    only otherwise) and gates the blind set. Exit 0 = gate
+    passed, 1 = gate failed, 2 = usage/IO error."""
+    import argparse
+    import sys
+    parser = argparse.ArgumentParser(
+        prog="intentkit eval",
+        description="准确率契约验收:意图准确率+误执行门禁+Recall@K")
+    parser.add_argument("taxonomy", help="taxonomy JSON 路径")
+    parser.add_argument("dataset", help="blind_eval.jsonl 路径")
+    parser.add_argument("--top-k", type=int, default=8)
+    parser.add_argument("--max-misexec-rate", type=float, default=0.02)
+    parser.add_argument("--no-coarse", action="store_true",
+                        help="不启用 BM25 粗筛")
+    parser.add_argument("--export-failures", default=None,
+                        help="失败导出 recognition JSONL(trace viewer)")
+    parser.add_argument("--json", action="store_true")
+    args = parser.parse_args(argv)
+    try:
+        from ..engine import Engine
+        from ..taxonomy import Taxonomy
+        taxonomy = Taxonomy.load(args.taxonomy)
+        examples = load_dataset(args.dataset)
+        recognizer = None
+        from .enrich import _env_chat
+        chat = _env_chat()
+        if chat is not None:
+            from ..recognizers.llm import LLMRecognizer
+            recognizer = LLMRecognizer(chat)
+        coarse = None
+        if not args.no_coarse:
+            from ..recognizers.plugins.bm25 import BM25Recognizer
+            coarse = BM25Recognizer(top_k=args.top_k)
+        engine = Engine(taxonomy, recognizer=recognizer,
+                        coarse_retriever=coarse)
+        report = run_gate(
+            engine, examples, top_k=args.top_k,
+            max_misexec_rate=args.max_misexec_rate)
+    except (OSError, ValueError, KeyError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    if args.export_failures:
+        n = report.export_failures(args.export_failures)
+        print(f"exported {n} failures to {args.export_failures}",
+              file=sys.stderr)
+    if args.json:
+        print(json.dumps(report.to_dict(), ensure_ascii=False,
+                         indent=2))
+    else:
+        print(report.summary())
+    return 0 if report.gate_passed else 1
+
+
+if __name__ == "__main__":
+    import sys
+    sys.exit(main())

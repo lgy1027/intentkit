@@ -25,6 +25,7 @@ UNKNOWN = "unknown"
 # out-of-domain). Only offered when the LLM sees a narrowed subset;
 # the engine may expand once to Rank 6-10, else it lands as
 # UNKNOWN. Reserved like UNKNOWN: never a real intent name.
+# (Expand bucket is Rank K+1..2K, never full scope.)
 NONE_OF_ABOVE = "none_of_above"
 _RISK_LEVELS = ("low", "medium", "high")
 
@@ -55,7 +56,8 @@ def _validate_slot(spec: IntentSpec, slot: SlotSpec) -> None:
         raise ValueError(f"intent {spec.name}: slot name must be a non-empty string")
     if not isinstance(slot.description, str):
         raise ValueError(f"{owner}: description must be a string")
-    for flag in ("required", "free_text", "soft_required"):
+    for flag in ("required", "free_text", "soft_required",
+                 "inheritable"):
         if not isinstance(getattr(slot, flag), bool):
             raise ValueError(f"{owner}: {flag} must be a bool")
     if slot.default is not None and not isinstance(
@@ -249,7 +251,10 @@ class Taxonomy:
     def from_dict(cls, d: dict) -> "Taxonomy":
         if not isinstance(d, dict):
             raise ValueError(f"taxonomy must be an object, got {type(d).__name__}")
-        unknown = set(d) - {"name", "version", "intents"}
+        # "conflict_neighbors" is a legacy key from the removed
+        # sibling co-retrieval (0.6.6 slim): ignored on load.
+        unknown = set(d) - {"name", "version", "intents",
+                            "conflict_neighbors"}
         if unknown:
             raise ValueError(f"taxonomy: unknown field(s) {sorted(unknown)}")
         intents = d.get("intents", [])

@@ -90,7 +90,7 @@ class _Index:
 class EmbeddingRecognizer:
     name = "embedding"
 
-    def __init__(self, embed: EmbedFn, top_k: int = 5,
+    def __init__(self, embed: EmbedFn, top_k: int = 8,
                  direct_threshold: float = 0.80,
                  gray_threshold: float = 0.70,
                  direct_margin: float = 0.05):

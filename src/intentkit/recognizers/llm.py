@@ -3,7 +3,10 @@
 Bring any chat model as a callable (system_prompt, user_prompt) -> str,
 or its async twin via ``async_chat=`` for recognize_async(). Works the
 same with OpenAI-compatible APIs, Anthropic, Qwen, DeepSeek, or a local
-model -- provider code stays outside the framework. A sync-only chat_fn
+model -- provider code stays outside the framework. The chat_fn
+signature carries no sampling parameters: hosts MUST lock
+temperature=0 (or near 0) in their wrapper -- classification
+variance otherwise shows up directly as recognition variance. A sync-only chat_fn
 still works on the async path (offloaded with asyncio.to_thread so the
 event loop never blocks); an async-only chat_fn cannot serve the sync
 recognize() and raises there, which the engine degrades to rule
@@ -63,7 +66,7 @@ from .base import StageResult
 ChatFn = Callable[[str, str], str]
 AsyncChatFn = Callable[[str, str], Awaitable[str]]
 
-SYSTEM_PROMPT = """你是一个意图分类器。只能从给定的意图列表中选择,不要发明新意图。
+_CLASSIFY_BASE = """你是一个意图分类器。只能从给定的意图列表中选择,不要发明新意图。
 判定标准:只有用户明确要求系统执行某个意图对应的动作时,才选该意图。
 同一对象有多个意图时按动作/状态动词和各意图的描述区分,不要只看名词;
 意图之间的优先级约定以各意图描述和宿主给定的约定为准,不要自行假设。
@@ -79,7 +82,41 @@ SYSTEM_PROMPT = """你是一个意图分类器。只能从给定的意图列表�
 意图与槽位:用户改口("改成后天")、指代("就订第一家"/"把它取消")
 或补槽时,结合 CONTEXT 判断本轮意图;slots 只填本轮明确提到的值,
 继承的槽位由系统按名补齐,不要把 CONTEXT 里的值抄进 slots。
-只输出 JSON,不要解释。格式:
+用户对上一轮结果做筛选/追问时意图保持上一轮意图;换了新主题时
+按新主题判断,不要沿用上一轮意图。
+只输出 JSON,不要解释。"""
+
+# Output format tails (output_mode, 2026-12-21): generation cost
+# is dominated by output tokens, and the verbose candidates+reason
+# shape was eating the whole prompt-trimming win on the grey-zone
+# path. "compact" (default) asks for the single decision only;
+# "verbose" keeps the ranked-candidates-with-reasons shape for
+# debugging/evaluation. The StageResult contract is identical --
+# compact parses to one candidate with empty evidence, and
+# unknown/none_of_above keep their semantics (subset expansion
+# keys on the top candidate being none_of_above).
+_COMPACT_FORMAT = """格式:
+{"intent":"...","confidence":0.0,"slots":{"槽位名":"值"}}
+intent 填最匹配的一个意图;闲聊/超出能力范围填 "unknown";
+候选子集里没有匹配的明确请求填 "none_of_above"。
+默认姿态是选出最匹配的一个意图(前提是用户明确要求执行动作;
+感叹、反问、陈述状态不是指令,填 "unknown"):只要能从动作、对象、状态或
+可还原的 ASR 同音线索判断,就必须选,不要因为说法口语、省略主语、
+带语气词或有同音错字就填 unknown;有一点倾向就选
+倾向的那个。confidence 反映匹配确定性:动作对象明确或线索可还原
+时给 0.8-0.95,不要因口语/ASR 噪声压低。
+例外:缺关键目标(没提对象/方向/目标状态)且上下文也无从判断时,
+不要硬选,填 "unknown",或选最接近的但 confidence 给低于 0.70。
+slots 只填用户明确提到的、且属于所选意图槽位定义的值,没有就填 {}。
+枚举槽位可选值写作 code（中文含义）时,slots 里填 code 本身
+(如 annual),不要填中文含义。
+槽位标注了类型时(number/integer/money/date/time/datetime/boolean),
+该槽位的值写成 {"raw":"用户原话片段","value":规范化值}:date 用
+YYYY-MM-DD、time 用 24 小时 HH:MM、datetime 用 YYYY-MM-DDTHH:MM、
+money/number/integer 用数字、boolean 用 true/false。raw 必须是用户
+输入中逐字出现的片段,不要改写;拿不准规范化值时 value 可与 raw 相同。"""
+
+_VERBOSE_FORMAT = """格式:
 {"candidates":[{"intent":"...","confidence":0.0,"reason":"..."}],
  "slots":{"槽位名":"值"}}
 candidates 按置信度从高到低排列,最多 3 个。confidence 是 0 到 1 的数字。
@@ -91,6 +128,11 @@ slots 只填用户明确提到的、且属于所选意图槽位定义的值,没�
 YYYY-MM-DD、time 用 24 小时 HH:MM、datetime 用 YYYY-MM-DDTHH:MM、
 money/number/integer 用数字、boolean 用 true/false。raw 必须是用户
 输入中逐字出现的片段,不要改写;拿不准规范化值时 value 可与 raw 相同。"""
+
+# Legacy full prompt (verbose shape), kept importable for hosts
+# and diagnostics that compare against it.
+SYSTEM_PROMPT = _CLASSIFY_BASE + "\n" + _VERBOSE_FORMAT
+COMPACT_SYSTEM_PROMPT = _CLASSIFY_BASE + "\n" + _COMPACT_FORMAT
 
 ROUTING_SYSTEM_PROMPT = """你是一个意图分组路由器。只能从给定的分组列表中选择,不要发明新分组。
 每组后面列出它包含的意图名。根据用户想让系统执行的动作,选出最可能
@@ -261,6 +303,16 @@ class LLMRecognizer:
         # prompts carry no business-domain priors of their own;
         # conventions belong to the host / tool descriptions.
         prompt_policy_hints: str = "",
+        # Output shape: "compact" (default) asks the model for
+        # the single decision {"intent","confidence","slots"} --
+        # output tokens dominate grey-zone latency, and ranked
+        # candidates + reasons were eating the prompt-trimming
+        # win. "verbose" keeps the legacy candidates+reason
+        # shape for debugging/evaluation. StageResult contract
+        # is unchanged either way; compact candidates carry
+        # empty evidence. Routing/pending/fill prompts are
+        # already minimal and unaffected.
+        output_mode: str = "compact",
     ):
         if chat is None and async_chat is None:
             raise ValueError(
@@ -274,12 +326,17 @@ class LLMRecognizer:
             raise ValueError(
                 f"segment_routing must be 'auto', 'two_stage', "
                 f"'off' or None, got {segment_routing!r}")
+        if output_mode not in ("compact", "verbose"):
+            raise ValueError(
+                f"output_mode must be 'compact' or 'verbose', "
+                f"got {output_mode!r}")
         if not 0.0 <= routing_fallback_confidence <= 1.0:
             raise ValueError(
                 "routing_fallback_confidence must be within [0, 1], "
                 f"got {routing_fallback_confidence!r}")
         self._chat = chat
         self._async_chat = async_chat
+        self.output_mode = output_mode
         self.prompt_policy_hints = prompt_policy_hints or ""
         self._routing_chat = routing_chat
         self._async_routing_chat = async_routing_chat
@@ -300,6 +357,10 @@ class LLMRecognizer:
         self._groups_cache_key: Optional[tuple] = None
         self._groups_cache: list[IntentGroup] = []
         self._groups_cache_lock = threading.Lock()
+
+    def _classify_prompt(self) -> str:
+        return (COMPACT_SYSTEM_PROMPT if self.output_mode == "compact"
+                else SYSTEM_PROMPT)
 
     def _with_hints(self, prompt: str) -> str:
         """Append host priority conventions to a system prompt."""
@@ -834,7 +895,7 @@ class LLMRecognizer:
                           "no allowed intents")])
         try:
             raw = self._chat_call(
-                self._with_hints(SYSTEM_PROMPT),
+                self._with_hints(self._classify_prompt()),
                 self._build_user_prompt(request, taxonomy, restrict_to),
                 "classify")
         except CallBudgetExceeded:
@@ -926,7 +987,7 @@ class LLMRecognizer:
                           "no allowed intents")])
         try:
             raw = await self._call_async(
-                self._with_hints(SYSTEM_PROMPT),
+                self._with_hints(self._classify_prompt()),
                 self._build_user_prompt(request, taxonomy, restrict_to),
                 "classify")
         except CallBudgetExceeded:
@@ -945,6 +1006,19 @@ class LLMRecognizer:
 
         candidates: list[Candidate] = []
         raw_candidates = data.get("candidates")
+        if not isinstance(raw_candidates, list) \
+                and isinstance(data.get("intent"), str):
+            # Compact shape {"intent","confidence","slots"}: one
+            # candidate, empty evidence. unknown/none_of_above
+            # pass through the same validation below, so subset
+            # expansion and unknown handling are unchanged. The
+            # verbose shape is still accepted in compact mode
+            # (a model that answers verbose degrades gracefully).
+            raw_candidates = [{
+                "intent": data["intent"],
+                "confidence": data.get("confidence", 0),
+                "reason": "",
+            }]
         if isinstance(raw_candidates, list):
             for item in raw_candidates[: self.max_candidates]:
                 if not isinstance(item, dict):
