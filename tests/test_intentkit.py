@@ -445,5 +445,107 @@ class TestEvaluateAndReferenceScenario(unittest.TestCase):
         self.assertEqual(report.unknown_correct, report.unknown_total)
 
 
+class TestEscalateMulti(unittest.TestCase):
+    def _setup(self, *, escalate_multi: bool):
+        from intentkit.models import Candidate
+        from intentkit.recognizers.base import GRAY_ZONE, StageResult
+
+        tax = Taxonomy([
+            IntentSpec(name=f"t{i}", description=f"工具{i}")
+            for i in range(10)
+        ])
+
+        class GrayCoarse:
+            name = "coarse"
+
+            def recognize(self, req, taxonomy):
+                return StageResult(
+                    candidates=[Candidate("t1", 0.7, "coarse"), Candidate("t2", 0.6, "coarse")],
+                    decision=GRAY_ZONE,
+                )
+
+        prompts = []
+
+        def chat(system, user):
+            prompts.append(system)
+            return json.dumps({"intent": "t1", "confidence": 0.85, "slots": {}, "multi": True})
+
+        async def async_chat(system, user):
+            return chat(system, user)
+
+        eng = Engine(
+            tax,
+            recognizer=LLMRecognizer(chat=chat, async_chat=async_chat, routing="off"),
+            coarse_retriever=GrayCoarse(),
+            escalate_multi=escalate_multi,
+        )
+        return eng, prompts
+
+    def test_escalate_multi_default_off(self):
+        eng, prompts = self._setup(escalate_multi=False)
+        res = eng.recognize("帮我做第一件和第二件事")
+        self.assertEqual(res.action, Action.EXECUTE)
+        self.assertEqual(res.intent, "t1")
+        self.assertNotIn('"multi": true', prompts[0])
+
+    def test_escalate_multi_on_returns_escalate_and_topk(self):
+        import asyncio
+        eng, prompts = self._setup(escalate_multi=True)
+        res = eng.recognize("帮我做第一件和第二件事")
+        self.assertEqual(res.action, Action.ESCALATE)
+        self.assertIsNone(res.intent)
+        self.assertEqual(res.next_state, {})
+        self.assertEqual(res.metadata.get("escalate_reason"), "multi_intent")
+        self.assertEqual({c.intent for c in res.candidates}, {"t1", "t2"})
+        self.assertIn('"multi": true', prompts[0])
+
+        res_async = asyncio.run(eng.recognize_async("帮我做第一件和第二件事"))
+        self.assertEqual(res_async.action, Action.ESCALATE)
+        self.assertEqual({c.intent for c in res_async.candidates}, {"t1", "t2"})
+
+    def test_all_adapters_handle_escalate(self):
+        from intentkit.adapters import Dispatcher, make_router, make_triage_node, make_wsgi_app
+        from intentkit.adapters.mcp import MCPServer
+
+        eng, _ = self._setup(escalate_multi=True)
+        res = eng.recognize("帮我做第一件和第二件事")
+
+        # 1. Dispatcher
+        d_esc = Dispatcher(escalate=lambda r, c: ("esc", [x.intent for x in r.candidates]))
+        self.assertEqual(d_esc.dispatch(res), ("esc", ["t1", "t2"]))
+        d_fb = Dispatcher(fallback=lambda r, c: "fb")
+        self.assertEqual(d_fb.dispatch(res), "fb")
+
+        # 2. LangGraph
+        node = make_triage_node(eng)
+        state = node({"messages": [{"content": "帮我做第一件和第二件事"}]})
+        self.assertEqual(state["intent_action"], "escalate")
+        self.assertEqual(len(state["candidates"]), 2)
+        router = make_router({"__escalate__": "planner_node"})
+        self.assertEqual(router(state), "planner_node")
+
+        # 3. MCPServer
+        mcp = MCPServer(eng, version="0.7.0")
+        reply = mcp.handle({
+            "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+            "params": {"name": "recognize", "arguments": {"text": "帮我做第一件和第二件事"}},
+        })
+        payload = json.loads(reply["result"]["content"][0]["text"])
+        self.assertEqual(payload["action"], "escalate")
+        self.assertEqual(len(payload["candidates"]), 2)
+
+        # 4. WSGI
+        app = make_wsgi_app(eng)
+        body = json.dumps({"text": "帮我做第一件和第二件事"}).encode("utf-8")
+        status_holder = []
+        raw = app({
+            "PATH_INFO": "/recognize", "REQUEST_METHOD": "POST",
+            "CONTENT_LENGTH": str(len(body)), "wsgi.input": __import__("io").BytesIO(body),
+        }, lambda s, h: status_holder.append(s))
+        wsgi_payload = json.loads(b"".join(raw).decode("utf-8"))
+        self.assertEqual(wsgi_payload["action"], "escalate")
+        self.assertEqual(len(wsgi_payload["candidates"]), 2)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -8,7 +8,8 @@
 架构瘦身重构（不兼容变更，详见 [MIGRATION.md](MIGRATION.md)）：将核心引擎收口为纯粹的 6 步意图识别中间件，剥离重型对话管理（DM）与启发式补丁。
 
 ### Breaking Changes
-- **删除模块**：移除 `intentkit.queue`（多意图队列与话题挂起栈）、`intentkit.probe`（残余扫描探针）、`intentkit.multi`（复合句拆分）。复合多意图编排交由宿主 Agent 处理。
+- **新增 `Action.ESCALATE` 与 `Engine(escalate_multi=False)`**：当宿主具备慢通道规划器并显式开启 `escalate_multi=True` 时，Step 4 检测到多意图不再静默丢弃另一半，而是返回 `Action.ESCALATE` 并透传粗筛 Top-K `candidates` 供宿主慢通道编排；默认 `False` 保持现有单意图宿主兼容。四个内置适配器（`Dispatcher`、`LangGraph`、`MCPServer`、`WSGI`）同步支持 `ESCALATE`。
+- **删除模块**：移除 `intentkit.queue`（多意图队列与话题挂起栈）、`intentkit.probe`（残余扫描探针）、`intentkit.multi`（复合句拆分）。复合多意图编排交由宿主 Agent 处理（详见 [docs/MULTI-INTENT.md](docs/MULTI-INTENT.md)）。
 - **移除 `Engine(...)` 参数**：删除 `rule_keyword_direct`、`probe_with_backend`、`multi_intent`、`segment_max_parallel`、`residual_probe`；`recognize` / `recognize_async` 中的 `multi_intent` 与 `residual_probe` 保留为无操作占位参数。
 - **精简 `SessionState`**：移除 `queue`、`suspended`、`recent_entities`、`last_turn_ts` 与歧义追问状态；保留 `pending_confirm`、`active_intent`（缺参追问）、`last_intent` 以及带 300s TTL 与同意图限定的 `inheritable_slots`（`inheritable=True`）。
 

@@ -56,10 +56,11 @@ TOOLS = [
             "Recognize the intent of a user utterance against the configured "
             "taxonomy. Returns intent (null = unknown/out of scope), slots, "
             "confidence, and an action: execute / clarify / confirm / "
-            "fallback / human. When action is clarify, ask clarify_question "
+            "fallback / human / escalate. When action is clarify, ask clarify_question "
             "verbatim and pass next_state back as `state` on the next turn. "
-            "Always persist next_state per conversation and return it "
-            "unchanged on the following call."
+            "When action is escalate, hand off to a slow-path planner using "
+            "Top-K `candidates`. Always persist next_state per conversation and "
+            "return it unchanged on the following call."
         ),
         "inputSchema": {
             "type": "object",

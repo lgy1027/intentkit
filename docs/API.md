@@ -138,7 +138,7 @@ result = await engine.recognize_async(text, state=None, timeout=None, ...)
 | `text` | 用户输入，超 `max_text_chars`（默认 2000）截断并在 trace 注明 |
 | `history` | `[{"role", "content"}]`，可选 |
 | `state` | 上轮 `next_state`；首轮 `None` |
-| `metadata` | 透传；`session_id` 进日志，`context_entities` 供指代解析，`queue_fill` 注入依赖槽 |
+| `metadata` | 透传；`session_id` 进日志，`allowed_intents` 可作为白名单入口 |
 | `allowed_intents` | 本轮白名单（RBAC/流程阶段）；名单外不可达，含未知名字抛 `ValueError` |
 | `namespace` | 路由到已注册空间（§3.5）；未注册抛 `NamespaceNotFoundError` |
 | `timeout` | 仅异步版主后端超时；超时降级规则候选，不抛异常 |
@@ -148,7 +148,7 @@ result = await engine.recognize_async(text, state=None, timeout=None, ...)
 | 字段 | 说明 |
 |---|---|
 | `intent` | 命中意图；`None` = unknown，不是错误 |
-| `action` | 五值之一（§2） |
+| `action` | 六值之一（execute / clarify / confirm / fallback / human / escalate） |
 | `slots` / `missing_slots` | 规范化参数 / 缺失的硬必填槽 |
 | `clarify_question` | clarify/confirm 时问用户的话 |
 | `confidence` / `candidates` | 置信度 / 候选排名（各后端分数不可比） |
@@ -161,14 +161,10 @@ result = await engine.recognize_async(text, state=None, timeout=None, ...)
 与 margin / trace 路径 / 分流原因），只格式化结果上已有字段，
 不新增采集。阈值在插件与 policy 里，结果上没有，explain 不编造。
 
-### 3.4 多意图
+### 3.4 多意图与快慢双通道
 
-复合请求（「查余额再转 200」）拆成 `result.intents` 有序队列，
-每项含 `id`（幂等键）、`intent`、`action`、`slots`、`status`、
-`depends_on` / `pending_slots`。处理规则：按序执行 execute 项，
-遇第一个 clarify/confirm 停下问用户，fallback 项明示未办成。
-依赖只标记排队，框架不做 DAG 调度——执行完前置项后用
-`metadata["queue_fill"]` 注入依赖槽。`Engine(multi_intent=False)` 可关。
+0.7.0 起，框架不再内置复合句拆分队列与 `queue_fill` 依赖调度，多意图编排交由宿主慢通道规划器处理。
+开启 `Engine(..., escalate_multi=True)`（默认 `False`）时，Step 4 LLM 识别到明确多意图会返回 `Action.ESCALATE`，并在 `result.candidates` 中透传粗筛 Top-K 候选供宿主规划器缩小工具范围。详见 [MULTI-INTENT.md](MULTI-INTENT.md)。
 
 ### 3.5 状态、热更新、多租户
 
@@ -266,6 +262,7 @@ LLM 后端走 `INTENTKIT_LLM_*` 环境变量（未设则规则+BM25 粗筛）。
 | `policy` | 默认 | `DecisionPolicy`（见下） |
 | `fast_path` | 内置规则 | 第 1 步；`None` 禁用 |
 | `coarse_retriever` | `None` | 第 2 步粗筛插件 |
+| `escalate_multi` | `False` | Step 4 检测到多意图时是否返回 `Action.ESCALATE` 升级宿主慢通道 |
 | `retrieval_min_tools` | `8` | 工具数低于此跳过粗筛 |
 | `calibrator` | `None` | 置信度校准 |
 | `rule_accept_confidence` / `rule_accept_margin` | `0.90` / `0.08` | 规则放行线 |

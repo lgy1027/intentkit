@@ -213,11 +213,10 @@ else:                                        # fallback
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
-| `text` | `str` | 是 | 用户本轮话语。超长输入按 `max_text_chars`(默认 2000)截断。空字符串只在队列 `queue_fill` 推进时有意义(§3.3),HTTP/MCP 形态拒绝空 text |
+| `text` | `str` | 是 | 用户本轮话语。超长输入按 `max_text_chars`(默认 2000)截断 |
 | `state` | `dict` | 否 | 上一轮的 `next_state` 原样传回;首轮传 `{}` 或不传。责任划分见 §2.3 |
 | `history` | `list[{"role","content"}]` | 否 | 最近几轮对话,给主后端作上下文。补槽/确认不依赖它,靠 `state` |
-| `metadata` | `dict` | 否 | 调用方透传:`session_id` 等会进日志;`queue_fill` 是框架识别的特殊键(§3.3)。MCP 形态不暴露此字段 |
-| `multi_intent` / `residual_probe` | `bool` | 否 | 单次覆盖 Engine 级开关:复合拆分 / 无连接词残余探针。严格单意图部署可关 |
+| `metadata` | `dict` | 否 | 调用方透传:`session_id` 等会进日志;`allowed_intents` 可作为白名单入口。MCP 形态不暴露此字段 |
 
 异步版另有 `timeout`(秒):约束每次主后端调用,单次参数优先于
 `Engine(backend_timeout=...)`,`timeout<=0` 关闭。超时不抛异常,
@@ -262,17 +261,18 @@ else:                                        # fallback
 | `clarify_question` | clarify/confirm 时要问用户的话,原样发出即可(优先用意图的 `display_name`,内部名不进话术) |
 | `candidates` | 后端候选排名(含 `source`/`evidence`),给日志与调试;业务分流不要绕过 `action` 直接看候选 |
 | `intents` | 子意图队列:单意图时 1 项,复合请求时每段 1 项,按说话顺序。字段见 §2.4 |
-| `source` | 做出最终决策的阶段(context / rule / llm / residual_probe 等),观测用 |
+| `source` | 做出最终决策的阶段(context / rule / coarse / llm 等),观测用 |
 | `next_state` | 下一轮的 `state`,不透明值,原样存取(§2.3) |
 | `trace` | 每阶段的 `stage`/`detail`/`latency_ms`,排障与成本分析用;`detail` 是人读文本,不要对它做字符串匹配的业务逻辑 |
-| `metadata` | 框架回传的标记:`log_id`(开了日志时)、`unfulfilled`(未办成子意图 id 列表)、`dropped_queue` / `cancelled_queue`(队列被话题切换/整句取消放弃时明示,不静默丢)、`residual_probe`(探针命中信息) |
+| `metadata` | 框架回传的标记:`log_id`(开了日志时)、`escalate_reason`(触发 `escalate` 时)等 |
 
-`action` 五种取值与调用方动作:
+`action` 六种取值与调用方动作:
 
 | action | 含义 | 你要做的 |
 |---|---|---|
 | `execute` | 意图明确、必填槽齐全、风险允许 | 查映射表执行。**只有 execute 能执行工具** |
 | `clarify` | 缺槽,或意图歧义 | 发 `clarify_question`,等用户下一轮(带 `next_state`) |
+| `escalate` | 检测到多意图复合请求（需 `escalate_multi=True`） | 交给宿主慢通道 Planner，并透传 `result.candidates` Top-K 候选 |
 | `confirm` | 高风险意图(默认一律),或策略要求确认 | 发 `clarify_question` 等用户表态;下一轮"好/算了"由上下文层处理,你不要自己解析确认语 |
 | `fallback` | unknown、低置信、被取消、未办成的子请求 | 通用兜底(主模型自由回复/默认话术);复合队列里是明示的未办成项,要向用户交代 |
 | `human` | 策略判定转人工(如垂域 unknown 全转人工) | 转人工通道,带上 intent/slots/trace 供坐席参考 |
@@ -420,35 +420,9 @@ def handle_turn(session_id: str, text: str) -> str:
 - 先记"执行中"再调工具还是先调后记,取决于工具语义;高风险工具
   两者都要(本地记录 + 下游幂等键)。
 
-### 3.3 depends_on 与 queue_fill:槽位等前置结果
+### 3.3 多意图与快慢双通道
 
-"查一下明天去上海的航班,订最便宜的那班"——第二个子意图的槽位
-要等第一个的执行结果。框架只**标记排队**,不解析依赖:后项带
-`depends_on=<前项id>` 和 `pending_slots=[...]`,前项 execute 后,
-你把结果注入下一轮的 `metadata["queue_fill"]` 推进队列:
-
-```python
-result = engine.recognize("查一下日历,顺便订一张明天去北京的机票",
-                          state=state)
-# ... 执行 execute 项,拿到出发城市等结果后:
-flight = result.intents[1]
-result = engine.recognize(
-    "", state=result.next_state,               # 空 text = 纯队列推进
-    metadata={"queue_fill": {flight.id: {"from_city": "上海",
-                                         "to_city": "北京"}}})
-# result.intents[0] 现在是 book_flight,action 为 execute/confirm
-store.put(session_id, result.next_state)
-```
-
-注入的值会合并进该子意图槽位、清掉对应 `pending_slots`/
-`missing_slots`;补齐后若是 clarify 态,按策略转 execute 或
-confirm(高风险照样确认,queue_fill 不是绕过确认的后门)。
-不注入也可以——队列会以 clarify 形式问用户,用户回答同样能补齐。
-
-形态限制:`queue_fill` 走 `metadata`,只有 Python 库形态(和
-LangGraph 节点背后的 Engine)能传;WSGI 形态要求 `text` 非空,
-不能空推进;MCP 工具不暴露 `metadata`。依赖型复合请求是核心
-场景时,优先库形态。
+0.7.0 起，复合多意图拆分队列与 `queue_fill` 已从核心库移除。若宿主具备慢通道规划器，可开启 `Engine(..., escalate_multi=True)`，当 Step 4 检测到多意图时返回 `Action.ESCALATE` 并透传粗筛 Top-K 候选（详见 [MULTI-INTENT.md](MULTI-INTENT.md)）。
 
 ## 4. 四种集成形态
 

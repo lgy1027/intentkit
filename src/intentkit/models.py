@@ -73,6 +73,7 @@ class Action(str, Enum):
     CONFIRM = "confirm"      # understood, but risky -> ask for confirmation
     FALLBACK = "fallback"    # unknown / out of scope -> generic path
     HUMAN = "human"          # hand off to a human
+    ESCALATE = "escalate"    # multi-intent / complex request -> host slow-path planner
 
 
 @dataclass

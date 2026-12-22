@@ -619,77 +619,19 @@ engine = Engine(taxonomy, recognizer=LLMRecognizer(chat_fn),
   生产慎用。只拦高危确认放行瞬间，无关话轮不提前消费 nonce。
 - state 被丢弃的排查见 §11。
 
-## 8. 多意图队列处理
+## 8. 多意图与快慢双通道
 
-一句话多个请求（「查一下上海天气，顺便播报新闻」）走**拆分 +
-队列**：按连接词拆段，每段走单意图识别，结果排队列。设计见
-[MULTI-INTENT.md](MULTI-INTENT.md)。
+> **0.7.0 起变更**：内置的复合句拆分队列、`queue_fill` 与残余扫描探针已移除，多意图与前后依赖编排交由宿主慢通道规划器处理。详见 [MULTI-INTENT.md](MULTI-INTENT.md)。
 
-```python
-result = engine.recognize("查一下我的订单AB123456,顺便申请退货AB123456")
-# result.intent == "query_order"（第一个子意图）
-# result.intents == [SubIntentResult(query_order, execute, ...),
-#                    SubIntentResult(apply_refund, confirm, ...)]
-# result.action == confirm，clarify_question 只问退款那件
-result = engine.recognize("确认", state=result.next_state)   # 高风险队列推进（裸「好」不确认）
-```
-
-处理规则：
-
-- `result.intents` 是子结果列表（单意图时只有一个元素，行为不变），
-  每项有稳定 `id`（幂等键）、原文片段 `text`、intent / action /
-  slots / missing_slots / clarify_question；
-- **按顺序执行 `execute` 项，遇到第一个 `clarify` / `confirm`
-  停下问用户**（队列状态在 `next_state` 里，签名整体覆盖）；
-  用户回答后下一轮带 state 再调 `recognize`，队列自动推进；
-- `fallback` 项是明示的未办成项（`result.metadata["unfulfilled"]`
-  列出其 id），不静默丢弃——要告诉用户哪件没办成；
-- 高风险子意图**单独确认**（不打包确认）；确认拒绝只取消它自己；
-  整句取消（「算了」）取消整个队列；话题切换放弃队列并在
-  `metadata["dropped_queue"]` 明示；
-- 槽位依赖（「订最便宜的那班」）标 `depends_on` + `pending_slots`，
-  框架只标记排队；Agent 执行完前置项后用
-  `metadata={"queue_fill": {子意图id: {槽位: 值}}}` 注入结果，
-  或让用户在追问时回答；
-- 用 `id` 做幂等：同一子意图不要因为重试执行两次。
-
-手动处理队列：
-
-```python
-for sub in result.intents:
-    if sub.action is Action.EXECUTE:
-        run_tool(sub.intent, sub.slots, idempotency_key=sub.id)
-    elif sub.action in (Action.CLARIFY, Action.CONFIRM):
-        ask_user(sub.clarify_question)
-        break                      # 停下，等用户回答后下一轮推进
-    elif sub.action in (Action.FALLBACK, Action.HUMAN):
-        tell_user_unfulfilled(sub.text)   # 明示没办成，不静默丢
-```
-
-或用 `Dispatcher.dispatch_all(result)` 按同一顺序分发。
-
-拆分防过度：强连接词（顺便 / 另外 / 还有 / 然后 / ；）允许一段
-识别失败并明示未办成；弱连接词（再 / 逗号+动词）要求每段都识别出
-意图，否则回退单意图。「查一下天气和新闻」不拆（并列宾语）；
-条件依赖（「如果不下雨就订票」）不拆，规划归 Agent。
-
-**残余扫描探针**（默认开）：无连接词复合句（「查订单AB123456
-把这单退了」）不进拆分器，第二个请求曾被规则快通道静默丢弃。
-单意图命中将 execute 时扫描残余文本，发现另一意图强信号就提议
-拆分并逐段校验；校验失败的强信号降级为明示的 clarify / confirm
-队列项（「你是不是还想申请退款?」），绝不静默 execute。
-`Engine(residual_probe=False)` 或单次
-`recognize(..., residual_probe=False)` 可关；探针命中信息在
-`metadata["residual_probe"]` 与 trace 里。整体关闭多意图：
-`Engine(multi_intent=False)`。
+- 默认 `Engine(..., escalate_multi=False)`：保持单意图输出，兼容无慢通道的宿主；
+- 开启 `Engine(..., escalate_multi=True)`：Step 4 LLM 检测到明确多意图时返回 `Action.ESCALATE`，并在 `result.candidates` 中透传粗筛 Top-K 候选给宿主慢通道 Planner。
 
 ## 9. 换工具 / 加工具
 
 通用 Agent 里意图 ≈ 工具时，不要手维护两份清单。换工具时失效的
 只有一层，分清三层就不慌：
 
-1. **框架语言规则不失效**：连接词拆分、否定、取消 / 确认、槽位
-规范化、残余探针跟工具无关（但绑定中文）；
+1. **框架语言规则不失效**：否定、取消 / 确认、槽位规范化跟工具无关（但绑定中文）；
 2. **taxonomy 数据需重生成**：每意图的示例 / 关键词 / 槽位正则
 是工具专属的；
 3. **LLM 后端即时可用**：只看意图描述，换工具立刻能识别，代价是

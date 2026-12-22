@@ -41,8 +41,7 @@ def _result_update(result: RecognitionResult) -> dict:
         "intent_confidence": result.confidence,
         "intent_action": result.action.value,
         "slots": result.slots,
-        # Compound requests: full sub-intent queue (execute in order,
-        # stop at first clarify/confirm). Single-intent: one entry.
+        "candidates": [c.to_dict() for c in result.candidates],
         "intents": [s.to_dict() for s in result.intents],
         "missing_slots": result.missing_slots,
         "clarify_question": result.clarify_question,
@@ -85,6 +84,8 @@ def make_router(
 ) -> Callable[[dict], str]:
     """Conditional-edge function: pure, reads state, returns node name."""
     def route(state: dict) -> str:
+        if state.get("intent_action") == "escalate":
+            return mapping.get("__escalate__", mapping.get("__fallback__", default))
         if state.get("intent_action") in ("clarify", "confirm"):
             return mapping.get("__clarify__", default)
         return mapping.get(state.get("intent") or "", default)

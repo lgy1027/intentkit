@@ -1,7 +1,7 @@
 """Stdlib WSGI adapter: expose the engine as a tiny HTTP service.
 
     POST /recognize  {"text": "...", "state": {...}}
-    -> RecognitionResult as JSON
+    -> RecognitionResult as JSON (including action: execute|clarify|confirm|fallback|human|escalate and candidates)
     GET  /intents    -> taxonomy JSON (for other systems to sync against)
 
 Run with any WSGI server, or wsgiref for local dev. No dependencies.

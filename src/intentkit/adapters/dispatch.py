@@ -18,16 +18,24 @@ class Dispatcher:
         handlers: Optional[dict[str, Handler]] = None,
         fallback: Optional[Handler] = None,
         clarify: Optional[Handler] = None,
+        escalate: Optional[Handler] = None,
     ):
         self.handlers = handlers or {}
         self.fallback = fallback
         self.clarify = clarify
+        self.escalate = escalate
 
     def register(self, intent: str, handler: Handler) -> Handler:
         self.handlers[intent] = handler
         return handler
 
     def dispatch(self, result: RecognitionResult, context: Any = None) -> Any:
+        if result.action == Action.ESCALATE:
+            if self.escalate:
+                return self.escalate(result, context)
+            if self.fallback:
+                return self.fallback(result, context)
+            raise LookupError("no escalate/fallback handler for action=Action.ESCALATE")
         if result.action in (Action.CLARIFY, Action.CONFIRM) and self.clarify:
             return self.clarify(result, context)
         # Only EXECUTE may run a handler: a FALLBACK/HUMAN result can
@@ -58,6 +66,14 @@ class Dispatcher:
                 intents=[sub], clarify_question=sub.clarify_question,
                 next_state=result.next_state, metadata=result.metadata,
             )
+            if sub.action == Action.ESCALATE:
+                if self.escalate:
+                    outcomes.append((sub, self.escalate(view, context)))
+                elif self.fallback:
+                    outcomes.append((sub, self.fallback(view, context)))
+                else:
+                    raise LookupError("no escalate/fallback handler for action=Action.ESCALATE")
+                break
             if sub.action in (Action.CLARIFY, Action.CONFIRM):
                 if self.clarify:
                     outcomes.append((sub, self.clarify(view, context)))

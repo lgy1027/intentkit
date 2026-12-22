@@ -128,6 +128,7 @@ class Engine:
         state_now_fn: Optional[Callable[[], float]] = None,
         retrieval_min_tools: int = 8,
         coarse_retriever: Optional[Recognizer] = None,
+        escalate_multi: bool = False,
     ):
         if int(retrieval_min_tools) < 1:
             raise ValueError("retrieval_min_tools must be >= 1")
@@ -161,6 +162,7 @@ class Engine:
 
         self.recognizer = recognizer
         self.coarse_retriever = coarse_retriever
+        self.escalate_multi = bool(escalate_multi)
         self.policy = policy or DecisionPolicy()
         self.calibrator = calibrator
         self.now_fn = now_fn or datetime.now
@@ -349,6 +351,7 @@ class Engine:
             state_now_fn=self._state_now_fn,
             retrieval_min_tools=self.retrieval_min_tools,
             coarse_retriever=self.coarse_retriever,
+            escalate_multi=self.escalate_multi,
         )
         space._secret_overridden = state_secret is not _UNSET
         if tool_schemas:
@@ -935,18 +938,62 @@ class Engine:
             return False
 
     def _call_recognizer(self, req: RecognitionRequest, restrict: Optional[list[str]]) -> StageResult:
+        eff_req = req
+        if self.escalate_multi:
+            eff_req = RecognitionRequest(
+                text=req.text, history=req.history, state=req.state,
+                metadata={**req.metadata, "_escalate_multi": True},
+                allowed_intents=req.allowed_intents,
+            )
         if restrict is not None and self._supports_restrict_to(self.recognizer.recognize):
-            return self.recognizer.recognize(req, self.taxonomy, restrict_to=restrict)
-        sub_tax = self._scoped_taxonomy(req, restrict)
-        return self.recognizer.recognize(req, sub_tax)
+            return self.recognizer.recognize(eff_req, self.taxonomy, restrict_to=restrict)
+        sub_tax = self._scoped_taxonomy(eff_req, restrict)
+        return self.recognizer.recognize(eff_req, sub_tax)
 
     async def _call_recognizer_async(self, req: RecognitionRequest, restrict: Optional[list[str]]) -> StageResult:
+        eff_req = req
+        if self.escalate_multi:
+            eff_req = RecognitionRequest(
+                text=req.text, history=req.history, state=req.state,
+                metadata={**req.metadata, "_escalate_multi": True},
+                allowed_intents=req.allowed_intents,
+            )
         if hasattr(self.recognizer, "recognize_async"):
             if restrict is not None and self._supports_restrict_to(self.recognizer.recognize_async):
-                return await self.recognizer.recognize_async(req, self.taxonomy, restrict_to=restrict)
-            sub_tax = self._scoped_taxonomy(req, restrict)
-            return await self.recognizer.recognize_async(req, sub_tax)
+                return await self.recognizer.recognize_async(eff_req, self.taxonomy, restrict_to=restrict)
+            sub_tax = self._scoped_taxonomy(eff_req, restrict)
+            return await self.recognizer.recognize_async(eff_req, sub_tax)
         return await asyncio.to_thread(self._call_recognizer, req, restrict)
+
+    @staticmethod
+    def _build_escalate_result(
+        req: RecognitionRequest,
+        llm_stage: StageResult,
+        coarse_stage: Optional[StageResult],
+        source: str,
+        trace: list[TraceStep],
+    ) -> RecognitionResult:
+        merged: list[Candidate] = [
+            c for c in llm_stage.candidates
+            if c.intent not in (UNKNOWN, NONE_OF_ABOVE) and req.allows(c.intent)
+        ]
+        if coarse_stage is not None:
+            merged.extend(
+                c for c in coarse_stage.candidates
+                if c.intent not in (UNKNOWN, NONE_OF_ABOVE) and req.allows(c.intent)
+            )
+        cands = normalize_candidates(merged)
+        trace.append(TraceStep("step5", f"action=escalate reason=multi_intent candidates={len(cands)}"))
+        return RecognitionResult(
+            intent=None,
+            confidence=cands[0].confidence if cands else 0.0,
+            action=Action.ESCALATE,
+            candidates=cands,
+            next_state={},
+            source=source,
+            trace=trace,
+            metadata={"escalate_reason": "multi_intent"},
+        )
 
     @staticmethod
     def _boost_rule_candidates(
@@ -1057,6 +1104,8 @@ class Engine:
             return self._finalize_backend_stage(req, best_stage, "rule", trace)
         final_top = llm_stage.top()
         backend_src = (final_top.source if final_top and final_top.source else None) or getattr(self.recognizer, "name", "llm")
+        if self.escalate_multi and llm_stage.multi:
+            return self._build_escalate_result(req, llm_stage, coarse_stage, backend_src, trace)
         return self._finalize_backend_stage(req, llm_stage, backend_src, trace)
 
     async def _run_pipeline_async(
@@ -1157,4 +1206,6 @@ class Engine:
             return self._finalize_backend_stage(req, best_stage, "rule", trace)
         final_top = llm_stage.top()
         backend_src = (final_top.source if final_top and final_top.source else None) or getattr(self.recognizer, "name", "llm")
+        if self.escalate_multi and llm_stage.multi:
+            return self._build_escalate_result(req, llm_stage, coarse_stage, backend_src, trace)
         return self._finalize_backend_stage(req, llm_stage, backend_src, trace)

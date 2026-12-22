@@ -7,13 +7,19 @@
 - `intentkit.probe` (residual probe loop)
 - `intentkit.multi` (compound sentence splitting)
 
-## `Engine(...)` Breaking Changes
+## `Engine(...)` & `Action` Breaking Changes
 Removed constructor parameters (`Engine.__init__`):
 - `rule_keyword_direct`
 - `probe_with_backend`
 - `multi_intent`
 - `segment_max_parallel`
 - `residual_probe`
+
+Added constructor option:
+- `escalate_multi: bool = False` — when `True`, Step 4 LLM multi-intent utterances return `Action.ESCALATE` with Top-K `candidates` for the host's slow-path planner (see `docs/MULTI-INTENT.md`). Default `False` preserves prior single-intent host behavior.
+
+Added `Action` enum member:
+- `Action.ESCALATE = "escalate"` — all built-in adapters (`Dispatcher`, `LangGraph`, `MCPServer`, `WSGI`) support it.
 
 `multi_intent` and `residual_probe` on `Engine.recognize(...)` and `Engine.recognize_async(...)` remain accepted as deprecated no-op keyword arguments and are ignored.
 

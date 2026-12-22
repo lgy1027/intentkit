@@ -83,6 +83,8 @@ class StageResult:
     # recognizer.last_trace shared attribute crossed traces between
     # concurrent calls on one engine; there is no shared state now.
     trace: list[TraceStep] = field(default_factory=list)
+    # True when backend detects multiple distinct intents in one utterance.
+    multi: bool = False
 
     def __post_init__(self) -> None:
         self.candidates = normalize_candidates(self.candidates)
@@ -97,6 +99,7 @@ class StageResult:
         if not isinstance(self.trace, list):
             self.trace = []
         self.trace = [t for t in self.trace if isinstance(t, TraceStep)]
+        self.multi = bool(self.multi)
 
     def top(self) -> Candidate | None:
         return self.candidates[0] if self.candidates else None

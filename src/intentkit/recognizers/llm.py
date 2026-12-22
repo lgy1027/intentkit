@@ -893,8 +893,14 @@ class LLMRecognizer:
                 Candidate(UNKNOWN, 0.95, self.name,
                           "no allowed intents")])
         try:
+            sys_prompt = self._with_hints(self._classify_prompt())
+            if isinstance(request.metadata, dict) and request.metadata.get("_escalate_multi"):
+                sys_prompt += (
+                    '\n若用户一句话明确包含多个需要调用不同工具的独立或前后依赖诉求，'
+                    '请额外输出 "multi": true（单意图不输出）。'
+                )
             raw = self._chat_call(
-                self._with_hints(self._classify_prompt()),
+                sys_prompt,
                 self._build_user_prompt(request, taxonomy, restrict_to),
                 "classify")
         except CallBudgetExceeded:
@@ -985,8 +991,14 @@ class LLMRecognizer:
                 Candidate(UNKNOWN, 0.95, self.name,
                           "no allowed intents")])
         try:
+            sys_prompt = self._with_hints(self._classify_prompt())
+            if isinstance(request.metadata, dict) and request.metadata.get("_escalate_multi"):
+                sys_prompt += (
+                    '\n若用户一句话明确包含多个需要调用不同工具的独立或前后依赖诉求，'
+                    '请额外输出 "multi": true（单意图不输出）。'
+                )
             raw = await self._call_async(
-                self._with_hints(self._classify_prompt()),
+                sys_prompt,
                 self._build_user_prompt(request, taxonomy, restrict_to),
                 "classify")
         except CallBudgetExceeded:
@@ -1068,8 +1080,10 @@ class LLMRecognizer:
                     continue
                 if is_scalar(value):
                     slots[key] = value.strip() if isinstance(value, str) else value
-        return StageResult(candidates=candidates, slots=slots,
-                           slots_raw=slots_raw)
+        return StageResult(
+            candidates=candidates, slots=slots,
+            slots_raw=slots_raw, multi=(data.get("multi") is True),
+        )
     # ------------------------------------------- pending adjudication
     def _pending_prompt(self, request, taxonomy, pending) -> str:
         spec = taxonomy.get(pending.get("intent"))

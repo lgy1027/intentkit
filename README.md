@@ -627,8 +627,7 @@ FC 组没有;合成说法、单模型单次运行,数字是量级参考。
 依赖方向单向:适配器 → Engine → 组件 → 契约;离线工具只依赖
 运行时契约,运行时永不 import 工具。Engine 只做编排与输入输出
 封印(1340 行拆到约 700 行),具体职责在组件里;同步/异步共用
-同一份生成器编排(复合拆分/残余探针/队列推进只写一份,两个
-driver 分别用同步/异步单意图管线满足 yield),不会双份漂移。
+同一份六步流水线核心（同步/异步只差异化 I/O 驱动，不设双份队列状态机）。
 
 ```
                     ┌──────────── adapters(可选)────────────┐
@@ -636,9 +635,7 @@ driver 分别用同步/异步单意图管线满足 yield),不会双份漂移。
                     └──────────────────┬─────────────────────┘
                                        ▼
   taxonomy ──► Engine(编排+封印,显式 kwargs 配置)
-                 ├─ context.py    待填槽位/取消/切换/确认
-                 ├─ queue.py      多意图队列推进/序列化
-                 ├─ probe.py      残余探针决策(信号扫描在 multi.py)
+                 ├─ context.py    待填槽位/取消/切换/确认/300s 同意图继承
                  ├─ snapshot.py   不可变快照/原子热更新/回滚
                  ├─ state.py      SessionState v1 + 信封/HMAC/ReplayGuard
                  ├─ slots.py      槽位抽取/校验/grounding
@@ -665,15 +662,12 @@ src/intentkit/
                    写进 metadata 是加载错误)
   taxonomy.py     意图定义加载/校验/导入导出
   engine.py       编排+输入输出封印(组合下列组件)
-  context.py      待填槽位/取消/切换/确认
-  queue.py        多意图队列推进/序列化
-  probe.py        残余探针决策逻辑
+  context.py      待填槽位/取消/切换/确认/300s 同意图槽位继承
   snapshot.py     不可变快照/原子热更新/回滚
   state.py        SessionState 结构/版本 + 信封/签名/ReplayGuard
   policy.py       决策策略(纯函数)
   slots.py        槽位抽取/校验/grounding
   normalize.py    槽位类型规范化/抽取(中文数字/金额/日期时间)
-  multi.py        复合请求拆分+残余信号扫描+段校验
   importer.py     工具清单→意图定义草稿(group/category 透传)
   groups.py       两级路由分组:显式 group + 确定性自动聚类
   recognizers/    base.py 协议 / rule.py / llm.py;plugins/(可选后端)
