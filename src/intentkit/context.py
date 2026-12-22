@@ -65,18 +65,27 @@ def _safe_confidence(value: Any) -> float:
     return v if 0.0 <= v <= 1.0 else DEFAULT_STATE_CONFIDENCE
 
 
+INHERITABLE_TTL_SECONDS = 300.0
+
+
 def collect_inheritable(
     spec: Optional[IntentSpec],
     slots: dict[str, Any],
     prior_state: Optional[dict[str, Any]] = None,
+    now_ts: Optional[float] = None,
 ) -> dict[str, Any]:
     out: dict[str, Any] = {}
-    if isinstance(prior_state, dict) and isinstance(prior_state.get("inheritable_slots"), dict):
-        out.update(prior_state["inheritable_slots"])
-    if spec is not None:
-        for sl in spec.slots:
-            if sl.inheritable and sl.name in slots and slots[sl.name] is not None:
-                out[sl.name] = slots[sl.name]
+    if spec is None:
+        return out
+    if (isinstance(prior_state, dict)
+            and prior_state.get("last_intent") == spec.name
+            and isinstance(prior_state.get("inheritable_slots"), dict)):
+        ts = prior_state.get("inheritable_ts")
+        if now_ts is None or (isinstance(ts, (int, float)) and 0.0 <= (now_ts - float(ts)) <= INHERITABLE_TTL_SECONDS):
+            out.update(prior_state["inheritable_slots"])
+    for sl in spec.slots:
+        if sl.inheritable and sl.name in slots and slots[sl.name] is not None:
+            out[sl.name] = slots[sl.name]
     return out
 
 
@@ -84,8 +93,17 @@ def apply_inheritable(
     spec: IntentSpec,
     slots: dict[str, Any],
     prior_state: Optional[dict[str, Any]] = None,
+    now_ts: Optional[float] = None,
 ) -> tuple[dict[str, Any], list[str]]:
     if not isinstance(prior_state, dict):
+        return slots, []
+    if prior_state.get("last_intent") != spec.name:
+        return slots, []
+    ts = prior_state.get("inheritable_ts")
+    if not isinstance(ts, (int, float)) or now_ts is None:
+        return slots, []
+    age = now_ts - float(ts)
+    if age < 0.0 or age > INHERITABLE_TTL_SECONDS:
         return slots, []
     inh = prior_state.get("inheritable_slots")
     if not isinstance(inh, dict) or not inh:
@@ -126,6 +144,7 @@ def build_result(
     clarify_text: str = "",
     slots_raw: Optional[dict[str, str]] = None,
     slot_sources: Optional[dict[str, Any]] = None,
+    now_ts: Optional[float] = None,
 ) -> RecognitionResult:
     """Assemble a RecognitionResult + clean next_state."""
     intent = spec.name if spec and action not in (Action.FALLBACK, Action.HUMAN) else None
@@ -141,7 +160,11 @@ def build_result(
             if k in (slots or {}) and isinstance(v, dict)
         })
 
-    inh = collect_inheritable(spec, slots, prior_state) if spec and action in (Action.EXECUTE, Action.CONFIRM, Action.CLARIFY) else {}
+    inh = (
+        collect_inheritable(spec, slots, prior_state, now_ts=now_ts)
+        if spec and action in (Action.EXECUTE, Action.CONFIRM, Action.CLARIFY)
+        else {}
+    )
     next_state: dict[str, Any] = {}
     if action == Action.CONFIRM and spec:
         next_state = {
@@ -169,6 +192,8 @@ def build_result(
         }
     if inh and next_state:
         next_state["inheritable_slots"] = inh
+        if now_ts is not None:
+            next_state["inheritable_ts"] = float(now_ts)
 
     meta = dict(metadata or {})
     if merged_sources:
@@ -292,6 +317,7 @@ class ContextHandler:
                 slots=slots, missing=[], question=None, source="context",
                 trace=[TraceStep("context", f"confirmed -> execute {spec.name}")],
                 prior_state=state, clarify_text=request.text, slot_sources=sources,
+                now_ts=self.now_fn().timestamp(),
             )
 
         if reply in ("reject", "cancel"):
@@ -390,6 +416,7 @@ class ContextHandler:
                     trace=[TraceStep("context", f"slots filled -> confirm {spec.name}")],
                     prior_state=state, clarify_text=request.text,
                     slots_raw=new_raw, slot_sources=merged_sources,
+                    now_ts=now.timestamp(),
                 )
             return build_result(
                 spec=spec, confidence=max(conf, 0.9), action=Action.EXECUTE,
@@ -398,6 +425,7 @@ class ContextHandler:
                 trace=[TraceStep("context", f"slots filled -> execute {spec.name}")],
                 prior_state=state, clarify_text=request.text,
                 slots_raw=new_raw, slot_sources=merged_sources,
+                now_ts=now.timestamp(),
             )
 
         attempts = _safe_int(state.get("attempts"), 0) + 1

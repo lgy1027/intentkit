@@ -82,7 +82,7 @@ class SessionState:
         _str_keys = ("active_intent", "awaiting_slot", "origin_text", "clarify_question", "last_intent")
         _dict_keys = ("slots", "pending_confirm", "slot_sources", "inheritable_slots")
         _list_keys = ("missing_slots",)
-        _num_keys = ("attempts", "confidence")
+        _num_keys = ("attempts", "confidence", "inheritable_ts")
         for key in _str_keys:
             if key in context and context[key] is not None and not isinstance(context[key], str):
                 return cls(), f"malformed context {key}"

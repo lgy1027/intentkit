@@ -13,6 +13,7 @@ from __future__ import annotations
 import asyncio
 import contextvars
 import copy
+import inspect
 import threading
 import time
 import warnings
@@ -798,7 +799,8 @@ class Engine:
         slots = {k: v for k, (v, _r, _s) in detailed.items()}
         raw_slots = slot_raw_strings(detailed)
         sources = {k: {"source": "rule", "raw_span": r} for k, (_v, r, _s) in detailed.items()}
-        slots, inherited_names = apply_inheritable(spec, slots, req.state)
+        now = self.now_fn()
+        slots, inherited_names = apply_inheritable(spec, slots, req.state, now_ts=now.timestamp())
         for k in inherited_names:
             sources[k] = {"source": "inherited", "raw_span": str(slots[k])}
         slots = validate_slots(spec, apply_defaults(spec, slots))
@@ -869,6 +871,7 @@ class Engine:
             question=question, source=source, trace=trace,
             prior_state=req.state,
             clarify_text=req.text, slots_raw=slots_raw, slot_sources=slot_sources,
+            now_ts=self.now_fn().timestamp(),
         )
 
     def _finalize_backend_stage(
@@ -898,7 +901,8 @@ class Engine:
                 if k not in slots:
                     slots[k] = v
                     sources[k] = {"source": "llm", "raw_span": req.text}
-        slots, inherited_names = apply_inheritable(spec, slots, req.state)
+        now = self.now_fn()
+        slots, inherited_names = apply_inheritable(spec, slots, req.state, now_ts=now.timestamp())
         for k in inherited_names:
             sources[k] = {"source": "inherited", "raw_span": str(slots[k])}
         slots = validate_slots(spec, apply_defaults(spec, slots))
@@ -919,6 +923,46 @@ class Engine:
             if req.allows(s.name) and (restrict is None or s.name in restrict)
         ]
         return Taxonomy(specs, name=self.taxonomy.name)
+
+    def _supports_restrict_to(self, fn: Any) -> bool:
+        try:
+            return "restrict_to" in inspect.signature(fn).parameters
+        except (TypeError, ValueError):
+            return False
+
+    def _call_recognizer(self, req: RecognitionRequest, restrict: Optional[list[str]]) -> StageResult:
+        if restrict is not None and self._supports_restrict_to(self.recognizer.recognize):
+            return self.recognizer.recognize(req, self.taxonomy, restrict_to=restrict)
+        sub_tax = self._scoped_taxonomy(req, restrict)
+        return self.recognizer.recognize(req, sub_tax)
+
+    async def _call_recognizer_async(self, req: RecognitionRequest, restrict: Optional[list[str]]) -> StageResult:
+        if hasattr(self.recognizer, "recognize_async"):
+            if restrict is not None and self._supports_restrict_to(self.recognizer.recognize_async):
+                return await self.recognizer.recognize_async(req, self.taxonomy, restrict_to=restrict)
+            sub_tax = self._scoped_taxonomy(req, restrict)
+            return await self.recognizer.recognize_async(req, sub_tax)
+        return await asyncio.to_thread(self._call_recognizer, req, restrict)
+
+    @staticmethod
+    def _boost_rule_candidates(
+        req: RecognitionRequest,
+        restrict: list[str],
+        fast_stage: Optional[StageResult],
+        trace: list[TraceStep],
+    ) -> list[str]:
+        if fast_stage is None:
+            return restrict
+        boosted = [
+            c.intent for c in fast_stage.candidates
+            if c.intent not in (UNKNOWN, NONE_OF_ABOVE)
+            and req.allows(c.intent)
+            and c.intent not in restrict
+        ]
+        if boosted:
+            restrict = [*restrict, *boosted]
+            trace.append(TraceStep("step2", f"boosted_by=rule {boosted}"))
+        return restrict
 
     def _run_pipeline(self, req: RecognitionRequest, flat_state: dict[str, Any]) -> RecognitionResult:
         # Step 0: context short-circuit
@@ -971,17 +1015,18 @@ class Engine:
                             top_c.source or "coarse", trace,
                         )
             if coarse_stage.decision in (DIRECT_HIT, GRAY_ZONE):
-                restrict = [c.intent for c in allowed_cands]
+                restrict = self._boost_rule_candidates(
+                    req, [c.intent for c in allowed_cands], fast_stage, trace,
+                )
 
         # Step 4: LLM fallback (or rule/coarse fallback when no LLM)
         if self.recognizer is None:
             best_stage = coarse_stage if (coarse_stage and coarse_stage.candidates) else (fast_stage or StageResult())
             return self._finalize_backend_stage(req, best_stage, "rule", trace)
 
-        sub_tax = self._scoped_taxonomy(req, restrict)
         t0 = time.perf_counter()
         try:
-            llm_stage = self.recognizer.recognize(req, sub_tax)
+            llm_stage = self._call_recognizer(req, restrict)
         except Exception as exc:
             trace.append(TraceStep("llm", f"error ({type(exc).__name__}: {exc}) -> fallback", (time.perf_counter() - t0) * 1000))
             best_stage = coarse_stage if (coarse_stage and coarse_stage.candidates) else (fast_stage or StageResult())
@@ -1001,8 +1046,7 @@ class Engine:
             tail = coarse_stage.answers.get("expand_candidates") or []
             if tail:
                 trace.append(TraceStep("expand", f"expanded=true tail={len(tail)}"))
-                exp_tax = self._scoped_taxonomy(req, list(tail))
-                llm_stage = self.recognizer.recognize(req, exp_tax)
+                llm_stage = self._call_recognizer(req, list(tail))
 
         if not llm_stage.candidates and ((coarse_stage and coarse_stage.candidates) or (fast_stage and fast_stage.candidates)):
             best_stage = coarse_stage if (coarse_stage and coarse_stage.candidates) else fast_stage
@@ -1064,20 +1108,17 @@ class Engine:
                             top_c.source or "coarse", trace,
                         )
             if coarse_stage.decision in (DIRECT_HIT, GRAY_ZONE):
-                restrict = [c.intent for c in allowed_cands]
+                restrict = self._boost_rule_candidates(
+                    req, [c.intent for c in allowed_cands], fast_stage, trace,
+                )
 
         if self.recognizer is None:
             best_stage = coarse_stage if (coarse_stage and coarse_stage.candidates) else (fast_stage or StageResult())
             return self._finalize_backend_stage(req, best_stage, "rule", trace)
 
-        sub_tax = self._scoped_taxonomy(req, restrict)
         t0 = time.perf_counter()
         try:
-            coro = (
-                self.recognizer.recognize_async(req, sub_tax)
-                if hasattr(self.recognizer, "recognize_async")
-                else asyncio.to_thread(self.recognizer.recognize, req, sub_tax)
-            )
+            coro = self._call_recognizer_async(req, restrict)
             llm_stage = await (asyncio.wait_for(coro, timeout=timeout) if timeout else coro)
         except asyncio.TimeoutError:
             trace.append(TraceStep("llm", "timeout -> fast_path fallback", (time.perf_counter() - t0) * 1000))

@@ -127,10 +127,12 @@ class TestContext(unittest.TestCase):
         self.assertEqual(r2.intent, "refund")  # not song="我要退款"
 
     def test_inheritable_slot_carried_across_turns(self):
+        from datetime import datetime, timedelta
+        now = [datetime(2026, 12, 22, 10, 0, 0)]
         tax = Taxonomy([
             IntentSpec(
                 name="query_news", description="查新闻",
-                examples=["查科技新闻"], keywords=["新闻"],
+                examples=["查科技新闻", "还有别的吗"], keywords=["新闻", "别的"],
                 slots=[SlotSpec(name="topic", required=True, inheritable=True,
                                 pattern=r"(科技|财经|体育)", prompt="看哪方面新闻?")],
             ),
@@ -141,14 +143,27 @@ class TestContext(unittest.TestCase):
                                 pattern=r"(科技|财经|体育)", prompt="总结哪方面?")],
             ),
         ])
-        eng = Engine(tax)
+        eng = Engine(tax, now_fn=lambda: now[0])
         r1 = eng.recognize("查科技新闻")
         self.assertEqual(r1.action, Action.EXECUTE)
         self.assertEqual(r1.slots.get("topic"), "科技")
-        r2 = eng.recognize("总结一下", state=r1.next_state)
-        self.assertEqual(r2.intent, "summarize_news")
+        # Same-intent follow-up within 300s inherits topic
+        now[0] += timedelta(seconds=120)
+        r2 = eng.recognize("还有别的吗", state=r1.next_state)
+        self.assertEqual(r2.intent, "query_news")
         self.assertEqual(r2.action, Action.EXECUTE)
         self.assertEqual(r2.slots.get("topic"), "科技")
+        # Cross-intent does NOT inherit by bare slot name
+        r_cross = eng.recognize("总结一下", state=r1.next_state)
+        self.assertEqual(r_cross.intent, "summarize_news")
+        self.assertEqual(r_cross.action, Action.CLARIFY)
+        self.assertNotIn("topic", r_cross.slots)
+        # Same-intent after >300s expires
+        now[0] += timedelta(seconds=301)
+        r3 = eng.recognize("还有别的吗", state=r2.next_state)
+        self.assertEqual(r3.intent, "query_news")
+        self.assertEqual(r3.action, Action.CLARIFY)
+        self.assertNotIn("topic", r3.slots)
 
     def test_confirmation_reply(self):
         state = {"v": 1, "context": {"pending_confirm": {
