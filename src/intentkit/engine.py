@@ -22,6 +22,7 @@ from typing import Any, Callable, Optional, Union
 
 from .context import (
     ContextHandler,
+    PendingFill,
     apply_defaults,
     apply_inheritable,
     build_result,
@@ -742,7 +743,35 @@ class Engine:
 
     # ------------------------------------------------------- 6-step pipeline
     def _step0_context(self, req: RecognitionRequest, flat_state: dict[str, Any]) -> Optional[RecognitionResult]:
-        return self._context.handle(req, flat_state)
+        pending = self._context.handle(req, flat_state)
+        if not isinstance(pending, PendingFill):
+            return pending
+        fill = getattr(self.recognizer, "fill_slots", None)
+        backend = None
+        if pending.targets and fill:
+            try:
+                backend = fill(req, pending.spec, pending.targets)
+            except Exception:
+                backend = ({}, {})
+        return self._context.finish_slot_fill(req, pending, backend)
+
+    async def _step0_context_async(
+        self, req: RecognitionRequest, flat_state: dict[str, Any], timeout: Optional[float],
+    ) -> Optional[RecognitionResult]:
+        pending = self._context.handle(req, flat_state)
+        if not isinstance(pending, PendingFill):
+            return pending
+        fill_async = getattr(self.recognizer, "fill_slots_async", None)
+        fill = getattr(self.recognizer, "fill_slots", None)
+        backend = None
+        if pending.targets and (fill_async or fill):
+            args = (req, pending.spec, pending.targets)
+            try:
+                coro = fill_async(*args) if fill_async else asyncio.to_thread(fill, *args)
+                backend = await asyncio.wait_for(coro, timeout) if timeout else await coro
+            except Exception:
+                backend = ({}, {})
+        return self._context.finish_slot_fill(req, pending, backend)
 
     def _step1_fast_path(self, req: RecognitionRequest, trace: list[TraceStep]) -> Optional[StageResult]:
         if self.fast_path is None:
@@ -1133,7 +1162,7 @@ class Engine:
         flat_state: dict[str, Any],
         timeout: Optional[float],
     ) -> RecognitionResult:
-        ctx_res = self._step0_context(req, flat_state)
+        ctx_res = await self._step0_context_async(req, flat_state, timeout)
         if ctx_res is not None:
             return ctx_res
 

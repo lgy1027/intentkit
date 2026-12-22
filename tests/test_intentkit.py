@@ -210,7 +210,8 @@ class TestCascadeAndLLM(unittest.TestCase):
 
         r = engine.recognize("我的包裹到哪了")    # falls through to LLM
         self.assertEqual(r.intent, "order_status")
-        self.assertEqual(r.slots["order_id"], "C789")
+        self.assertNotIn("order_id", r.slots)  # C789 only occurs in the model response.
+        self.assertEqual(r.action, Action.CLARIFY)
         self.assertEqual(len(calls), 1)
 
     def test_llm_hallucinated_label_dropped(self):
@@ -389,7 +390,8 @@ class TestFourStepFlow(unittest.TestCase):
         self.assertEqual((r.intent, r.source), ("order_status", "llm"))
         self.assertEqual([s.stage for s in r.trace],
                          ["rule", "llm", "step5"])
-        self.assertEqual(r.slots["order_id"], "C789")
+        self.assertNotIn("order_id", r.slots)  # C789 only occurs in the model response.
+        self.assertEqual(r.action, Action.CLARIFY)
 
     def test_rule_only_mode_and_contract_shape(self):
         engine = Engine(make_taxonomy())  # no recognizer -> rule only

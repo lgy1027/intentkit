@@ -1208,8 +1208,17 @@ class LLMRecognizer:
         (Step C 定稿): no intent list, no history, no reselection."""
         declared = {s.name: s for s in spec.slots}
         lines = [f"工具: {spec.name}: "
-                 f"{_clean(spec.description, _MAX_DESCRIPTION)}",
-                 "待抽槽位:"]
+                 f"{_clean(spec.description, _MAX_DESCRIPTION)}"]
+        if request.state.get("clarify_kind") == "slot_fill":
+            awaiting = request.state.get("awaiting_slot")
+            if awaiting in missing:
+                lines.append(f"本轮追问: {awaiting}")
+            lines.append("这是补充回复。提取本轮明确提供的所有待抽槽位，分别取最短完整原文片段。"
+                         "不把整句话当成单个参数，不从新任务或取消请求中取值。")
+            known = [name for name in declared if name not in missing]
+            if known:
+                lines.append("已填槽位（无需重复提取）: " + ", ".join(known))
+        lines.append("待抽槽位:")
         for name in missing:
             slot = declared.get(name)
             if slot is None:

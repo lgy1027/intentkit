@@ -124,14 +124,13 @@ class EngineTypedSlotTest(unittest.TestCase):
         self.assertEqual(r.slots, {"when": "明天"})
         self.assertEqual(r.slots_raw, {})
 
-    def test_normalization_failure_keeps_value_and_traces(self):
+    def test_invalid_typed_value_requires_clarification(self):
         eng = make_engine([SlotSpec(
             name="amount", type="money", required=True,
             pattern=r"(随便|看着给)")])
         r = eng.recognize("做事随便")
-        self.assertEqual(r.slots, {"amount": "随便"})
-        self.assertTrue(any("normalization failed" in t.detail
-                            for t in r.trace))
+        self.assertEqual(r.slots, {})
+        self.assertEqual(r.action.value, "clarify")
 
     def test_multi_turn_typed_fill_normalizes(self):
         eng = make_engine([SlotSpec(name="when", type="datetime",

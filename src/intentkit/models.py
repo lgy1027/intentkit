@@ -85,12 +85,7 @@ class SlotSpec:
     # text; when unset, questions fall back to the intent name.
     display_name: Optional[str] = None
     required: bool = False
-    # Import-time required tiering (Gemini review 2026-12-14): a
-    # declared-required slot marked soft (reason/remark/note-style
-    # fields, or anything carrying a schema default) never blocks
-    # execute/confirm -- it is collected when offered, asked about
-    # never. Hard-required slots (required and not soft) keep the
-    # full clarify/confirm gating; the runtime never bypasses it.
+    # Explicitly non-blocking, or imported with a schema default.
     soft_required: bool = False
     # Schema default from the tool definition, when present. A
     # defaulted slot is non-blocking (soft) and the default is

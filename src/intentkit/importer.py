@@ -61,22 +61,6 @@ def normalize_intent_name(tool_name: str) -> str:
 
 _FORMAT_TYPES = {"date": "date", "date-time": "datetime", "time": "time"}
 
-# Declared-required fields that are explanatory rather than
-# action-defining: imported as soft_required (never block
-# execute/confirm). Import-time tiering only -- the runtime
-# confirm gate is never bypassed for hard-required slots.
-_SOFT_REQUIRED_NAMES = frozenset({
-    "reason", "remark", "remarks", "note", "notes", "comment",
-    "comments", "memo", "explanation",
-})
-_SOFT_REQUIRED_SUFFIXES = ("_reason", "_remark", "_note", "_comment")
-
-
-def _is_soft_required(param: str) -> bool:
-    name = param.lower()
-    return name in _SOFT_REQUIRED_NAMES or name.endswith(
-        _SOFT_REQUIRED_SUFFIXES)
-
 
 def _choice_aliases(prop: dict, enum, description: str) -> dict:
     """Enum code -> surface aliases from schema labels or
@@ -260,11 +244,7 @@ def tool_to_intent(tool: dict) -> IntentSpec:
                 "string; ignored")
             schema_pattern = None
         declared_required = param in required
-        # Required tiering at import: defaulted and explanatory
-        # fields are soft (non-blocking); everything else declared
-        # required stays hard and keeps full clarify/confirm gating.
-        soft = declared_required and (
-            default is not None or _is_soft_required(param))
+        soft = declared_required and default is not None
         slots.append(SlotSpec(
             name=param,
             description=param_desc,

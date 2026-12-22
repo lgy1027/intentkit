@@ -316,7 +316,7 @@ ReplayGuard 消费 nonce。畸形 context（已知键类型不对）整包丢弃
 | `pattern` | | `None` | 正则抽取，一个捕获组（或与槽位同名的命名组）。优先于类型抽取器；加载期做 ReDoS 检查 |
 | `choices` | | `None` | 允许值枚举，抽到的值不在列表内会被拒绝。`type="enum"` 时必填 |
 | `choice_aliases` | | `{}` | 枚举双语别名 `code -> [中文说法]`（如 `annual -> [年假, 年休假]`）。抽取/校验/grounding 一律先归一到 code，LLM prompt 以 `annual(年假)` 对照呈现并要求填 code。importer 解析 schema 标签、enrich 自动生成补齐——Schema 英文枚举与中文说法不一致曾制造大批假 `missing_slots` |
-| `soft_required` | | `false` | 软必填：缺失不阻塞 execute/confirm。importer 把带 `default` 的字段与 `reason`/`remark`/`note` 类说明字段导入为软必填（导入期分级，不在运行态绕确认门控）；决定动作目标与影响范围的核心字段保持硬必填 |
+| `soft_required` | | `false` | 软必填：缺失不阻塞 execute/confirm。导入时只有带显式默认值的必填字段自动设为软必填 |
 | `free_text` | | `false` | 自由文本槽位（歌名、搜索词）：系统明确在等这个槽位时，整句回复就是值 |
 | `prompt` | | `None` | 缺失时追问话术，如"想听什么歌?" |
 
@@ -324,8 +324,7 @@ ReplayGuard 消费 nonce。畸形 context（已知键类型不对）整包丢弃
 `money` / `date` / `time` / `datetime` / `enum` / `boolean`。
 typed 槽位规范化成工具可直接用的值：三百块→300、3.5万→35000、
 明天→ISO 日期、下午三点→`"15:00"`、明天下午三点→`"2026-12-14T15:00"`
-（纯日期输入保留日期粒度，不发明时间）。规范化失败保留原值并写
-trace，不丢槽。相对日期的参考时间用 `Engine(now_fn=...)` 注入
+（纯日期输入保留日期粒度，不发明时间）。规则提取的值无法转换为声明类型时留空，缺少必填参数则追问。相对日期的参考时间用 `Engine(now_fn=...)` 注入
 （默认本地当前时间），评估时固定它保证可复现。typed 槽位无
 `pattern` 时自动获得类型抽取器；`pattern` 优先。细节见
 [SLOT-NORMALIZATION.md](SLOT-NORMALIZATION.md)。
@@ -384,9 +383,7 @@ trace，不丢槽。相对日期的参考时间用 `Engine(now_fn=...)` 注入
 type/format 推断。生成物是草稿：风险默认 `low`，示例/关键词/风险需要
 人工补或走自动 enrichment（§4.2）。导入期做**必填分级**：
 带 `default` 的字段自动降非阻塞（默认值在槽位补全时填入）、
-`reason`/`remark`/`note` 类说明字段标 `soft_required`，
-只有核心字段保持硬必填——工具 schema 里误标的 required 不该
-在运行态堵住确认（§3.2）。枚举的中文标签
+其余必填字段保留工具 Schema 中的 `required` 声明（§3.2）。枚举的中文标签
 （`x-enum-labels`/`enumDescriptions`/描述配对）解析为
 `choice_aliases`。
 

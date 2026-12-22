@@ -271,7 +271,7 @@ engine = Engine(taxonomy, now_fn=lambda: datetime(2026, 12, 13, 9, 0))
 ### 适用边界 / 代价
 
 - 只有声明了 `type` 的槽位会被规范化；纯日期输入保留日期粒度，
-  不发明时间。规范化失败保留原值并写 trace，不丢槽。
+  不发明时间。规则提取的值无法转换为声明类型时留空，缺少必填参数则追问。
 - typed 槽位无 `pattern` 时自动获得类型抽取器，`pattern` 优先；
   工具导入器会从 JSON Schema 的 type / format 推断槽位类型。
 - LLM 后端对 typed 槽位返回 `{"raw": 原话片段, "value": 规范化值}`，
@@ -637,10 +637,8 @@ python3 -m intentkit.adapters.mcp --taxonomy intents.json
   （`enrich_choice_aliases` 可对已 enrich 的 taxonomy 批量补，
   一批一调用）。抽取、校验、后端 grounding 一律先归一到 code；
   LLM prompt 以 `annual(年假)` 对照呈现并要求填 code。
-- **必填槽分级（导入期）**：`reason/remark/note` 类说明字段与
-  带 schema `default` 的字段导入为 `soft_required`，永不阻塞
-  execute/confirm，default 在槽位补全时填入；核心字段保持
-  hard-required，运行态 confirm 门控不绕过。
+- 导入器保留工具声明的必填约束。仅有显式默认值的必填字段自动标记为
+  `soft_required`，在补全时使用默认值。
 - **allowed_intents 白名单**：`recognize(text,
   allowed_intents=[...])`（异步同名；适配器可走
   `metadata["allowed_intents"]`）。按角色/登录态/流程阶段裁剪：

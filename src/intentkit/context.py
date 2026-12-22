@@ -10,6 +10,8 @@ topic-suspend stacks) is deliberately left to the host agent.
 from __future__ import annotations
 
 import re
+from collections import Counter
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Callable, Optional
 
@@ -26,6 +28,7 @@ from .models import (
 from .policy import DecisionPolicy
 from .slots import (
     extract_slots_detailed,
+    ground_backend_slots,
     missing_required,
     validate_slots,
 )
@@ -232,6 +235,7 @@ def build_result(
         action=action,
         slots=dict(slots),
         slots_raw=dict(slots_raw or {}),
+        slot_sources=merged_sources,
         missing_slots=list(missing),
         clarify_question=question,
         candidates=candidates,
@@ -241,6 +245,15 @@ def build_result(
         trace=trace,
         metadata=meta,
     )
+
+
+@dataclass
+class PendingFill:
+    """Per-turn rule matches for one fixed tool, before optional backend IO."""
+    spec: IntentSpec
+    now: datetime
+    detailed: dict[str, tuple[Any, Any, tuple[int, int]]]
+    targets: list[str]
 
 
 class ContextHandler:
@@ -268,6 +281,14 @@ class ContextHandler:
         if self.fast_path is None:
             return None
         stage = self.fast_path.recognize(request, self.taxonomy)
+        # An explicit topic change plus a new rule candidate is enough to
+        # leave slot filling. The normal pipeline still decides the action.
+        if (request.state.get("clarify_kind") == "slot_fill"
+                and text.lstrip().startswith(("另外", "换个话题", "还有件事", "还有一件事"))):
+            top = stage.top()
+            if (top and top.intent != exclude and request.allows(top.intent)
+                    and top.confidence >= self.policy.clarify_threshold):
+                return top.intent
         for c in stage.candidates:
             if c.intent != exclude and c.confidence >= self.topic_switch_threshold and request.allows(c.intent):
                 return c.intent
@@ -277,14 +298,14 @@ class ContextHandler:
         self,
         request: RecognitionRequest,
         state: dict[str, Any],
-    ) -> Optional[RecognitionResult]:
+    ) -> Optional[RecognitionResult | PendingFill]:
         if not state:
             return None
         if isinstance(state.get("pending_confirm"), dict) and state["pending_confirm"]:
             return self._handle_confirm(request, state)
         if isinstance(state.get("active_intent"), str) and state["active_intent"]:
             if state["clarify_kind"] == "slot_fill":
-                return self._handle_slot_fill(request, state)
+                return self._prepare_slot_fill(request, state)
             return self._handle_choice(request, state)
         return None
 
@@ -419,7 +440,9 @@ class ContextHandler:
             now_ts=now.timestamp(),
         )
 
-    def _handle_slot_fill(self, request: RecognitionRequest, state: dict[str, Any]) -> Optional[RecognitionResult]:
+    def _prepare_slot_fill(
+        self, request: RecognitionRequest, state: dict[str, Any],
+    ) -> Optional[RecognitionResult | PendingFill]:
         intent_name = state["active_intent"]
         spec = self.taxonomy.get(intent_name)
         if spec is None or not request.allows(spec.name):
@@ -438,15 +461,46 @@ class ContextHandler:
             return None  # Escape hatch: clear clarify and re-enter pipeline
 
         prior_slots = dict(state.get("slots") or {})
-        if state["awaiting_slot"] not in missing_required(spec, prior_slots):
+        awaiting = state["awaiting_slot"]
+        slot_spec = next((s for s in spec.slots if s.name == awaiting), None)
+        if slot_spec is None or awaiting in prior_slots:
             return build_result(
                 spec=None, confidence=0.0, action=self.policy.fallback_action,
                 candidates=[], slots={}, missing=[], question=None, source="context",
                 trace=[TraceStep("context", "invalid pending slot")],
             )
-        prior_sources = dict(state.get("slot_sources") or {})
         now = self.now_fn()
-        detailed = extract_slots_detailed(spec, request.text, now)
+        detailed = extract_slots_detailed(spec, request.text, now, awaiting_slot=awaiting)
+        # One literal can match multiple fields of the same type (e.g. two dates).
+        # Leave the assignment to the fixed-tool extractor or the next question.
+        counts = Counter(span for _, _, span in detailed.values())
+        # A schema default has no user source and may be replaced by this reply.
+        prior_sources = state.get("slot_sources") or {}
+        fixed = set(prior_slots) - {
+            s.name for s in spec.slots if s.allow_default and s.default is not None
+            and s.name not in prior_sources and prior_slots.get(s.name) == s.default
+        }
+        detailed = {k: item for k, item in detailed.items()
+                    if counts[item[2]] == 1 and k not in fixed}
+        if awaiting in detailed and re.match(
+            r"^(?:查一下|查查|帮我查|帮我找|我要|我想|请帮我)", request.text.strip()
+        ) and not any(label and label in request.text for label in (awaiting, slot_spec.display_name)):
+            detailed.pop(awaiting)
+        targets = [s.name for s in spec.slots if s.name not in fixed and s.name not in detailed]
+        if any(str(raw).strip() == request.text.strip() for _, raw, _ in detailed.values()):
+            targets = []  # An exact rule answer needs no backend call.
+        return PendingFill(spec, now, detailed, targets)
+
+    def finish_slot_fill(
+        self, request: RecognitionRequest, fill: PendingFill,
+        backend: Optional[tuple[dict, dict]] = None,
+    ) -> RecognitionResult:
+        spec, now, detailed = fill.spec, fill.now, fill.detailed
+        state = request.state
+        awaiting = state["awaiting_slot"]
+        slot_spec = next(s for s in spec.slots if s.name == awaiting)
+        prior_slots = state.get("slots") or {}
+        prior_sources = state.get("slot_sources") or {}
         new_slots = {k: v for k, (v, _r, _s) in detailed.items()}
         new_raw = slot_raw_strings(detailed)
         new_sources = {
@@ -454,36 +508,37 @@ class ContextHandler:
             for k, (_v, raw, _span) in detailed.items()
         }
 
-        awaiting = state.get("awaiting_slot")
-        if awaiting and awaiting in new_slots and re.match(
-            r"^(?:查一下|查查|帮我查|帮我找|我要|我想|请帮我)", request.text.strip()
-        ):
-            slot_spec = next((s for s in spec.slots if s.name == awaiting), None)
-            labels = [s for s in (awaiting, slot_spec.display_name if slot_spec else None) if s]
-            if not any(lbl in request.text for lbl in labels):
-                new_slots.pop(awaiting, None)
-                new_raw.pop(awaiting, None)
-                new_sources.pop(awaiting, None)
-
-        if awaiting and awaiting not in new_slots:
-            slot_spec = next((s for s in spec.slots if s.name == awaiting), None)
-            if slot_spec is not None and slot_spec.free_text:
-                val = request.text.strip()
-                # Strip lightweight Chinese filler affixes on free-text clarify replies
-                stripped = val
-                for pfx in ("就选", "就用", "选", "用", "是"):
-                    if stripped.startswith(pfx) and len(stripped) > len(pfx):
-                        stripped = stripped[len(pfx):].strip()
-                        break
-                for sfx in ("吧", "啊", "呀", "呢", "哦"):
-                    if stripped.endswith(sfx) and len(stripped) > len(sfx):
-                        stripped = stripped[:-len(sfx)].strip()
-                        break
-                val = stripped or val
-                if val:
-                    new_slots[awaiting] = val
-                    new_raw[awaiting] = val
-                    new_sources[awaiting] = {"source": "user_clarify", "raw_span": val}
+        if backend is not None:
+            values, raw = backend
+            grounded, fragments, _ = ground_backend_slots(spec, values, raw, request.text, now)
+            for name, value in grounded.items():
+                if name not in fill.targets:
+                    continue
+                new_slots[name] = value
+                fragment = fragments.get(name, value)
+                new_sources[name] = {"source": "llm", "raw_span": fragment}
+                if fragment != value:
+                    new_raw[name] = fragment
+        elif (not new_slots and slot_spec.free_text and not slot_spec.pattern
+              and not re.search(r"[,，;；。\n]", request.text.strip().rstrip("。"))):
+            # Only the rule-only path may use a whole reply. A failed or empty
+            # model fill must never turn a compound sentence into a single value.
+            val = request.text.strip()
+            # Strip lightweight Chinese filler affixes on free-text clarify replies
+            stripped = val
+            for pfx in ("就选", "就用", "选", "用", "是"):
+                if stripped.startswith(pfx) and len(stripped) > len(pfx):
+                    stripped = stripped[len(pfx):].strip()
+                    break
+            for sfx in ("吧", "啊", "呀", "呢", "哦"):
+                if stripped.endswith(sfx) and len(stripped) > len(sfx):
+                    stripped = stripped[:-len(sfx)].strip()
+                    break
+            val = stripped or val
+            if val:
+                new_slots[awaiting] = val
+                new_raw[awaiting] = val
+                new_sources[awaiting] = {"source": "user_clarify", "raw_span": val}
 
         merged = validate_slots(spec, apply_defaults(spec, {**prior_slots, **new_slots}))
         merged_sources = {**prior_sources, **new_sources}
@@ -512,7 +567,8 @@ class ContextHandler:
                 now_ts=now.timestamp(),
             )
 
-        attempts = _safe_int(state.get("attempts"), 0) + 1
+        progress = any(k in merged and merged[k] != prior_slots.get(k) for k in new_slots)
+        attempts = 0 if progress else _safe_int(state.get("attempts"), 0) + 1
         if attempts > self.max_clarify_attempts:
             return build_result(
                 spec=None, confidence=0.0, action=self.policy.fallback_action,

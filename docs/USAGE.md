@@ -271,7 +271,7 @@ len(taxonomy); taxonomy.names(); taxonomy.get("play_music")
 | `description` | str | `""` | 槽位说明，LLM 抽槽时参考 |
 | `display_name` | str | `None` | 给用户看的槽位名，话术里用它，不用内部名 |
 | `required` | bool | `False` | 必填槽缺失 → `clarify` 追问，不 execute |
-| `soft_required` | bool | `False` | 软必填：收集但不阻塞 execute/confirm（reason/note 类、带默认值的字段；导入器自动分级） |
+| `soft_required` | bool | `False` | 软必填：收集但不阻塞 execute/confirm（导入器仅对带默认值的必填字段自动设置） |
 | `default` / `allow_default` | 标量 / bool | `None` / `False` | schema 默认值；`allow_default=False` 时默认值不算已填，必填槽仍追问，不静默用用户没给的值执行（导入器对 schema 声明的默认值设 `True`） |
 | `type` | str | `"string"` | 值类型，见下表；只有声明了 type 的槽位会被规范化 |
 | `pattern` | str | `None` | 正则（一个捕获组，或命名组 = 槽位名）；优先于类型抽取器 |
@@ -283,7 +283,7 @@ len(taxonomy); taxonomy.names(); taxonomy.get("play_music")
 
 槽位类型与规范化（`result.slots` 给规范化值，工具可直接用；
 `result.slots_raw` 给原话片段，只收录被规范化改变的槽位；
-规范化失败保留原值并写 trace，不丢槽）：
+规则提取的值无法转换为声明类型时留空，缺少必填参数则追问）：
 
 | `type` | 规范化示例 | 说明 |
 |---|---|---|
@@ -345,8 +345,7 @@ taxonomy ≥ 16 个意图时先用一份瘦身的分组名单选组，再只带�
 - 描述写清边界：含什么、不含什么、与最像的那个意图怎么分；
 - 示例覆盖口语说法（短说法、长说法、带槽位值、错别字、疑问催促），
   不要只写书面句；
-- 必填槽只放「没有它就没法执行」的参数；说明类字段（reason/note）
-  与带默认值的字段走软必填（`soft_required`），不阻塞执行；
+- 必填槽只放「没有它就没法执行」的参数。可选说明字段应在工具 Schema 中标为可选。
 - 永远有 unknown：评估集里 unknown 样本占两成左右，unknown 召回
   是和准确率同等重要的指标。
 
@@ -651,8 +650,8 @@ taxonomy.save_json("intents.json")
 转换规则：工具名归一化 → 意图名、描述 → 意图描述、必填参数 →
 槽位（从 JSON Schema 的 type / format / enum 推断槽位类型与枚举
 别名，约束与默认值透传）、`tool` 字段引用原工具名、`group` /
-`category` 透传为路由分组。声明必填但带默认值或属说明类字段
-（reason/note 等）自动分级为软必填，不阻塞执行。畸形 schema 不
+`category` 透传为路由分组。仅带默认值的必填字段自动分级为软必填。
+其余字段保留 Schema 的必填约束。畸形 schema 不
 静默丢弃：`required` 里不在 `properties` 的参数仍生成必填槽位，
 所有修复记录在 `spec.metadata[META_IMPORT_WARNINGS]`；工具名
 归一化碰撞或归一化为保留名 `unknown` / 空时报错并指出原始工具名。

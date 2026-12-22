@@ -51,9 +51,8 @@ def check_pattern(pattern: str, owner: str) -> None:
 # be re-sliced into other slots (blind test: plate 沪A12345 ->
 # duration_months=12345, ticket WO9900 -> score=9900). Extraction
 # masks these intervals first; ordinary numbers are only read from
-# the unconsumed residual. A slot that IS the entity (plate/phone/
-# ticket/id-like name, or a pattern matching the whole span) may
-# still claim it.
+# the unconsumed residual. A declared pattern may claim a whole
+# entity. Protected spans never assign a value to a slot.
 _PROTECTED_RES = (
     # mainland plate: province char + letter + 5-6 alnum
     re.compile(r"[京津沪渝冀豫云辽黑湘皖鲁新苏浙赣鄂桂甘晋蒙陕吉闽贵粤青藏川宁琼]"
@@ -63,9 +62,6 @@ _PROTECTED_RES = (
     re.compile(r"(?<![A-Za-z0-9])[A-Za-z]{1,4}-?\d{3,}(?![A-Za-z0-9])"),
     re.compile(r"(?<![A-Za-z0-9])\d{6,}(?![A-Za-z0-9])"),     # long id
 )
-_ENTITY_SLOT_HINT = re.compile(
-    r"(plate|phone|mobile|email|ticket|order|booking|invoice|"
-    r"permit|card|_id$|^id$|_no$|code|account)")
 
 
 def protected_spans(
@@ -126,57 +122,10 @@ def _crosses_alnum_boundary(text: str, span: tuple[int, int]) -> bool:
                 or (after.isascii() and after.isalnum()))
 
 
-# Unit -> slot families allowed to claim "number+unit". A number
-# carrying a unit only fills a slot of the matching family when
-# the spec declares such a slot at all (8个人 -> capacity, never
-# duration_minutes; 包3个月 -> duration_months).
-_UNIT_FAMILIES = (
-    (("分钟", "小时", "秒钟", "秒"),
-     ("duration", "minutes", "hours", "seconds", "length", "time")),
-    (("个月", "月"),
-     ("month", "duration", "term", "valid")),
-    (("天", "日"),
-     ("day", "duration", "valid", "term", "nights")),
-    (("年",),
-     ("year", "duration", "valid", "term")),
-    (("个人", "人", "位"),
-     ("capacity", "attendees", "people", "person", "count",
-      "quantity", "guests", "passengers", "seats")),
-    (("元", "块钱", "块"),
-     ("amount", "fee", "price", "money", "cost", "total", "balance")),
-    (("分",),
-     ("score", "rating", "points", "grade")),
-    (("层", "楼"),
-     ("floor", "level")),
-    (("个", "件", "张", "份", "台", "条", "本", "次"),
-     ("count", "quantity", "number", "amount")),
-)
+# A measure word is evidence for a number, not a mapping to a field.
 _MEASURE_AFTER = re.compile(
     r"^(个人|分钟|小时|个月|秒钟|块钱|人|位|月|天|年|元|块|分|层|楼|"
     r"个|件|张|份|台|条|本|次|岁|号|度|米|公里|斤|克)")
-
-
-def _unit_affinity_ok(spec: IntentSpec, slot, text: str,
-                      span: tuple[int, int]) -> bool:
-    """Reject a number+unit extraction for a slot of the wrong
-    family. Specific units （人/分钟/个月/块/分） mismatch is
-    intrinsic -- 8个人 is never a duration, declared alternative
-    or not. Generic counters （个/件/张） only reject when the
-    spec declares a right-family slot."""
-    tail = text[span[1]:span[1] + 3]
-    for units, family in _UNIT_FAMILIES:
-        hit = next((u for u in units if tail.startswith(u)), None)
-        if hit is None:
-            continue
-        # 分钟 is duration, not score: longest unit wins above.
-        def in_family(s) -> bool:
-            return any(f in s.name for f in family)
-        if in_family(slot):
-            return True
-        if family[0] == "count":
-            return not any(in_family(s) for s in spec.slots)
-        return False
-    return True
 
 
 def _bare_number_ok(spec: IntentSpec, slot, text: str,
@@ -191,18 +140,15 @@ def _bare_number_ok(spec: IntentSpec, slot, text: str,
     if compact == raw:
         return True  # the reply IS the number
     tail = text[span[1]:span[1] + 3]
-    if tail[:1] in ("号", "室", "栋", "楼", "层") and not any(
-            f in slot.name for f in ("room", "floor", "building",
-                                     "level")):
-        return False  # identifier number, not a quantity
+    if tail[:1] in ("号", "室", "栋", "楼", "层"):
+        return False  # Require an explicit pattern for address-like numbers.
     if _MEASURE_AFTER.match(tail):
         return True
     head = text[max(0, span[0] - 6):span[0]]
     if re.search(r"[¥￥$]|买|转|还|交|付|存|取|借|充|缴|换|美元|欧元|日元|港币",
                  head + tail):
         return True
-    labels = [slot.description or "", slot.display_name or "",
-              slot.name]
+    labels = (slot.description, slot.display_name)
     if any(label and len(label) >= 2 and label in head
            for label in labels):
         return True
@@ -248,39 +194,21 @@ def extract_slots_with_spans(
 
 
 def extract_slots_detailed(
-    spec: IntentSpec, text: str, now: Optional[datetime] = None
+    spec: IntentSpec, text: str, now: Optional[datetime] = None,
+    *, awaiting_slot: Optional[str] = None,
 ) -> dict[str, tuple[Any, Any, tuple[int, int]]]:
     """{slot: (normalized_value, raw_fragment, span)}.
 
-    Priority per slot: hand-written pattern, then choices, then the
-    type extractor for typed slots. A pattern hit on a typed slot is
-    normalized; if normalization fails, the type extractor gets a
-    chance to find a well-formed value elsewhere in the text (a loose
-    pattern like ``(下午|晚上)`` capturing only the period word)."""
+    Explicit patterns take precedence. Without a pattern, use declared
+    choices or a type extractor. A parameter name never selects a parser.
+    """
     found: dict[str, tuple[Any, Any, tuple[int, int]]] = {}
     protected = protected_spans(text, now)
     masked = _mask_spans(text, protected)
-    # Protected entities fill their matching entity slot whole
-    # （车牌沪C66666 -> vehicle_plate), never sliced.
-    _entity_kind = (
-        (re.compile(r"plate|license", re.I), _PROTECTED_RES[0]),
-        (re.compile(r"phone|mobile|tel", re.I), _PROTECTED_RES[1]),
-        (re.compile(r"email|mail", re.I), _PROTECTED_RES[2]),
-    )
+    multiple_numbers = sum(s.type in ("number", "integer", "money") for s in spec.slots) > 1
     for slot in spec.slots:
-        for name_re, value_re in _entity_kind:
-            if name_re.search(slot.name):
-                m = value_re.search(text)
-                if m:
-                    found[slot.name] = (m.group(0), m.group(0),
-                                        m.span())
-                break
-    for slot in spec.slots:
-        if slot.name in found:
-            continue
         raw: Optional[str] = None
         span: Optional[tuple[int, int]] = None
-        entity_slot = bool(_ENTITY_SLOT_HINT.search(slot.name))
         if slot.pattern:
             # Schema patterns may be anchored (^...$): extraction
             # searches inside an utterance, so anchors come off
@@ -306,12 +234,7 @@ def extract_slots_detailed(
                     value = m.group(0)
                 if value:
                     raw, span = value.strip(), m.span(group)
-                    # Span masking / anti-slicing: a hit strictly
-                    # inside a protected entity, or cut across an
-                    # alphanumeric boundary, is pollution unless
-                    # this slot IS that entity.
-                    if not entity_slot and (
-                            _inside_protected(span, protected)
+                    if (_inside_protected(span, protected)
                             or _crosses_alnum_boundary(text, span)):
                         raw, span = None, None
                     elif slot.type in ("number", "integer", "money") \
@@ -319,45 +242,19 @@ def extract_slots_detailed(
                             and not re.search(
                                 r"[\u4e00-\u9fffA-Za-z]",
                                 re.sub(r"\([^)]*\)", "", pattern)) \
-                            and (not _unit_affinity_ok(
-                                    spec, slot, text, span)
-                                or not _bare_number_ok(
-                                    spec, slot, text, span, raw)):
+                            and not _bare_number_ok(spec, slot, text, span, raw):
                         # Generic (\d+) patterns get the gates; a
                         # pattern carrying its own literal context
                         # （调到(\d+)) is already specific.
                         raw, span = None, None
-        if raw is None and slot.type == "string" and not slot.choices \
-                and spec.risk == "low":
-            # Description exemplars are declared surface values.
-            # Low-risk only: completing a medium/high intent from
-            # an exemplar would bypass the confidence/confirm
-            # path the gold behaviour expects (activate_scene).
-            # (房间/区域，如客厅、卧室、厨房): deterministic
-            # extraction, same spirit as enum aliases.
-            desc = slot.description or ""
-            if "如" in desc:
-                tail = desc.split("如", 1)[1].strip(" :：'‘’\"")
-                for token in re.split(r"[、,，/；;]", tail):
-                    token = token.strip(" '‘’\"")
-                    if len(token) >= 2 and token in text:
-                        idx = text.find(token)
-                        found[slot.name] = (
-                            token, token, (idx, idx + len(token)))
-                        raw = token
-                        break
-                if raw is not None:
-                    continue
-            # Generic ID token for *_id slots without a pattern
-            # (订单CD789012 -> order_id): pattern-ID category.
-            if _ENTITY_SLOT_HINT.search(slot.name):
-                m = re.search(
-                    r"(?<![A-Za-z0-9])[A-Za-z]{1,4}-?\d{4,}"
-                    r"(?![A-Za-z0-9])", text)
-                if m:
-                    found[slot.name] = (m.group(0), m.group(0),
-                                        m.span())
-                    continue
+        if raw is None and slot.pattern:
+            # A reply may use a relative date while the tool expects ISO text.
+            # Only accept the normalized form if it satisfies the declared pattern.
+            if awaiting_slot and slot.type in ("date", "time", "datetime"):
+                typed = extract_typed(slot.type, text, now)
+                if typed and compile_pattern(slot.pattern).fullmatch(typed[0]):
+                    found[slot.name] = typed
+            continue
         if raw is None and slot.type == "boolean" and sum(
                 1 for s in spec.slots if s.type == "boolean") == 1:
             # Single boolean switch slot (Step C rule extraction):
@@ -407,16 +304,13 @@ def extract_slots_detailed(
             if ok:
                 found[slot.name] = (normalized, raw, span)  # type: ignore[arg-type]
                 continue
-            # Pattern/choice hit that does not normalize: keep it only
-            # if the type extractor cannot do better.
-            typed = _typed_masked(spec, slot, text, masked, now) \
-                if slot.type not in ("string", "enum") else None
-            if typed is not None:
-                found[slot.name] = typed
-            else:
-                found[slot.name] = (raw, raw, span)  # type: ignore[arg-type]
+            # A failed conversion must not satisfy a typed parameter.
             continue
         if slot.type not in ("string", "enum"):
+            # A bare number cannot choose between multiple parameters.
+            if (slot.type in ("number", "integer", "money")
+                    and slot.name != awaiting_slot and multiple_numbers):
+                continue
             typed = _typed_masked(spec, slot, text, masked, now)
             if typed is not None:
                 found[slot.name] = typed
@@ -432,7 +326,7 @@ def extract_slots_detailed(
 def _typed_masked(spec, slot, text, masked, now):
     """Typed extraction on the protected-masked residual for
     numeric slots (date/time slots claim their own spans), plus
-    unit-affinity and bare-number gates."""
+    a bare-number gate."""
     source = masked if slot.type in ("number", "integer", "money") \
         else text
     typed = extract_typed(slot.type, source, now)
@@ -440,8 +334,6 @@ def _typed_masked(spec, slot, text, masked, now):
         return None
     _value, raw, span = typed
     if slot.type in ("number", "integer", "money"):
-        if not _unit_affinity_ok(spec, slot, text, span):
-            return None
         if not _bare_number_ok(spec, slot, text, span, str(raw)):
             return None
     return typed
@@ -651,8 +543,7 @@ def ground_backend_slots(
       text, or when the type extractor finds the same normalized
       value in the text (明天下午三点 -> ISO the model computed).
     - choices slots: validate_slots already enforces membership.
-    - pattern slots: value must appear in the text OR match the
-      slot pattern.
+    - a matching pattern alone is not evidence of a user-provided value.
     - free-text / plain slots: value must appear in the text
       (whitespace-insensitive). Booleans are exempt (no textual form).
     """
@@ -664,12 +555,10 @@ def ground_backend_slots(
         compact = re.sub(r"\s+", "", str(fragment)).lower()
         return bool(compact) and compact in compact_text
 
-    def sliced(slot, fragment: Any) -> bool:
+    def sliced(fragment: Any) -> bool:
         """Backend value cut out of a protected entity / across an
         alphanumeric boundary (score=9900 from WO9900, ticket=工单WO).
-        Entity slots claiming the whole span are exempt."""
-        if _ENTITY_SLOT_HINT.search(slot.name):
-            return False
+        Whole entities are allowed regardless of parameter name."""
         frag = str(fragment).strip()
         if not frag:
             return False
@@ -692,23 +581,10 @@ def ground_backend_slots(
         if slot is None:
             continue
         raw = (backend_raw or {}).get(name)
-        if sliced(slot, raw if raw is not None else value) \
-                or not _constraint_ok(slot, value):
+        if sliced(raw if raw is not None else value) \
+                or not hard_validate_value(slot, value, now):
             dropped.append(name)
             continue
-        # Backend numeric values obey the same unit affinity as
-        # extraction (8个人 is capacity, not duration_minutes).
-        if slot.type in ("number", "integer", "money"):
-            frag = str(raw if raw is not None else value)
-            at = text.find(frag)
-            # Raw may carry its own unit (8个人): judge affinity
-            # on the number inside the fragment, not after it.
-            num = re.search(r"\d+(?:\.\d+)?", frag)
-            if at >= 0 and num is not None and not _unit_affinity_ok(
-                    spec, slot, text,
-                    (at + num.start(), at + num.end())):
-                dropped.append(name)
-                continue
         if raw is not None and in_text(raw):
             if slot.choices:
                 code = slot.canonical_choice(value) \
@@ -718,8 +594,11 @@ def ground_backend_slots(
                 normalized, ok = normalize_value(
                     slot.type, raw, now)
                 kept[name] = normalized if ok else value
-            else:
+            elif in_text(value):
                 kept[name] = value
+            else:
+                dropped.append(name)
+                continue
             kept_raw[name] = raw
             continue
         if isinstance(value, bool) or slot.choices:
@@ -741,9 +620,6 @@ def ground_backend_slots(
                 kept[name] = normalized
                 kept_raw[name] = typed[1]
                 continue
-        if slot.pattern and compile_pattern(slot.pattern).search(str(value)):
-            kept[name] = value
-            continue
         dropped.append(name)
     return kept, kept_raw, dropped
 
