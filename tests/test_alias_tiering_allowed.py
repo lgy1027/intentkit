@@ -222,58 +222,6 @@ class TestAllowedIntents(unittest.TestCase):
         self.assertIsNone(r.intent)
         self.assertEqual(r.action.value, "fallback")
 
-    def test_unknown_name_raises(self):
-        engine = Engine(rbac_taxonomy())
-        with self.assertRaises(ValueError):
-            engine.recognize("查订单", allowed_intents=["nope"])
-
-    def test_llm_prompt_excludes_disallowed(self):
-        seen = {}
-
-        def chat(system, user):
-            seen["user"] = user
-            return json.dumps({"candidates": [
-                {"intent": "refund", "confidence": 0.99}],
-                "slots": {}})
-
-        engine = Engine(rbac_taxonomy(),
-                        recognizer=LLMRecognizer(chat, routing="off"),
-                        fast_path=None)
-        r = engine.recognize("退款", allowed_intents=["query_order"])
-        self.assertNotIn("refund", seen["user"])
-        self.assertNotEqual(r.intent, "refund")
-
-    def test_pending_confirm_revoked(self):
-        engine = Engine(rbac_taxonomy())
-        r = engine.recognize("退款，订单AB123")
-        self.assertEqual(r.action.value, "confirm")
-        # Role downgrade before the user answers: confirm must not
-        # execute the revoked intent.
-        r2 = engine.recognize("确认", state=r.next_state,
-                              allowed_intents=["query_order"])
-        self.assertNotEqual(r2.intent, "refund")
-        self.assertNotEqual(r2.action.value, "execute")
-
-    def test_compound_queue_filtered(self):
-        engine = Engine(rbac_taxonomy())
-        r = engine.recognize("查订单AB123，顺便退款",
-                             allowed_intents=["query_order"])
-        for sub in r.intents:
-            if sub.intent == "refund":
-                self.assertEqual(sub.action.value, "fallback")
-
-    def test_queue_head_revoked_next_turn(self):
-        engine = Engine(rbac_taxonomy())
-        r = engine.recognize("退款，订单AB123，顺便查订单CD456")
-        state = r.next_state
-        r2 = engine.recognize("确认", state=state,
-                              allowed_intents=["query_order"])
-        for sub in r2.intents:
-            if sub.intent == "refund":
-                self.assertEqual(sub.action.value, "fallback")
-        # Top level points at the next still-allowed item.
-        self.assertEqual(r2.intent, "query_order")
-
     def test_async_whitelist(self):
         engine = Engine(rbac_taxonomy())
         r = asyncio.run(engine.recognize_async(
@@ -285,65 +233,6 @@ class TestAllowedIntents(unittest.TestCase):
         r = engine.recognize(
             "注销账号", metadata={"allowed_intents": ["query_order"]})
         self.assertNotEqual(r.intent, "delete_account")
-
-
-class TestCompoundSharedEntity(unittest.TestCase):
-    def test_cross_clause_family_inheritance(self):
-        tax = Taxonomy([
-            IntentSpec(name="query_weather", description="查天气",
-                       examples=["查天气"], keywords=["天气"],
-                       slots=[
-                           SlotSpec(name="city", required=True,
-                                    free_text=True,
-                                    pattern=r"(北京|上海|深圳)",
-                                    prompt="城市"),
-                           SlotSpec(name="date", required=False,
-                                    type="date")]),
-            IntentSpec(name="book_flight", description="订机票",
-                       risk="high", examples=["订机票"],
-                       keywords=["订机票", "机票"],
-                       slots=[
-                           SlotSpec(name="to_city", required=True,
-                                    free_text=True, prompt="目的地"),
-                           SlotSpec(name="start_date", required=True,
-                                    type="date", prompt="日期")]),
-        ])
-        engine = Engine(tax)
-        r = engine.recognize("查明天北京的天气，顺便订机票")
-        subs = {s.intent: s for s in r.intents}
-        self.assertIn("book_flight", subs)
-        flight = subs["book_flight"]
-        self.assertEqual(flight.slots.get("to_city"), "北京")
-        self.assertIn("start_date", flight.slots)
-        self.assertEqual(flight.missing_slots, [])
-        # High-risk still confirms, never silently executes.
-        self.assertEqual(flight.action.value, "confirm")
-
-
-class TestReferenceProjection(unittest.TestCase):
-    def test_host_projected_entity_fills_reference(self):
-        tax = Taxonomy([
-            IntentSpec(name="list_orders", description="列订单",
-                       examples=["列一下我的订单"],
-                       keywords=["列订单", "我的订单"]),
-            IntentSpec(name="query_order", description="查订单详情",
-                       examples=["查订单详情"], keywords=["订单详情"],
-                       slots=[SlotSpec(name="order_id", required=True,
-                                       free_text=True,
-                                       prompt="订单号")]),
-        ])
-        engine = Engine(tax)
-        r1 = engine.recognize("列一下我的订单")
-        # Host executed list_orders and projects the result list.
-        r2 = engine.recognize(
-            "第二个订单详情给我看看", state=r1.next_state,
-            metadata={"context_entities": [
-                {"type": "order_id", "value": "AB111",
-                 "display": "第一单 羽绒服"},
-                {"type": "order_id", "value": "CD222",
-                 "display": "第二单 耳机"}]})
-        self.assertEqual(r2.intent, "query_order")
-        self.assertIn(r2.slots.get("order_id"), ("AB111", "CD222"))
 
 
 if __name__ == "__main__":

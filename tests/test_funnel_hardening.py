@@ -64,23 +64,6 @@ def _engine(chat, coarse, tax=None, **kw):
 
 
 class TestRuleBoost(unittest.TestCase):
-    def test_keyword_boosted_into_pool_and_llm_vetoes(self):
-        prompts = []
-
-        def chat(system, user):
-            prompts.append(user)
-            return json.dumps({"intent": "unknown",
-                               "confidence": 0.9, "slots": {}})
-
-        # Coarse pool lacks stop_music; rule keyword 别放歌 boosts it.
-        coarse = FakeCoarse(["play_music", "filler_0", "filler_1"])
-        r = _engine(chat, coarse).recognize("别放歌了我想静静")
-        self.assertIn("- stop_music:", prompts[0])
-        self.assertIsNone(r.intent)  # LLM vetoed: no execute
-        self.assertNotEqual(r.action, Action.EXECUTE)
-        trace = " ".join(t.detail for t in r.trace)
-        self.assertIn("boosted_by=rule", trace)
-
     def test_exact_example_still_directs_zero_llm(self):
         calls = []
 

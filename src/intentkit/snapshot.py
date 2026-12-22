@@ -214,8 +214,6 @@ class NamespaceSnapshot:
     feedback_examples: Mapping[str, tuple[str, ...]] = field(
         default_factory=dict)
     context: Any = None
-    queue: Any = None
-    residual: Any = None
     created_at: float = field(default_factory=time.time)
     # Intents added by the reload that installed this snapshot
     # (empty on initial load): uncalibrated new tools must not

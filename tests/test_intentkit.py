@@ -126,6 +126,30 @@ class TestContext(unittest.TestCase):
         r2 = self.engine.recognize("我要退款", state=r1.next_state)
         self.assertEqual(r2.intent, "refund")  # not song="我要退款"
 
+    def test_inheritable_slot_carried_across_turns(self):
+        tax = Taxonomy([
+            IntentSpec(
+                name="query_news", description="查新闻",
+                examples=["查科技新闻"], keywords=["新闻"],
+                slots=[SlotSpec(name="topic", required=True, inheritable=True,
+                                pattern=r"(科技|财经|体育)", prompt="看哪方面新闻?")],
+            ),
+            IntentSpec(
+                name="summarize_news", description="总结新闻",
+                examples=["总结一下"], keywords=["总结"],
+                slots=[SlotSpec(name="topic", required=True, inheritable=True,
+                                pattern=r"(科技|财经|体育)", prompt="总结哪方面?")],
+            ),
+        ])
+        eng = Engine(tax)
+        r1 = eng.recognize("查科技新闻")
+        self.assertEqual(r1.action, Action.EXECUTE)
+        self.assertEqual(r1.slots.get("topic"), "科技")
+        r2 = eng.recognize("总结一下", state=r1.next_state)
+        self.assertEqual(r2.intent, "summarize_news")
+        self.assertEqual(r2.action, Action.EXECUTE)
+        self.assertEqual(r2.slots.get("topic"), "科技")
+
     def test_confirmation_reply(self):
         state = {"v": 1, "context": {"pending_confirm": {
             "intent": "refund", "slots": {"order_id": "A123"}}}}

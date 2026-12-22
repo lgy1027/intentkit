@@ -58,7 +58,6 @@ from typing import Awaitable, Callable, Iterator, Optional
 
 from ..groups import IntentGroup, resolve_groups
 from ..models import Candidate, RecognitionRequest, TraceStep
-from ..multi import request_like
 from ..slots import is_scalar
 from ..taxonomy import NONE_OF_ABOVE, UNKNOWN, Taxonomy
 from .base import StageResult
@@ -661,7 +660,7 @@ class LLMRecognizer:
         with one, unknown may be a misroute and the full prompt
         still runs."""
         text = request.text or ""
-        if request_like(text) or _EXPLICIT_ACTION.search(text):
+        if _EXPLICIT_ACTION.search(text):
             return True
         lowered = text.lower()
         for spec in taxonomy.all():

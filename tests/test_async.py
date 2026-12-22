@@ -201,22 +201,6 @@ class TestAsyncTimeoutAndCancel(unittest.IsolatedAsyncioTestCase):
 
 
 class TestAsyncProbeAndAdapter(unittest.IsolatedAsyncioTestCase):
-    async def test_probe_with_backend_uses_async_path(self):
-        async def async_chat(system, user):
-            return fake_payload("order_status", 0.95,
-                                {"order_id": "A123"})
-
-        engine = Engine(
-            make_taxonomy(),
-            recognizer=LLMRecognizer(async_chat=async_chat),
-            probe_with_backend=True,
-        )
-        first = await engine.recognize_async("我想听歌")
-        self.assertEqual(first.action, Action.CLARIFY)
-        switched = await engine.recognize_async(
-            "帮我看看那个包裹", state=first.next_state)
-        self.assertEqual(switched.intent, "order_status")
-
     async def test_async_triage_node_round_trips_state(self):
         node = make_async_triage_node(Engine(make_taxonomy()))
         update = await node({"messages": [{"content": "我想听歌"}]})

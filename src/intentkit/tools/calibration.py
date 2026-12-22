@@ -88,7 +88,7 @@ class PlattCalibrator:
         return _sigmoid(self.a * _logit(confidence) + self.b)
 
     def applies_to(self, candidate: Candidate) -> bool:
-        if candidate.source == "state":
+        if candidate.source in ("state", "context"):
             return False  # context hard-coded scores are not backend scores
         return self.sources is None or candidate.source in self.sources
 
@@ -187,7 +187,7 @@ def _collect(engine, examples):
         if result.intent is None:
             coverage["dropped_no_prediction"] += 1
             continue
-        if result.source == "state":
+        if result.source in ("state", "context"):
             # Confirm replies / slot fills carry hard-coded confidences
             # (0.95/0.98), not backend scores -- never fit on them.
             coverage["dropped_context"] += 1

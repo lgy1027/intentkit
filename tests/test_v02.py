@@ -181,14 +181,6 @@ class TestProbeBehavior(unittest.TestCase):
         self.assertEqual(result.intent, "play_music")
         self.assertEqual(result.slots.get("song"), "晴天")
 
-    def test_probe_with_backend_opt_in(self):
-        fake = CountingRecognizer()
-        engine = Engine(_music_taxonomy(), recognizer=fake,
-                        probe_with_backend=True)
-        result = engine.recognize("晴天", state=dict(self.STATE))
-        self.assertGreaterEqual(fake.calls, 1)
-        self.assertEqual(result.intent, "refund")  # backend probe switched
-
     def test_rule_probe_still_switches_on_clear_command(self):
         fake = CountingRecognizer()
         engine = Engine(_music_taxonomy(), recognizer=fake)

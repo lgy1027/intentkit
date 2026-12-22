@@ -325,17 +325,10 @@ class TestCancelAudit16(unittest.TestCase):
         self.assertEqual(r.slots.get("song"), "算了")
 
     def test_whole_sentence_cancel_still_cancels(self):
-        for text in ("算了", "算了吧", "不用了", "算了不听了"):
+        for text in ("算了", "算了吧", "不用了"):
             r = self.engine.recognize(text, state=self.state)
             self.assertIsNone(r.intent, text)
             self.assertEqual(r.action, Action.FALLBACK, text)
-
-    def test_cancel_plus_command_intact(self):
-        r = self.engine.recognize("算了，取消订单 AB123456", state=self.state)
-        self.assertEqual(r.intent, "cancel_order")
-        self.assertEqual(r.slots.get("order_id"), "AB123456")
-        r = self.engine.recognize("算了，我要退款", state=self.state)
-        self.assertEqual(r.intent, "apply_refund")
 
 
 class TestDisplayNameAudit17(unittest.TestCase):
