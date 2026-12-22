@@ -191,7 +191,7 @@ recognizer/`chat_fn` 本身线程安全。
   "clarify_question": "想听什么歌?",
   "source": "llm",
   "next_state": {"v": 1,
-                 "context": {"active_intent": "play_music", "slots": {},
+                 "context": {"clarify_kind": "slot_fill", "active_intent": "play_music", "slots": {},
                              "awaiting_slot": "song", "attempts": 0}},
   "trace": [{"stage": "llm", "detail": "top=play_music conf=0.930",
              "latency_ms": 412.0}],
@@ -426,7 +426,7 @@ type/format 推断。生成物是草稿：风险默认 `low`，示例/关键词/
 ```
 1. 上下文检查（不调用主后端）
    ├─ 待确认？ "好"→execute，"算了"→取消（拒绝只取消该项）
-   ├─ 待澄清？ "第二个"/"就订第一家"选候选，或槽位值补齐 top 候选
+   ├─ 待澄清？按 clarify_kind 处理选项、意图确认或补槽
    ├─ 待填槽位？ 先判断是填槽、取消，还是切换新意图
    ├─ 改口/指代？ 继承上一意图+槽位，只更新变更槽
    └─ 取消词？ 清空状态走 fallback
@@ -687,9 +687,10 @@ GC。同 ns 的 reload/rollback 持 per-ns 写锁串行化。
 | 状态 | state 标志 | 含义 |
 |---|---|---|
 | 空闲 | `{}` 或只有 `last_*` | 无进行中流程；`last_intent`/`last_slots` 是上一已执行意图，供改口/指代继承 |
-| 补槽中 | `active_intent` + `slots` + `awaiting_slot` + `attempts` | 意图已定、缺必填槽位，已追问，等用户补 |
+| 补槽中 | `clarify_kind=slot_fill` + `active_intent` + `slots` + `awaiting_slot` + `attempts` | 意图已定、缺必填槽位，已追问，等用户补 |
 | 待确认 | `pending_confirm: {intent, slots, confidence}` | 高风险动作已组装，等用户点头 |
-| 待澄清 | `pending_clarify: {candidates, text}` | top1/top2 歧义已追问，等用户选；若 top 候选还缺槽，同时带补槽状态，槽位值答复也能接住 |
+| 待消歧 | `clarify_kind=disambiguation` + `clarify_options` | 等待明确选择，再检查所选意图的必填槽和风险 |
+| 待核实意图 | `clarify_kind=intent_confirmation` | 用户否定则终止，含糊回复继续追问 |
 | 挂起 | `suspended: {...}` | 话题切换时被挂起的补槽/确认流程，可恢复；最多携带两轮，过期丢弃 |
 | 队列中 | `queue: {...}`（独立命名空间） | 复合请求进行中：剩余子意图 + 当前项的单意图流程状态 + 已完成 id |
 

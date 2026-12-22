@@ -749,7 +749,7 @@ intentkit lint intents.json --json   # 结构化输出，给 CI 用
 
 ```json
 {"text": "晴天", "intent": "play_music", "slots": {"song": "晴天"},
-"state": {"v": 1, "context": {"active_intent": "play_music",
+"state": {"v": 1, "context": {"clarify_kind": "slot_fill", "active_intent": "play_music",
 "awaiting_slot": "song"}}}
 {"text": "今天天气怎么样", "intent": null}
 ```

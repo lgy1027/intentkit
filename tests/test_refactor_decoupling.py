@@ -144,7 +144,7 @@ class StateVersionTest(unittest.TestCase):
     def test_unversioned_flat_state_discarded(self):
         engine = Engine(voice_taxonomy())
         flat = {
-            "active_intent": "play_music",
+            "clarify_kind": "slot_fill", "active_intent": "play_music",
             "awaiting_slot": "song",
             "slots": {},
             "attempts": 0,
@@ -171,7 +171,7 @@ class StateVersionTest(unittest.TestCase):
         engine = Engine(voice_taxonomy())
         state = {
             "v": 1,
-            "context": {"active_intent": "play_music",
+            "context": {"clarify_kind": "slot_fill", "active_intent": "play_music",
                         "awaiting_slot": "song", "slots": {},
                         "attempts": 0, "confidence": 0.9},
             "awaiting_slot": "city",  # flat mirror shape: not accepted

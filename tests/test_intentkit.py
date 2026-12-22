@@ -79,7 +79,7 @@ class TestRuleStage(unittest.TestCase):
     def test_slot_inheritance(self):
         r = self.engine.recognize(
             "明天吧",
-            state={"v": 1, "context": {"active_intent": "book_flight", "slots": {"city": "北京"}}},
+            state={"v": 1, "context": {"clarify_kind": "slot_fill", "active_intent": "book_flight", "awaiting_slot": "date", "slots": {"city": "北京"}}},
         )
         self.assertEqual(r.intent, "book_flight")
         self.assertEqual(r.action, Action.EXECUTE)
@@ -177,7 +177,7 @@ class TestContext(unittest.TestCase):
     def test_clarify_attempts_capped(self):
         # Awaiting a structured slot the user never provides
         state = {"v": 1, "context": {
-            "active_intent": "order_status", "slots": {},
+            "clarify_kind": "slot_fill", "active_intent": "order_status", "slots": {},
             "awaiting_slot": "order_id", "attempts": 0}}
         r = self.engine.recognize("嗯嗯", state=state)
         self.assertEqual(r.action, Action.CLARIFY)
@@ -418,7 +418,7 @@ class TestEvaluateAndReferenceScenario(unittest.TestCase):
             {"text": "查订单 A123", "intent": "order_status",
              "slots": {"order_id": "A123"}, "action": "execute"},
             {"text": "晴天", "intent": "play_music", "slots": {"song": "晴天"},
-             "state": {"v": 1, "context": {"active_intent": "play_music", "awaiting_slot": "song"}}},
+             "state": {"v": 1, "context": {"clarify_kind": "slot_fill", "active_intent": "play_music", "awaiting_slot": "song"}}},
             {"text": "讲笑话", "intent": None},
             {"text": "我要退款", "intent": "order_status"},  # deliberate error
         ])
@@ -515,6 +515,11 @@ class TestEscalateMulti(unittest.TestCase):
         self.assertEqual(d_esc.dispatch(res), ("esc", ["t1", "t2"]))
         d_fb = Dispatcher(fallback=lambda r, c: "fb")
         self.assertEqual(d_fb.dispatch(res), "fb")
+
+        [(sub, outcome)] = d_esc.dispatch_all(res)
+        self.assertEqual(sub.action, Action.ESCALATE)
+        self.assertEqual(outcome, ("esc", ["t1", "t2"]))
+        self.assertEqual(d_fb.dispatch_all(res)[0][1], "fb")
 
         # 2. LangGraph
         node = make_triage_node(eng)

@@ -34,7 +34,7 @@ def taxonomy():
 
 # v0.3-issued state: v1 shape, no envelope keys.
 V03_STATE = {"v": 1, "context": {
-    "active_intent": "play_music", "slots": {},
+    "clarify_kind": "slot_fill", "active_intent": "play_music", "slots": {},
     "awaiting_slot": "song", "attempts": 0}}
 
 

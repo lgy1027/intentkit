@@ -76,7 +76,7 @@ GLiNER 灰区消歧实测淘汰(CPU 延迟约 7s、增量内存约 734MB,
   "clarify_question": "想听什么歌?",
   "candidates": [{"intent": "play_music", "confidence": 0.93, "source": "llm"}],
   "next_state": {"v": 1,
-                 "context": {"active_intent": "play_music", "slots": {},
+                 "context": {"clarify_kind": "slot_fill", "active_intent": "play_music", "slots": {},
                              "awaiting_slot": "song", "attempts": 0}},
   "trace": [{"stage": "rule", "latency_ms": 0.03}]
 }
@@ -348,7 +348,7 @@ result = await engine.recognize_async("晴天", state=result.next_state,
 
 ```json
 {"text": "晴天", "intent": "play_music", "slots": {"song": "晴天"},
- "state": {"v": 1, "context": {"active_intent": "play_music",
+ "state": {"v": 1, "context": {"clarify_kind": "slot_fill", "active_intent": "play_music",
                                "awaiting_slot": "song"}}}
 ```
 

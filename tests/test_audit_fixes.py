@@ -177,7 +177,7 @@ class TestSlotFillReentersPolicy(unittest.TestCase):
         # Backend guessed refund at 0.46 and asked for the order id;
         # filling it must not become a silent execute.
         state = {"v": 1, "context": {
-            "active_intent": "apply_refund", "slots": {},
+            "clarify_kind": "slot_fill", "active_intent": "apply_refund", "slots": {},
             "awaiting_slot": "order_id", "attempts": 0,
             "confidence": 0.46}}
         r = self.engine.recognize("AB123456", state=state)
@@ -185,7 +185,7 @@ class TestSlotFillReentersPolicy(unittest.TestCase):
 
     def test_low_risk_fill_still_executes(self):
         state = {"v": 1, "context": {
-            "active_intent": "query_order", "slots": {},
+            "clarify_kind": "slot_fill", "active_intent": "query_order", "slots": {},
             "awaiting_slot": "order_id", "attempts": 0,
             "confidence": 0.9}}
         r = self.engine.recognize("AB123456", state=state)
@@ -198,7 +198,7 @@ class TestStructuredFillHijack(unittest.TestCase):
     def setUp(self):
         self.engine = Engine(make_taxonomy())
         self.state = {"v": 1, "context": {
-            "active_intent": "apply_refund", "slots": {},
+            "clarify_kind": "slot_fill", "active_intent": "apply_refund", "slots": {},
             "awaiting_slot": "order_id", "attempts": 0,
             "confidence": 0.9}}
 
@@ -211,7 +211,7 @@ class TestStructuredFillHijack(unittest.TestCase):
         ])
         engine = Engine(tax)
         state = {"v": 1, "context": {
-            "active_intent": "refund", "slots": {},
+            "clarify_kind": "slot_fill", "active_intent": "refund", "slots": {},
             "awaiting_slot": "order_id", "attempts": 0}}
         r = engine.recognize("查一下123456号航班", state=state)
         self.assertNotEqual(r.action, Action.EXECUTE)
@@ -475,9 +475,9 @@ class TestInputValidation(unittest.TestCase):
 
     def test_bad_state_contents(self):
         for context in (
-            {"active_intent": "query_order", "slots": "junk",
+            {"clarify_kind": "slot_fill", "active_intent": "query_order", "slots": "junk",
              "awaiting_slot": "order_id", "attempts": "x"},
-            {"active_intent": "query_order", "slots": {},
+            {"clarify_kind": "slot_fill", "active_intent": "query_order", "slots": {},
              "awaiting_slot": 42, "attempts": [1]},
             {"pending_confirm": "junk"},
             {"pending_clarify": {"candidates": "junk"}},

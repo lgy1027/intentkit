@@ -243,7 +243,7 @@ else:                                        # fallback
                "clarify_question": "想听什么歌?",
                "depends_on": null, "pending_slots": []}],
   "source": "llm",
-  "next_state": {"v": 1, "context": {"active_intent": "play_music",
+  "next_state": {"v": 1, "context": {"clarify_kind": "slot_fill", "active_intent": "play_music",
                  "slots": {}, "awaiting_slot": "song", "attempts": 0}},
   "trace": [{"stage": "rule", "detail": "...", "latency_ms": 0.03}],
   "metadata": {}

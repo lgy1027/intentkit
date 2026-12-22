@@ -77,10 +77,19 @@ while True:
 | 值 | 含义 | 做什么 |
 |---|---|---|
 | `execute` | 置信足够、槽位齐全 | 用 `slots` 填工具参数执行。**只有它能调工具** |
-| `clarify` | 歧义或缺槽 | 发 `clarify_question`，下一轮回复带 state 再识别 |
-| `confirm` | 听懂但高风险 | 发确认问题；下一轮「好/算了」框架自己解析 |
+| `clarify` | 歧义、意图待核实或缺槽 | 发 `clarify_question`，下一轮回复带 state 再识别 |
+| `confirm` | 听懂但高风险 | 发确认问题；下一轮「确认/算了」框架自己解析 |
 | `fallback` | unknown / 低置信 | 通用 LLM 或引导换说法。**不要凭 `intent` 执行** |
 | `human` | 转人工 | text/intent/slots/历史交坐席 |
+| `escalate` | 多意图请求 | 交给宿主规划器，`dispatch_all()` 与 `dispatch()` 均保留候选列表 |
+
+`clarify` 返回的 `next_state.context` 必须包含 `clarify_kind`。宿主应原样回传状态。缺失或无效的类型会使状态被重置。
+
+- `disambiguation` 保存两个有序的 `clarify_options`。用户可以回复“第二个”、意图名或显示名。选择后仍需补齐必填槽并通过风险确认。
+- `intent_confirmation` 等待用户肯定或否定当前意图。否定会终止本次请求，含糊回复会再次追问，超过次数上限后回退。
+- `slot_fill` 通过 `awaiting_slot` 指定待补的必填槽。
+
+同步和异步识别在主后端异常时均对已有候选重新决策。若后端已返回 `none_of_above`，扩展调用异常或超时会直接回退，避免执行已被排除的候选。
 
 ---
 

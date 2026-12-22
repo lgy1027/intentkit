@@ -4,6 +4,7 @@ import copy
 import unittest
 
 from intentkit import Engine, InMemoryReplayGuard, IntentSpec, SlotSpec, Taxonomy
+from intentkit.adapters import Dispatcher
 from intentkit.models import Action
 from intentkit.state import schema_hash
 
@@ -131,6 +132,15 @@ class StateEnvelopeTest(unittest.TestCase):
         self.assertEqual(r2.action, Action.FALLBACK)
         self.assertTrue(r2.metadata.get("replay_blocked"))
         self.assertEqual(r2.next_state, {})
+        calls = []
+        dispatcher = Dispatcher({"apply_refund": lambda r, _: calls.append(r.slots)},
+                                fallback=lambda r, _: "blocked")
+        dispatcher.dispatch_all(r1)
+        self.assertEqual(dispatcher.dispatch(r2), "blocked")
+        [(sub, outcome)] = dispatcher.dispatch_all(r2)
+        self.assertEqual((sub.action, sub.intent, sub.slots), (Action.FALLBACK, None, {}))
+        self.assertEqual(outcome, "blocked")
+        self.assertEqual(calls, [{"order_id": "AB123456"}])
         # Low-risk flow: no pending confirm, replaying its state is
         # not a confirm->execute transition and is unaffected.
         low = engine.recognize("播放音乐")

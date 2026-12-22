@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from typing import Any, Callable, Optional
 
-from ..models import Action, RecognitionResult
+from ..models import Action, RecognitionResult, SubIntentResult
 
 Handler = Callable[[RecognitionResult, Any], Any]
 
@@ -57,6 +57,17 @@ class Dispatcher:
         the queue state); FALLBACK items go to the fallback handler as
         explicit unfulfilled requests and dispatch continues past them.
         Single-intent results behave like dispatch()."""
+        if len(result.intents) <= 1 or result.action == Action.ESCALATE:
+            if result.intents and result.intents[0].action == result.action:
+                sub = result.intents[0]
+            else:
+                sub = SubIntentResult(
+                    id="turn-1", action=result.action, intent=result.intent,
+                    confidence=result.confidence, slots=result.slots, slots_raw=result.slots_raw,
+                    slot_sources=result.slot_sources, missing_slots=result.missing_slots,
+                    clarify_question=result.clarify_question,
+                )
+            return [(sub, self.dispatch(result, context))]
         outcomes = []
         for sub in result.intents or []:
             view = RecognitionResult(
@@ -64,26 +75,10 @@ class Dispatcher:
                 action=sub.action, slots=sub.slots,
                 slots_raw=sub.slots_raw, missing_slots=sub.missing_slots,
                 intents=[sub], clarify_question=sub.clarify_question,
+                candidates=result.candidates, slot_sources=sub.slot_sources,
                 next_state=result.next_state, metadata=result.metadata,
             )
-            if sub.action == Action.ESCALATE:
-                if self.escalate:
-                    outcomes.append((sub, self.escalate(view, context)))
-                elif self.fallback:
-                    outcomes.append((sub, self.fallback(view, context)))
-                else:
-                    raise LookupError("no escalate/fallback handler for action=Action.ESCALATE")
+            outcomes.append((sub, self.dispatch(view, context)))
+            if sub.action in (Action.ESCALATE, Action.CLARIFY, Action.CONFIRM):
                 break
-            if sub.action in (Action.CLARIFY, Action.CONFIRM):
-                if self.clarify:
-                    outcomes.append((sub, self.clarify(view, context)))
-                break
-            if sub.action == Action.EXECUTE and sub.intent \
-                    and sub.intent in self.handlers:
-                outcomes.append((sub, self.handlers[sub.intent](view, context)))
-            elif self.fallback:
-                outcomes.append((sub, self.fallback(view, context)))
-            else:
-                raise LookupError(
-                    f"no handler for intent={sub.intent!r} action={sub.action}")
         return outcomes

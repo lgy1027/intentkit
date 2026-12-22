@@ -170,7 +170,7 @@ def _music_taxonomy():
 
 
 class TestProbeBehavior(unittest.TestCase):
-    STATE = {"v": 1, "context": {"active_intent": "play_music",
+    STATE = {"v": 1, "context": {"clarify_kind": "slot_fill", "active_intent": "play_music",
              "slots": {}, "awaiting_slot": "song", "attempts": 0}}
 
     def test_default_probe_is_rule_only(self):

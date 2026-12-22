@@ -67,7 +67,7 @@
   "missing_slots": ["song"],
   "clarify_question": "想听什么歌?",
   "candidates": [{"intent": "play_music", "confidence": 0.93, "source": "llm"}],
-  "next_state": {"v": 1, "context": {"active_intent": "play_music",
+  "next_state": {"v": 1, "context": {"clarify_kind": "slot_fill", "active_intent": "play_music",
                  "slots": {}, "awaiting_slot": "song", "attempts": 0}},
   "trace": [{"stage": "llm", "latency_ms": 412}]
 }
@@ -87,7 +87,7 @@
 
 ```json
 // 收集槽位中
-{"v": 1, "context": {"active_intent": "play_music",
+{"v": 1, "context": {"clarify_kind": "slot_fill", "active_intent": "play_music",
  "slots": {"song": "晴天"}, "awaiting_slot": null, "attempts": 0}}
 // 已执行完
 {"v": 1, "context": {"last_intent": "play_music",
@@ -243,7 +243,7 @@ class Recognizer(Protocol):
 ```json
 {"text": "放一首晴天", "intent": "play_music", "slots": {"song": "晴天"}}
 {"text": "今天股票怎么样", "intent": null}
-{"text": "晴天", "intent": "play_music", "state": {"v": 1, "context": {"active_intent": "play_music", "awaiting_slot": "song"}}}
+{"text": "晴天", "intent": "play_music", "state": {"v": 1, "context": {"clarify_kind": "slot_fill", "active_intent": "play_music", "awaiting_slot": "song"}}}
 ```
 
 多轮样本带 `state`,评估上下文识别,不只是单句分类。

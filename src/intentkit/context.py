@@ -2,7 +2,7 @@
 
 Handles only what belongs in an intent-recognition middleware:
 1. ``pending_confirm``: strict confirmation / rejection / cancellation / escape.
-2. ``active_intent`` (slot-filling clarify): cancel / escape / slot extraction.
+2. ``clarify_kind``: disambiguation, intent confirmation or slot filling.
 
 Complex multi-turn DM (queues, dependency graphs, cross-turn entity history,
 topic-suspend stacks) is deliberately left to the host agent.
@@ -142,6 +142,7 @@ def build_result(
     prior_state: Optional[dict[str, Any]] = None,
     metadata: Optional[dict[str, Any]] = None,
     clarify_text: str = "",
+    clarify_options: Optional[list[str]] = None,
     slots_raw: Optional[dict[str, str]] = None,
     slot_sources: Optional[dict[str, Any]] = None,
     now_ts: Optional[float] = None,
@@ -179,12 +180,15 @@ def build_result(
     elif action == Action.EXECUTE and spec:
         next_state = {"last_intent": spec.name}
     elif action == Action.CLARIFY and spec:
+        kind = "disambiguation" if clarify_options else ("slot_fill" if missing else "intent_confirmation")
         prior_attempts = _safe_int(prior_state.get("attempts"), 0) if prior_state else 0
         next_state = {
             "active_intent": spec.name,
+            "clarify_kind": kind,
+            **({"clarify_options": clarify_options} if clarify_options else {}),
             "slots": dict(slots),
             "missing_slots": list(missing),
-            "awaiting_slot": missing[0] if missing else None,
+            "awaiting_slot": missing[0] if kind == "slot_fill" else None,
             "origin_text": clarify_text or (prior_state or {}).get("origin_text", ""),
             "confidence": float(confidence),
             "slot_sources": merged_sources,
@@ -279,7 +283,9 @@ class ContextHandler:
         if isinstance(state.get("pending_confirm"), dict) and state["pending_confirm"]:
             return self._handle_confirm(request, state)
         if isinstance(state.get("active_intent"), str) and state["active_intent"]:
-            return self._handle_slot_fill(request, state)
+            if state["clarify_kind"] == "slot_fill":
+                return self._handle_slot_fill(request, state)
+            return self._handle_choice(request, state)
         return None
 
     def _handle_confirm(self, request: RecognitionRequest, state: dict[str, Any]) -> Optional[RecognitionResult]:
@@ -341,6 +347,78 @@ class ContextHandler:
             prior_state=state, clarify_text=request.text, slot_sources=sources,
         )
 
+    def _handle_choice(self, request: RecognitionRequest, state: dict[str, Any]) -> Optional[RecognitionResult]:
+        names = state.get("clarify_options", [state["active_intent"]])
+        specs = [self.taxonomy.get(name) for name in names]
+        reply = classify_confirm_reply(request.text, strict=False)
+        attempts = _safe_int(state.get("attempts")) + 1
+
+        def stop(reason: str) -> RecognitionResult:
+            return build_result(
+                spec=None, confidence=0.0, action=self.policy.fallback_action,
+                candidates=[], slots={}, missing=[], question=None, source="context",
+                trace=[TraceStep("context", reason)], clarify_text=request.text,
+            )
+
+        if any(not spec or not request.allows(spec.name) for spec in specs):
+            return stop("clarification unavailable")
+        if reply in ("reject", "cancel"):
+            return stop("clarification rejected")
+
+        answer = request.text.strip().strip("。.!！").casefold()
+        matches = [spec for spec in specs if answer in (spec.name.casefold(), spec.label.casefold())]
+        selected = matches[0] if len(matches) == 1 else None
+        if len(specs) == 2:
+            question = f"你是想「{specs[0].label}」，还是「{specs[1].label}」?"
+            if answer in ("1", "一", "第一个", "第一项", "前者", "first", "first one"):
+                selected = specs[0]
+            elif answer in ("2", "二", "第二个", "第二项", "后者", "second", "second one"):
+                selected = specs[1]
+        else:
+            question = f"你是想「{specs[0].label}」吗?"
+            if reply == "confirm":
+                selected = specs[0]
+
+        if selected is None:
+            switch = self._escape_intent(request.text, request, exclude=names[0])
+            if switch and switch not in names:
+                return None
+            if attempts > self.max_clarify_attempts:
+                return stop("clarification attempts exhausted")
+            return build_result(
+                spec=specs[0], confidence=_safe_confidence(state.get("confidence")),
+                action=Action.CLARIFY, candidates=[], slots=state.get("slots") or {},
+                missing=state.get("missing_slots") or [], question=question, source="context",
+                trace=[TraceStep("context", "awaiting explicit choice")],
+                prior_state={**state, "attempts": attempts}, clarify_options=state.get("clarify_options"),
+            )
+
+        # Only the first candidate owns the stored slots. Re-extract for a different schema.
+        now = self.now_fn()
+        if selected.name == names[0]:
+            slots = state.get("slots") or {}
+            sources = state.get("slot_sources") or {}
+        else:
+            detailed = extract_slots_detailed(selected, state.get("origin_text") or "", now)
+            slots = {k: v for k, (v, _, _) in detailed.items()}
+            sources = {k: {"source": "rule", "raw_span": raw} for k, (_, raw, _) in detailed.items()}
+        slots = validate_slots(selected, apply_defaults(selected, slots))
+        missing = missing_required(selected, slots)
+        if missing:
+            action, question = Action.CLARIFY, slot_question(selected, missing)
+        elif self.policy.needs_confirm(selected, 1.0):
+            action, question = Action.CONFIRM, f"确认要执行「{selected.label}」吗?"
+        else:
+            action, question = Action.EXECUTE, None
+        return build_result(
+            spec=selected, confidence=1.0, action=action,
+            candidates=[Candidate(selected.name, 1.0, "context")],
+            slots=slots, missing=missing, question=question, source="context",
+            trace=[TraceStep("context", f"selected {selected.name}")],
+            clarify_text=state.get("origin_text") or request.text, slot_sources=sources,
+            now_ts=now.timestamp(),
+        )
+
     def _handle_slot_fill(self, request: RecognitionRequest, state: dict[str, Any]) -> Optional[RecognitionResult]:
         intent_name = state["active_intent"]
         spec = self.taxonomy.get(intent_name)
@@ -360,6 +438,12 @@ class ContextHandler:
             return None  # Escape hatch: clear clarify and re-enter pipeline
 
         prior_slots = dict(state.get("slots") or {})
+        if state["awaiting_slot"] not in missing_required(spec, prior_slots):
+            return build_result(
+                spec=None, confidence=0.0, action=self.policy.fallback_action,
+                candidates=[], slots={}, missing=[], question=None, source="context",
+                trace=[TraceStep("context", "invalid pending slot")],
+            )
         prior_sources = dict(state.get("slot_sources") or {})
         now = self.now_fn()
         detailed = extract_slots_detailed(spec, request.text, now)

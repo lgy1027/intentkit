@@ -97,6 +97,24 @@ class SessionState:
             if v is not None and (isinstance(v, bool) or not isinstance(v, (int, float))):
                 return cls(), f"malformed context {key}"
 
+        if any(k in context for k in ("active_intent", "clarify_kind", "clarify_options", "awaiting_slot")):
+            kind = context.get("clarify_kind")
+            active = context.get("active_intent")
+            options = context.get("clarify_options")
+            if not active or context.get("pending_confirm") or kind not in (
+                "slot_fill", "disambiguation", "intent_confirmation"
+            ):
+                return cls(), "invalid clarification"
+            if (kind == "slot_fill") != bool(context.get("awaiting_slot")):
+                return cls(), "invalid awaiting_slot"
+            if kind == "disambiguation":
+                if (not isinstance(options, list) or len(options) != 2
+                        or not all(isinstance(o, str) and o for o in options)
+                        or options[0] != active or options[0] == options[1]):
+                    return cls(), "invalid clarification options"
+            elif options is not None:
+                return cls(), "unexpected clarification options"
+
         envelope = {k: raw[k] for k in ENVELOPE_KEYS if k in raw}
         return cls(context=dict(context), envelope=envelope), None
 

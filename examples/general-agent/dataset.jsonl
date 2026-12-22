@@ -75,16 +75,16 @@
 {"text": "写一首关于秋天的诗", "intent": null}
 {"text": "帮我规划一下日本旅行", "intent": null}
 {"text": "我心情不好，安慰我一下", "intent": null}
-{"text": "量子计算的最新进展", "intent": "web_search", "state": {"v": 1, "context": {"active_intent": "web_search", "slots": {}, "awaiting_slot": "query", "attempts": 0}}}
-{"text": "北京", "intent": "book_flight", "state": {"v": 1, "context": {"active_intent": "book_flight", "slots": {"from_city": "上海"}, "awaiting_slot": "to_city", "attempts": 0}}}
-{"text": "明天", "intent": "book_flight", "slots": {"date": "2026-12-14"}, "state": {"v": 1, "context": {"active_intent": "book_flight", "slots": {"from_city": "上海", "to_city": "北京"}, "awaiting_slot": "date", "attempts": 0}}}
-{"text": "会议改到下午三点，请大家准时参加", "intent": "send_email", "state": {"v": 1, "context": {"active_intent": "send_email", "slots": {"to": "team@example.com", "subject": "会议改期"}, "awaiting_slot": "body", "attempts": 0}}}
-{"text": "算了", "intent": null, "action": "fallback", "state": {"v": 1, "context": {"active_intent": "book_flight", "slots": {}, "awaiting_slot": "from_city", "attempts": 0}}}
-{"text": "帮我订机票去广州", "intent": "book_flight", "state": {"v": 1, "context": {"active_intent": "web_search", "slots": {}, "awaiting_slot": "query", "attempts": 0}}}
+{"text": "量子计算的最新进展", "intent": "web_search", "state": {"v": 1, "context": {"clarify_kind": "slot_fill", "active_intent": "web_search", "slots": {}, "awaiting_slot": "query", "attempts": 0}}}
+{"text": "北京", "intent": "book_flight", "state": {"v": 1, "context": {"clarify_kind": "slot_fill", "active_intent": "book_flight", "slots": {"from_city": "上海"}, "awaiting_slot": "to_city", "attempts": 0}}}
+{"text": "明天", "intent": "book_flight", "slots": {"date": "2026-12-14"}, "state": {"v": 1, "context": {"clarify_kind": "slot_fill", "active_intent": "book_flight", "slots": {"from_city": "上海", "to_city": "北京"}, "awaiting_slot": "date", "attempts": 0}}}
+{"text": "会议改到下午三点，请大家准时参加", "intent": "send_email", "state": {"v": 1, "context": {"clarify_kind": "slot_fill", "active_intent": "send_email", "slots": {"to": "team@example.com", "subject": "会议改期"}, "awaiting_slot": "body", "attempts": 0}}}
+{"text": "算了", "intent": null, "action": "fallback", "state": {"v": 1, "context": {"clarify_kind": "slot_fill", "active_intent": "book_flight", "slots": {}, "awaiting_slot": "from_city", "attempts": 0}}}
+{"text": "帮我订机票去广州", "intent": "book_flight", "state": {"v": 1, "context": {"clarify_kind": "slot_fill", "active_intent": "web_search", "slots": {}, "awaiting_slot": "query", "attempts": 0}}}
 {"text": "好", "intent": "send_email", "action": "execute", "state": {"v": 1, "context": {"pending_confirm": {"intent": "send_email", "slots": {"to": "boss@example.com", "subject": "周报", "body": "本周进展如下"}}}}}
 {"text": "算了", "intent": null, "action": "fallback", "state": {"v": 1, "context": {"pending_confirm": {"intent": "book_flight", "slots": {"from_city": "上海", "to_city": "北京", "date": "2026-12-14"}}}}}
-{"text": "英文", "intent": "translate_text", "slots": {"target_language": "英文"}, "state": {"v": 1, "context": {"active_intent": "translate_text", "slots": {"text": "谢谢"}, "awaiting_slot": "target_language", "attempts": 0}}}
-{"text": "下午三点", "intent": "create_reminder", "state": {"v": 1, "context": {"active_intent": "create_reminder", "slots": {"title": "开会"}, "awaiting_slot": "time", "attempts": 0}}}
+{"text": "英文", "intent": "translate_text", "slots": {"target_language": "英文"}, "state": {"v": 1, "context": {"clarify_kind": "slot_fill", "active_intent": "translate_text", "slots": {"text": "谢谢"}, "awaiting_slot": "target_language", "attempts": 0}}}
+{"text": "下午三点", "intent": "create_reminder", "state": {"v": 1, "context": {"clarify_kind": "slot_fill", "active_intent": "create_reminder", "slots": {"title": "开会"}, "awaiting_slot": "time", "attempts": 0}}}
 {"text": "帮我搜一下附近的咖啡馆评价", "intent": "web_search"}
 {"text": "读一下 data.txt 的内容", "intent": "read_file", "slots": {"path": "data.txt"}}
 {"text": "写个函数计算斐波那契数列", "intent": "write_code"}

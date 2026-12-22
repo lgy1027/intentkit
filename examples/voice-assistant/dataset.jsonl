@@ -110,15 +110,15 @@
 {"text": "附近的加油站在哪", "intent": null}
 {"text": "这道数学题怎么解", "intent": null}
 {"text": "帮我打个电话给妈妈", "intent": null}
-{"text": "晴天", "intent": "play_music", "slots": {"song": "晴天"}, "state": {"v": 1, "context": {"active_intent": "play_music", "slots": {}, "awaiting_slot": "song", "attempts": 0}}, "action": "execute"}
-{"text": "就听稻香吧", "intent": "play_music", "slots": {"song": "稻香"}, "state": {"v": 1, "context": {"active_intent": "play_music", "slots": {}, "awaiting_slot": "song", "attempts": 0}}, "action": "execute"}
-{"text": "周杰伦的", "intent": "play_music", "slots": {"song": "周杰伦的"}, "state": {"v": 1, "context": {"active_intent": "play_music", "slots": {}, "awaiting_slot": "song", "attempts": 0}}, "action": "execute"}
-{"text": "算了", "intent": null, "state": {"v": 1, "context": {"active_intent": "play_music", "slots": {}, "awaiting_slot": "song", "attempts": 0}}, "action": "fallback"}
-{"text": "打开空调", "intent": "home_switch", "slots": {"device": "空调"}, "state": {"v": 1, "context": {"active_intent": "play_music", "slots": {}, "awaiting_slot": "song", "attempts": 0}}}
-{"text": "北京", "intent": "query_weather", "slots": {"city": "北京"}, "state": {"v": 1, "context": {"active_intent": "query_weather", "slots": {}, "awaiting_slot": "city", "attempts": 0}}, "action": "execute"}
-{"text": "上海吧", "intent": "query_weather", "slots": {"city": "上海"}, "state": {"v": 1, "context": {"active_intent": "query_weather", "slots": {}, "awaiting_slot": "city", "attempts": 0}}, "action": "execute"}
-{"text": "明天早上7点", "intent": "set_alarm", "slots": {"time": "2026-12-14T07:00"}, "state": {"v": 1, "context": {"active_intent": "set_alarm", "slots": {}, "awaiting_slot": "time", "attempts": 0}}, "action": "execute"}
-{"text": "嗯嗯", "intent": "set_alarm", "state": {"v": 1, "context": {"active_intent": "set_alarm", "slots": {}, "awaiting_slot": "time", "attempts": 0}}, "action": "clarify"}
-{"text": "空调", "intent": "home_switch", "slots": {"device": "空调"}, "state": {"v": 1, "context": {"active_intent": "home_switch", "slots": {"action": "打开"}, "awaiting_slot": "device", "attempts": 0}}, "action": "execute"}
+{"text": "晴天", "intent": "play_music", "slots": {"song": "晴天"}, "state": {"v": 1, "context": {"clarify_kind": "slot_fill", "active_intent": "play_music", "slots": {}, "awaiting_slot": "song", "attempts": 0}}, "action": "execute"}
+{"text": "就听稻香吧", "intent": "play_music", "slots": {"song": "稻香"}, "state": {"v": 1, "context": {"clarify_kind": "slot_fill", "active_intent": "play_music", "slots": {}, "awaiting_slot": "song", "attempts": 0}}, "action": "execute"}
+{"text": "周杰伦的", "intent": "play_music", "slots": {"song": "周杰伦的"}, "state": {"v": 1, "context": {"clarify_kind": "slot_fill", "active_intent": "play_music", "slots": {}, "awaiting_slot": "song", "attempts": 0}}, "action": "execute"}
+{"text": "算了", "intent": null, "state": {"v": 1, "context": {"clarify_kind": "slot_fill", "active_intent": "play_music", "slots": {}, "awaiting_slot": "song", "attempts": 0}}, "action": "fallback"}
+{"text": "打开空调", "intent": "home_switch", "slots": {"device": "空调"}, "state": {"v": 1, "context": {"clarify_kind": "slot_fill", "active_intent": "play_music", "slots": {}, "awaiting_slot": "song", "attempts": 0}}}
+{"text": "北京", "intent": "query_weather", "slots": {"city": "北京"}, "state": {"v": 1, "context": {"clarify_kind": "slot_fill", "active_intent": "query_weather", "slots": {}, "awaiting_slot": "city", "attempts": 0}}, "action": "execute"}
+{"text": "上海吧", "intent": "query_weather", "slots": {"city": "上海"}, "state": {"v": 1, "context": {"clarify_kind": "slot_fill", "active_intent": "query_weather", "slots": {}, "awaiting_slot": "city", "attempts": 0}}, "action": "execute"}
+{"text": "明天早上7点", "intent": "set_alarm", "slots": {"time": "2026-12-14T07:00"}, "state": {"v": 1, "context": {"clarify_kind": "slot_fill", "active_intent": "set_alarm", "slots": {}, "awaiting_slot": "time", "attempts": 0}}, "action": "execute"}
+{"text": "嗯嗯", "intent": "set_alarm", "state": {"v": 1, "context": {"clarify_kind": "slot_fill", "active_intent": "set_alarm", "slots": {}, "awaiting_slot": "time", "attempts": 0}}, "action": "clarify"}
+{"text": "空调", "intent": "home_switch", "slots": {"device": "空调"}, "state": {"v": 1, "context": {"clarify_kind": "slot_fill", "active_intent": "home_switch", "slots": {"action": "打开"}, "awaiting_slot": "device", "attempts": 0}}, "action": "execute"}
 {"text": "好", "intent": "home_switch", "slots": {"device": "空调"}, "state": {"v": 1, "context": {"pending_confirm": {"intent": "home_switch", "slots": {"device": "空调", "action": "打开"}}}}, "action": "execute"}
 {"text": "算了", "intent": null, "state": {"v": 1, "context": {"pending_confirm": {"intent": "home_switch", "slots": {"device": "空调", "action": "打开"}}}}, "action": "fallback"}
