@@ -213,6 +213,44 @@ class TestAsyncProbeAndAdapter(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(update["intent_action"], "execute")
         self.assertEqual(update["slots"], {"song": "晴天"})
 
+    async def test_async_none_of_above_tail_expansion(self):
+        from intentkit.models import Candidate
+        from intentkit.recognizers.base import GRAY_ZONE, StageResult
+        from intentkit.taxonomy import NONE_OF_ABOVE
+
+        tax = Taxonomy([
+            IntentSpec(name=f"t{i}", description=f"工具{i}")
+            for i in range(10)
+        ])
+
+        class GrayCoarse:
+            name = "coarse"
+
+            def recognize(self, req, taxonomy):
+                return StageResult(
+                    candidates=[Candidate("t0", 0.6, "coarse")],
+                    decision=GRAY_ZONE,
+                    answers={"expand_candidates": ["t8", "t9"]},
+                )
+
+        calls = []
+
+        async def async_chat(system, user):
+            calls.append(user)
+            if len(calls) == 1:
+                return json.dumps({"intent": NONE_OF_ABOVE, "confidence": 0.9, "slots": {}})
+            return json.dumps({"intent": "t9", "confidence": 0.95, "slots": {}})
+
+        engine = Engine(
+            tax,
+            recognizer=LLMRecognizer(async_chat=async_chat, routing="off"),
+            coarse_retriever=GrayCoarse(),
+        )
+        res = await engine.recognize_async("帮我做第九件事")
+        self.assertEqual(res.intent, "t9")
+        self.assertEqual(len(calls), 2)
+        self.assertTrue(any(t.stage == "expand" for t in res.trace))
+
 
 class TestEvaluateAsync(unittest.IsolatedAsyncioTestCase):
     async def test_concurrency_cap_and_parity(self):

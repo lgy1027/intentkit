@@ -85,6 +85,16 @@ class StateEnvelopeTest(unittest.TestCase):
         engine.reload(feedback_examples={"apply_refund": ["退钱吧"]})
         r = engine.recognize("确认", state=state)
         self.assertEqual(r.action, Action.EXECUTE)
+
+    def test_signed_state_missing_nonce_blocked_on_high_risk_confirm(self):
+        clock = Clock()
+        engine = self.engine(clock=clock)
+        state = dict(self.confirm_state(engine))
+        state.pop("nonce", None)
+        resigned = engine._state_codec.sign({k: v for k, v in state.items() if k != "_sig"})
+        r = engine.recognize("确认", state=resigned)
+        self.assertEqual(r.action, Action.FALLBACK)
+        self.assertTrue(r.metadata.get("replay_blocked"))
         # Structural change (slot contract) drifts -> smooth reset.
         state2 = self.confirm_state(engine)
         changed = make_taxonomy()
@@ -141,6 +151,16 @@ class StateEnvelopeTest(unittest.TestCase):
         self.assertNotEqual(other.intent, "apply_refund")
         r = engine.recognize("确认", state=state)
         self.assertEqual(r.action, Action.EXECUTE)
+
+    def test_signed_state_missing_nonce_blocked_on_high_risk_confirm(self):
+        clock = Clock()
+        engine = self.engine(clock=clock)
+        state = dict(self.confirm_state(engine))
+        state.pop("nonce", None)
+        resigned = engine._state_codec.sign({k: v for k, v in state.items() if k != "_sig"})
+        r = engine.recognize("确认", state=resigned)
+        self.assertEqual(r.action, Action.FALLBACK)
+        self.assertTrue(r.metadata.get("replay_blocked"))
 
     def test_guard_injectable_and_disable_degrades_to_ttl(self):
         clock = Clock()

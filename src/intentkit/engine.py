@@ -622,19 +622,23 @@ class Engine:
             spec = self.taxonomy.get(result.intent)
             if spec is not None and spec.risk == "high" and self._replay_guard is not None:
                 nonce = prior_env.get("nonce")
-                if isinstance(nonce, str):
-                    exp = prior_env.get("exp")
-                    ttl = max(1.0, float(exp - self._state_now_fn())) if isinstance(exp, (int, float)) else (
-                        self._pending_confirm_ttl_seconds or 300.0
-                    )
-                    if not self._replay_guard.consume(f"{self._namespace}:{nonce}", ttl):
-                        result.action = self.policy.fallback_action
-                        result.intent = None
-                        result.slots = {}
-                        result.clarify_question = None
-                        result.next_state = {}
-                        result.metadata["replay_blocked"] = True
-                        result.trace.append(TraceStep("replay_guard", "nonce replay blocked -> fallback"))
+                exp = prior_env.get("exp")
+                ttl = max(1.0, float(exp - self._state_now_fn())) if isinstance(exp, (int, float)) else (
+                    self._pending_confirm_ttl_seconds or 300.0
+                )
+                blocked = False
+                if self._state_codec.secret_set and not isinstance(nonce, str):
+                    blocked = True
+                elif isinstance(nonce, str) and not self._replay_guard.consume(f"{self._namespace}:{nonce}", ttl):
+                    blocked = True
+                if blocked:
+                    result.action = self.policy.fallback_action
+                    result.intent = None
+                    result.slots = {}
+                    result.clarify_question = None
+                    result.next_state = {}
+                    result.metadata["replay_blocked"] = True
+                    result.trace.append(TraceStep("replay_guard", "nonce replay blocked -> fallback"))
 
         snap = self._serving_snapshot()
         result.metadata["registry_version"] = snap.registry_version
@@ -1133,5 +1137,24 @@ class Engine:
             return self._finalize_backend_stage(req, best_stage, "rule", trace)
         top_l = llm_stage.top()
         trace.append(TraceStep("llm", f"top={top_l.intent if top_l else None} conf={top_l.confidence if top_l else 0:.3f}", ms))
-        backend_src = (top_l.source if top_l and top_l.source else None) or getattr(self.recognizer, "name", "llm")
+
+        # Optional 1-shot none_of_above tail expansion
+        if (top_l is not None and top_l.intent == NONE_OF_ABOVE
+                and coarse_stage is not None and isinstance(coarse_stage.answers, dict)):
+            tail = coarse_stage.answers.get("expand_candidates") or []
+            if tail:
+                trace.append(TraceStep("expand", f"expanded=true tail={len(tail)}"))
+                try:
+                    exp_coro = self._call_recognizer_async(req, list(tail))
+                    llm_stage = await (asyncio.wait_for(exp_coro, timeout=timeout) if timeout else exp_coro)
+                except asyncio.TimeoutError:
+                    trace.append(TraceStep("expand", "timeout -> fallback"))
+                    best_stage = coarse_stage if (coarse_stage and coarse_stage.candidates) else (fast_stage or StageResult())
+                    return self._finalize_backend_stage(req, best_stage, "rule", trace)
+
+        if not llm_stage.candidates and ((coarse_stage and coarse_stage.candidates) or (fast_stage and fast_stage.candidates)):
+            best_stage = coarse_stage if (coarse_stage and coarse_stage.candidates) else fast_stage
+            return self._finalize_backend_stage(req, best_stage, "rule", trace)
+        final_top = llm_stage.top()
+        backend_src = (final_top.source if final_top and final_top.source else None) or getattr(self.recognizer, "name", "llm")
         return self._finalize_backend_stage(req, llm_stage, backend_src, trace)
