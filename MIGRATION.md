@@ -2,6 +2,20 @@
 
 0.7.0 narrows `intentkit` into a clean, thin 6-step intent-recognition middleware and removes heavy multi-turn Dialogue Management (DM) and heuristic patch baggage.
 
+## Unreleased changes after 0.7.0
+
+### Tool parameters
+
+- **Declare extraction rules explicitly.** Names such as `order_id`, `invoice_title`, `phone` and `duration_minutes` no longer select a parser. Use `pattern`, `choices`, a supported type, or semantic extraction. A model-generated identifier must be grounded in the user input.
+- **Bind numeric units in the schema.** For example, use `SlotSpec("duration_minutes", type="integer", pattern=r"(\d+)分钟")`. A bare digit pattern cannot distinguish a count from a duration. A directed answer or an explicit field label can bind a quantity. A `money` field also recognizes currency markers.
+- **Review required fields before reimporting tools.** The importer preserves `required` for `reason`, `remark`, `note` and similar names. Remove optional fields from the tool's `required` list. Only required fields with a declared default are automatically marked `soft_required`. Reimport or update stored intent definitions to pick up this change.
+- **Handle missing values.** Failed conversions in rule extraction leave typed fields empty. Expect `CLARIFY` for missing required values.
+
+### Conversation state and calls
+
+- Finish or discard old clarification sessions before rollout. Even with `v=1`, an active clarification without a valid `context.clarify_kind` is rejected as malformed and recognition restarts on the current input. Pass back the complete `next_state` unchanged. The kinds are `slot_fill`, `disambiguation` and `intent_confirmation`.
+- A reply can supply several parameters for the selected tool. Short, simple free-text replies and exact rule answers skip the model. Other replies can incur one `fill_slots` or `fill_slots_async` call. Empty results and errors allow a plain free-text answer to be used, while ambiguous compound replies still need clarification.
+
 ## Removed Modules
 - `intentkit.queue` (multi-intent execution queue & topic suspend stack)
 - `intentkit.probe` (residual probe loop)

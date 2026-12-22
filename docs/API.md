@@ -90,8 +90,8 @@ while True:
 - `slot_fill` 通过 `awaiting_slot` 指定已声明且尚未填写的槽位，支持显式追问可选参数。
   一次回复可同时提供多个参数。引擎先用规则提取，按需将同一工具尚未填入的字段交给
   `fill_slots` 或 `fill_slots_async`。填参只读取本轮回复，保留之前提供的值，
-  允许明确输入覆盖默认值。模型无有效结果时保留规则命中，必填项仍缺失则继续追问。
-  未配置填参器时，简单的自由文本答复可直接填写当前字段。
+  允许明确输入覆盖默认值。短而明确的自由文本答复可跳过模型。
+  模型返回空或报错时保留规则命中，简单答复可回填当前自由文本字段，必填项仍缺失则继续追问。
 
 闲聊占多数的宿主可使用 `Engine(taxonomy)` 做本地识别，保留并回传会话状态。
 未命中时由宿主把 `FALLBACK` 交给主对话模型。若配置了 `LLMRecognizer`，
@@ -505,13 +505,14 @@ engine.report_outcome(Outcome.USER_CORRECTED, turn_id=result.turn_id,
 | `type` | `"string"` | string/number/integer/money/date/time/datetime/enum/boolean |
 | `pattern` | `None` | 正则，一个捕获组或命名组=槽名 |
 | `choices` / `choice_aliases` | `None` / `{}` | 枚举允许值 / 码→用户说法别名 |
-| `free_text` | `False` | 等此槽时整句回复即槽值 |
+| `free_text` | `False` | 定向追问时允许简单回答直接填值 |
 | `prompt` | `None` | 缺槽追问话术 |
 | `minimum`/`maximum`/`min_length`/`max_length` | `None` | 约束；越界回退缺失 |
 | `inheritable` | `False` | 同意图追问未重述时从上轮快照继承（topic/city 类；金额/数量/id 不要开） |
 
 规则按工具声明的 `pattern`、枚举和类型提取参数。参数名只标识字段。
 例如 `invoice_title` 不会自动匹配订单号，`phone` 也需要显式声明匹配规则。
+数字后面的量词本身不能确定参数归属。建议用 `pattern=r"(\d+)分钟"` 等显式声明单位。
 多个数字参数缺少明确绑定时，规则层留空，交由模型或后续定向追问补全。
 模型返回的编号即使格式正确，也必须有用户原文依据。
 

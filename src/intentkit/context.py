@@ -254,6 +254,20 @@ class PendingFill:
     now: datetime
     detailed: dict[str, tuple[Any, Any, tuple[int, int]]]
     targets: list[str]
+    reply: Optional[str]
+
+
+def _plain_reply(text: str) -> Optional[str]:
+    """Conservative whole-value fallback for an explicitly requested free-text field."""
+    value = text.strip().rstrip("。！!")
+    if not re.fullmatch(r"[\w .'-]{1,32}", value):
+        return None
+    if not value.startswith(("就选", "就用", "选")) and classify_confirm_reply(value, strict=False):
+        return None
+    if re.search(r"到|然后|同时|以及|还有|帮我|我要|^取消|^算了", value):
+        return None
+    value = re.sub(r"^(?:就选|就用|选|用|是)(?=.)", "", value).strip()
+    return re.sub(r"(?<=.)[吧啊呀呢哦]$", "", value).strip() or None
 
 
 class ContextHandler:
@@ -489,7 +503,13 @@ class ContextHandler:
         targets = [s.name for s in spec.slots if s.name not in fixed and s.name not in detailed]
         if any(str(raw).strip() == request.text.strip() for _, raw, _ in detailed.values()):
             targets = []  # An exact rule answer needs no backend call.
-        return PendingFill(spec, now, detailed, targets)
+        reply = None
+        if (not detailed and slot_spec.free_text and slot_spec.type == "string"
+                and not slot_spec.pattern and not slot_spec.choices):
+            reply = _plain_reply(request.text)
+            if reply and re.fullmatch(r"[\u4e00-\u9fff]{1,4}|[A-Za-z0-9_-]{1,24}", reply):
+                targets = []
+        return PendingFill(spec, now, detailed, targets, reply)
 
     def finish_slot_fill(
         self, request: RecognitionRequest, fill: PendingFill,
@@ -498,7 +518,6 @@ class ContextHandler:
         spec, now, detailed = fill.spec, fill.now, fill.detailed
         state = request.state
         awaiting = state["awaiting_slot"]
-        slot_spec = next(s for s in spec.slots if s.name == awaiting)
         prior_slots = state.get("slots") or {}
         prior_sources = state.get("slot_sources") or {}
         new_slots = {k: v for k, (v, _r, _s) in detailed.items()}
@@ -510,7 +529,8 @@ class ContextHandler:
 
         if backend is not None:
             values, raw = backend
-            grounded, fragments, _ = ground_backend_slots(spec, values, raw, request.text, now)
+            grounded, fragments, _ = ground_backend_slots(
+                spec, values, raw, request.text, now, awaiting_slot=awaiting)
             for name, value in grounded.items():
                 if name not in fill.targets:
                     continue
@@ -519,26 +539,10 @@ class ContextHandler:
                 new_sources[name] = {"source": "llm", "raw_span": fragment}
                 if fragment != value:
                     new_raw[name] = fragment
-        elif (not new_slots and slot_spec.free_text and not slot_spec.pattern
-              and not re.search(r"[,，;；。\n]", request.text.strip().rstrip("。"))):
-            # Only the rule-only path may use a whole reply. A failed or empty
-            # model fill must never turn a compound sentence into a single value.
-            val = request.text.strip()
-            # Strip lightweight Chinese filler affixes on free-text clarify replies
-            stripped = val
-            for pfx in ("就选", "就用", "选", "用", "是"):
-                if stripped.startswith(pfx) and len(stripped) > len(pfx):
-                    stripped = stripped[len(pfx):].strip()
-                    break
-            for sfx in ("吧", "啊", "呀", "呢", "哦"):
-                if stripped.endswith(sfx) and len(stripped) > len(sfx):
-                    stripped = stripped[:-len(sfx)].strip()
-                    break
-            val = stripped or val
-            if val:
-                new_slots[awaiting] = val
-                new_raw[awaiting] = val
-                new_sources[awaiting] = {"source": "user_clarify", "raw_span": val}
+        if not new_slots and fill.reply:
+            new_slots[awaiting] = fill.reply
+            new_raw[awaiting] = fill.reply
+            new_sources[awaiting] = {"source": "user_clarify", "raw_span": fill.reply}
 
         merged = validate_slots(spec, apply_defaults(spec, {**prior_slots, **new_slots}))
         merged_sources = {**prior_sources, **new_sources}

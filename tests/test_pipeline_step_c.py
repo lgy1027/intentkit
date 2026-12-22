@@ -140,7 +140,7 @@ class TestRuleExtractionFive(unittest.TestCase):
             SlotSpec("leave_type", type="enum", required=True,
                      choices=["annual"],
                      choice_aliases={"annual": ["年假"]}),
-            SlotSpec("days", type="integer", required=True)])
+            SlotSpec("days", type="integer", pattern=r"(\d+)天", required=True)])
         got = extract_slots(spec, "订单AB123456请年假3天")
         self.assertEqual(got["order_id"], "AB123456")
         self.assertEqual(got["leave_type"], "annual")

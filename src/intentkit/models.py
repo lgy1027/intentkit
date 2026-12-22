@@ -120,7 +120,7 @@ class SlotSpec:
     # (schema labels / description pairs) and enrich (LLM).
     choice_aliases: dict[str, list[str]] = field(default_factory=dict)
     # Free-text slot (song name, search query...): when the system is
-    # explicitly waiting for this slot, the whole reply is the value.
+    # explicitly waiting for this slot, a simple reply may supply its value.
     free_text: bool = False
     # Question to ask when this slot is missing, e.g. "想听什么歌?"
     prompt: Optional[str] = None

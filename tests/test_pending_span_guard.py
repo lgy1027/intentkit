@@ -41,7 +41,7 @@ def park_engine():
             examples=["给好评"], keywords=["好评", "评价"],
             slots=[
                 SlotSpec("ticket_id", required=True, free_text=True),
-                SlotSpec("score", type="integer", required=True),
+                SlotSpec("score", type="integer", pattern=r"(\d+)分", required=True),
             ]),
         IntentSpec(
             name="query_meeting_rooms", description="查会议室",
@@ -81,6 +81,29 @@ class TestSchemaBinding(unittest.TestCase):
                 self.assertEqual(result.slots, {**slots, field: "上海科技有限公司"})
             else:
                 self.assertEqual(result.action, Action.FALLBACK)
+
+    def test_measure_word_cannot_bind_an_unlabeled_number(self):
+        for name, text, value in (("duration_minutes", "订包间，8个人", 8),
+                                  ("capacity", "包3个月", 3),
+                                  ("other", "订包间，八个人", 8)):
+            for pattern in (None, r"(\d+)"):
+                spec = IntentSpec(name="book", examples=[text], slots=[
+                    SlotSpec(name, type="integer", required=True, pattern=pattern)])
+                result = Engine(Taxonomy([spec])).recognize(text)
+                self.assertEqual((result.action, result.slots), (Action.CLARIFY, {}))
+                kept, _, _ = ground_backend_slots(spec, {name: value}, {}, text)
+                self.assertEqual(kept, {})
+                kept, _, _ = ground_backend_slots(spec, {name: value}, {}, "第2场，" + text)
+                self.assertEqual(kept, {})
+
+    def test_numeric_binding_uses_label_or_pending_question(self):
+        spec = IntentSpec(name="book", examples=["订包间"], slots=[
+            SlotSpec("x", type="integer", display_name="时长", required=True)])
+        self.assertEqual(extract_slots(spec, "订包间，时长30分钟"), {"x": 30})
+        engine = Engine(Taxonomy([spec]))
+        first = engine.recognize("订包间")
+        second = engine.recognize("30分钟", state=first.next_state)
+        self.assertEqual((second.action, second.slots), (Action.EXECUTE, {"x": 30}))
 
     def test_multiple_numbers_require_binding(self):
         spec = IntentSpec(name="book", slots=[

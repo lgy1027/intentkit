@@ -17,7 +17,7 @@ from typing import Any, Optional
 from datetime import datetime
 
 from .models import IntentSpec
-from .normalize import extract_typed, find_date, find_time, normalize_value
+from .normalize import _NUMBER_TOKEN, extract_typed, find_date, find_time, normalize_value
 
 # Nested quantifiers like (a+)+$ are the classic catastrophic-
 # backtracking shape. Python's re has no timeout, so reject the shape
@@ -122,44 +122,26 @@ def _crosses_alnum_boundary(text: str, span: tuple[int, int]) -> bool:
                 or (after.isascii() and after.isalnum()))
 
 
-# A measure word is evidence for a number, not a mapping to a field.
+# Units describe a number, but cannot identify an arbitrary tool parameter.
 _MEASURE_AFTER = re.compile(
     r"^(个人|分钟|小时|个月|秒钟|块钱|人|位|月|天|年|元|块|分|层|楼|"
     r"个|件|张|份|台|条|本|次|岁|号|度|米|公里|斤|克)")
 
 
-def _bare_number_ok(spec: IntentSpec, slot, text: str,
-                    span: tuple[int, int], raw: str) -> bool:
-    """Bare Arabic digits need a measure word, a money/verb
-    context, the slot's own label nearby, or a whole-reply
-    single-slot answer. Otherwise digits embedded in codes,
-    addresses and names leak into numeric slots."""
-    if not re.fullmatch(r"\d+(?:\.\d+)?", raw or ""):
-        return True  # Chinese numerals / 万亿 forms carry their unit
-    compact = re.sub(r"[\s，。！？!?、,.]", "", text)
-    if compact == raw:
-        return True  # the reply IS the number
-    tail = text[span[1]:span[1] + 3]
-    if tail[:1] in ("号", "室", "栋", "楼", "层"):
-        return False  # Require an explicit pattern for address-like numbers.
-    if _MEASURE_AFTER.match(tail):
+def _bare_number_ok(slot, text: str, span: tuple[int, int],
+                    awaiting_slot: Optional[str]) -> bool:
+    """Bind an unqualified number only with evidence from the schema or prompt."""
+    head = text[:span[0]].rstrip()
+    tail = text[span[1]:].lstrip()
+    if slot.type == "money" and (head.endswith(("￥", "¥", "$"))
+                                 or tail.startswith(("元", "块", "美元", "欧元", "日元", "港币"))):
         return True
-    head = text[max(0, span[0] - 6):span[0]]
-    if re.search(r"[¥￥$]|买|转|还|交|付|存|取|借|充|缴|换|美元|欧元|日元|港币",
-                 head + tail):
+    if slot.name == awaiting_slot:
         return True
-    labels = (slot.description, slot.display_name)
-    if any(label and len(label) >= 2 and label in head
-           for label in labels):
+    if not head and not tail.strip("。，！？,.!?"):
         return True
-    # Single numeric slot in the spec + short reply: the digits
-    # have exactly one place to go （打5分 handled by measure;
-    # "5000" style answers to an amount question).
-    numeric = [s for s in spec.slots
-               if s.type in ("number", "integer", "money")]
-    if len(numeric) == 1 and len(compact) <= len(raw) + 2:
-        return True
-    return False
+    prefix = head.rstrip(" ：:为是共约")
+    return any(label and prefix.endswith(label) for label in (slot.description, slot.display_name))
 
 
 def is_scalar(value: Any) -> bool:
@@ -237,15 +219,10 @@ def extract_slots_detailed(
                     if (_inside_protected(span, protected)
                             or _crosses_alnum_boundary(text, span)):
                         raw, span = None, None
-                    elif slot.type in ("number", "integer", "money") \
-                            and span is not None \
-                            and not re.search(
-                                r"[\u4e00-\u9fffA-Za-z]",
-                                re.sub(r"\([^)]*\)", "", pattern)) \
-                            and not _bare_number_ok(spec, slot, text, span, raw):
-                        # Generic (\d+) patterns get the gates; a
-                        # pattern carrying its own literal context
-                        # （调到(\d+)) is already specific.
+                    elif (slot.type in ("number", "integer", "money")
+                            and m.group(0).strip() == raw
+                            and not _bare_number_ok(slot, text, span, awaiting_slot)):
+                        # A pattern matching only digits gives no binding evidence.
                         raw, span = None, None
         if raw is None and slot.pattern:
             # A reply may use a relative date while the tool expects ISO text.
@@ -311,7 +288,7 @@ def extract_slots_detailed(
             if (slot.type in ("number", "integer", "money")
                     and slot.name != awaiting_slot and multiple_numbers):
                 continue
-            typed = _typed_masked(spec, slot, text, masked, now)
+            typed = _typed_masked(slot, text, masked, now, awaiting_slot)
             if typed is not None:
                 found[slot.name] = typed
     # Schema constraints filter at extraction too: an out-of-range
@@ -323,7 +300,7 @@ def extract_slots_detailed(
     }
 
 
-def _typed_masked(spec, slot, text, masked, now):
+def _typed_masked(slot, text, masked, now, awaiting_slot=None):
     """Typed extraction on the protected-masked residual for
     numeric slots (date/time slots claim their own spans), plus
     a bare-number gate."""
@@ -334,7 +311,7 @@ def _typed_masked(spec, slot, text, masked, now):
         return None
     _value, raw, span = typed
     if slot.type in ("number", "integer", "money"):
-        if not _bare_number_ok(spec, slot, text, span, str(raw)):
+        if not _bare_number_ok(slot, text, span, awaiting_slot):
             return None
     return typed
 
@@ -528,7 +505,7 @@ def missing_required(spec: IntentSpec, slots: dict[str, Any]) -> list[str]:
 def ground_backend_slots(
     spec: IntentSpec, backend_slots: dict[str, Any],
     backend_raw: dict[str, Any], text: str,
-    now: Optional[datetime] = None,
+    now: Optional[datetime] = None, *, awaiting_slot: Optional[str] = None,
 ) -> tuple[dict[str, Any], dict[str, Any], list[str]]:
     """Grounding check for backend-supplied slot values (audit #7).
 
@@ -585,6 +562,15 @@ def ground_backend_slots(
                 or not hard_validate_value(slot, value, now):
             dropped.append(name)
             continue
+        if awaiting_slot is None and slot.type in ("integer", "number", "money"):
+            # Do not let a backend echo of a measured number bypass the first-turn gate.
+            number = normalize_value(slot.type, value, now)[0]
+            if any(_MEASURE_AFTER.match(text[m.end():].lstrip())
+                   and normalize_value(slot.type, m.group(), now)[0] == number
+                   and not _bare_number_ok(slot, text, m.span(), None)
+                   for m in _NUMBER_TOKEN.finditer(text)):
+                dropped.append(name)
+                continue
         if raw is not None and in_text(raw):
             if slot.choices:
                 code = slot.canonical_choice(value) \
@@ -613,7 +599,7 @@ def ground_backend_slots(
             continue
         if slot.type not in ("string", "enum"):
             typed = _typed_masked(
-                spec, slot, text, _mask_spans(text, protected), now)
+                slot, text, _mask_spans(text, protected), now, awaiting_slot)
             normalized, ok = normalize_value(
                 slot.type, value, now)
             if typed is not None and ok and typed[0] == normalized:

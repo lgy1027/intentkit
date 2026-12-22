@@ -53,7 +53,7 @@ class MultiTurnFill(unittest.IsolatedAsyncioTestCase):
             def fill_slots(self, req, spec, missing):
                 return {"origin": "北京", "destination": "北京", "note": "未提及"}, {}
 
-        r = make_engine(FillOnly()).recognize("北京", state=pending(destination="上海"))
+        r = make_engine(FillOnly()).recognize("我要从北京出发", state=pending(destination="上海"))
         self.assertEqual(r.action, Action.CLARIFY)
         self.assertEqual(r.slots, {"origin": "北京", "destination": "上海"})
         self.assertEqual(r.missing_slots, ["date"])
@@ -74,6 +74,30 @@ class MultiTurnFill(unittest.IsolatedAsyncioTestCase):
             r = make_engine(LLMRecognizer(chat)).recognize("北京到上海", state=pending())
             self.assertEqual((r.action, r.slots), (Action.CLARIFY, {}))
 
+    async def test_short_reply_skips_model_in_both_paths(self):
+        calls = []
+        engine = make_engine(LLMRecognizer(lambda *_: calls.append(1) or "{}"))
+        for r in (engine.recognize("北京", state=pending()),
+                  await engine.recognize_async("北京", state=pending())):
+            self.assertEqual(r.slots, {"origin": "北京"})
+            self.assertEqual(r.next_state["context"]["awaiting_slot"], "destination")
+        self.assertEqual(calls, [])
+
+    def test_plain_value_survives_empty_or_failed_model(self):
+        calls = []
+
+        def chat(*args):
+            calls.append(1)
+            if len(calls) == 1:
+                return "{}"
+            raise ValueError("offline")
+
+        engine = make_engine(LLMRecognizer(chat))
+        for answer in ("内蒙古自治区", "上海虹桥火车站"):
+            result = engine.recognize(answer, state=pending())
+            self.assertEqual(result.slots, {"origin": answer})
+        self.assertEqual(len(calls), 2)
+
     def test_rule_only_preserves_simple_answers(self):
         engine = make_engine()
         self.assertEqual(engine.recognize("北京", state=pending()).slots, {"origin": "北京"})
@@ -82,7 +106,7 @@ class MultiTurnFill(unittest.IsolatedAsyncioTestCase):
     def test_normalized_date_and_explicit_value_replace_default(self):
         spec = IntentSpec(name="reserve", slots=[
             SlotSpec("day", required=True, type="date", pattern=r"^\d{4}-\d{2}-\d{2}$"),
-            SlotSpec("n", type="integer", default=1, allow_default=True),
+            SlotSpec("n", type="integer", pattern=r"(\d+)个人", default=1, allow_default=True),
         ])
         engine = Engine(Taxonomy([spec]), now_fn=lambda: datetime(2026, 12, 13))
         state = {"v": 1, "context": {"active_intent": "reserve", "awaiting_slot": "day",
@@ -133,4 +157,4 @@ class MultiTurnFill(unittest.IsolatedAsyncioTestCase):
         r = await engine.recognize_async("明天北京到上海", state=pending(), timeout=.01)
         self.assertEqual((r.action, r.slots), (Action.CLARIFY, {"date": "2026-12-14"}))
         with self.assertRaises(asyncio.CancelledError):
-            await make_engine(LLMRecognizer(async_chat=cancel)).recognize_async("北京", state=pending())
+            await make_engine(LLMRecognizer(async_chat=cancel)).recognize_async("北京到上海", state=pending())

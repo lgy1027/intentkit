@@ -277,7 +277,7 @@ len(taxonomy); taxonomy.names(); taxonomy.get("play_music")
 | `pattern` | str | `None` | 正则（一个捕获组，或命名组 = 槽位名）；优先于类型抽取器 |
 | `choices` | list[str] | `None` | 允许值列表，抽到列表外的值会被拒绝 |
 | `choice_aliases` | dict | `{}` | 枚举码 → 用户说法别名（如 `{"annual": ["年假"]}`），抽取后归一为码再校验 |
-| `free_text` | bool | `False` | 自由文本槽（歌名、搜索词）：系统在等这个槽时，整句回复就是槽值 |
+| `free_text` | bool | `False` | 自由文本槽（歌名、搜索词）：定向追问时，简单回答可直接填入当前槽位 |
 | `prompt` | str | `None` | 缺槽追问话术，如 `"想听什么歌?"`；不写则用通用话术 |
 | `minimum`/`maximum`、`min_length`/`max_length` | 数值/整数 | `None` | 值约束；越界值回退为缺失，不执行污染值 |
 
