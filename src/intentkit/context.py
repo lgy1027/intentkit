@@ -26,6 +26,7 @@ from .models import (
     TraceStep,
 )
 from .policy import DecisionPolicy
+from .normalize import find_date, find_time
 from .slots import (
     extract_slots_detailed,
     ground_backend_slots,
@@ -507,6 +508,17 @@ class ContextHandler:
         if (not detailed and slot_spec.free_text and slot_spec.type == "string"
                 and not slot_spec.pattern and not slot_spec.choices):
             reply = _plain_reply(request.text)
+            if reply:
+                # A reply that IS a temporal expression is not a
+                # free-text entity ("明天呢" is not a city); a
+                # longer reply containing one ("明天见") is content.
+                core = reply.rstrip("呢吧啊呀哦")
+                fd = find_date(core, now.date())
+                ft = find_time(core)
+                spans = [x[1] for x in (fd, ft) if x]
+                if spans and min(a for a, _ in spans) == 0 and \
+                        max(b for _, b in spans) >= len(core):
+                    reply = None
             if reply and re.fullmatch(r"[\u4e00-\u9fff]{1,4}|[A-Za-z0-9_-]{1,24}", reply):
                 targets = []
         return PendingFill(spec, now, detailed, targets, reply)

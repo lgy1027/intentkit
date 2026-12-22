@@ -280,7 +280,7 @@ LLM 后端走 `INTENTKIT_LLM_*` 环境变量（未设则规则+BM25 粗筛）。
 | `fast_path` | 内置规则 | 第 1 步；`None` 禁用 |
 | `coarse_retriever` | `None` | 第 2 步粗筛插件 |
 | `escalate_multi` | `False` | Step 4 检测到多意图时是否返回 `Action.ESCALATE` 升级宿主慢通道 |
-| `retrieval_min_tools` | `8` | 工具数低于此跳过粗筛 |
+| `retrieval_min_tools` | `8` | 工具数低于此跳过粗筛漏斗（闲聊门控仍跑） |
 | `calibrator` | `None` | 置信度校准 |
 | `rule_accept_confidence` / `rule_accept_margin` | `0.90` / `0.08` | 规则放行线 |
 | `max_clarify_attempts` | `2` | 同槽最多追问次数 |
@@ -383,7 +383,8 @@ LLM 在子集答 `none_of_above` 且 Rank K+1 达门槛才扩容一次，
 内置插件（`intentkit.recognizers.plugins`）：
 
 ```python
-BM25Recognizer(top_k=8, k1=1.5, b=0.75, gray_min_score=1.0)          # 零依赖，永不 direct
+BM25Recognizer(top_k=8, k1=1.5, b=0.75, gray_min_score=1.0,
+               unknown_direct_max_score=0.0)  # 零依赖，永不 direct 工具；零重叠 direct UNKNOWN
 EmbeddingRecognizer(embed, top_k=8, direct_threshold=0.80,
                     gray_threshold=0.70, direct_margin=0.05)          # embed: list[str]->向量
 DecisionModelRecognizer(client, top_k=8, direct_threshold=0.85,

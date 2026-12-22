@@ -3,9 +3,11 @@
 The no-model default coarse stage: pure standard library, in-process,
 microseconds-to-milliseconds. Lexical matching is steady on exact
 terms / tool names and cold starts, but it cannot judge semantics --
-so by contract this plugin NEVER returns direct_hit. It only narrows
-the scope to a gray_zone Top-K for the LLM, or admits low_confidence
-and lets the LLM see the full scope. (No RRF hybrid in phase one:
+so by contract this plugin NEVER direct-hits a tool. It narrows
+the scope to a gray_zone Top-K for the LLM, admits low_confidence
+(LLM sees full scope), or -- when lexical overlap is exactly zero --
+direct-hits UNKNOWN so pure chitchat skips the classification LLM
+(``unknown_direct_max_score=None`` disables that gate). (No RRF hybrid in phase one:
 single-plugin baselines first, fusion only if data demands it.)
 
 Tokenization: ASCII words + CJK character 2-grams (a lone CJK char
@@ -20,8 +22,8 @@ from collections import Counter
 from typing import Optional
 
 from ...models import Candidate, RecognitionRequest
-from ...taxonomy import Taxonomy
-from ..base import GRAY_ZONE, LOW_CONFIDENCE, StageResult
+from ...taxonomy import UNKNOWN, Taxonomy
+from ..base import DIRECT_HIT, GRAY_ZONE, LOW_CONFIDENCE, StageResult
 from .common import expand_answers, scoped_specs, seed_fingerprint
 
 _ASCII_WORD = re.compile(r"[a-z0-9]+")
@@ -43,13 +45,20 @@ class BM25Recognizer:
     name = "bm25"
 
     def __init__(self, top_k: int = 8, k1: float = 1.5,
-                 b: float = 0.75, gray_min_score: float = 1.0):
+                 b: float = 0.75, gray_min_score: float = 1.0,
+                 unknown_direct_max_score: Optional[float] = 0.0):
         self.top_k = max(1, int(top_k))
         self.k1 = k1
         self.b = b
         # Raw BM25 score floor for gray_zone; below it the lexical
         # signal is noise and the LLM should see the full scope.
         self.gray_min_score = gray_min_score
+        # Top raw score at/below this = no lexical evidence for any
+        # tool: return UNKNOWN + DIRECT_HIT (engine short-circuits
+        # to fallback, skipping Step 4). Default 0.0 = zero overlap
+        # only; raising it trades chitchat savings for false rejects
+        # and must be calibrated on real logs, not guessed.
+        self.unknown_direct_max_score = unknown_direct_max_score
         # (fingerprint, docs, idf, avgdl) atomic-swap like embedding.
         self._index: Optional[tuple] = None
 
@@ -114,6 +123,12 @@ class BM25Recognizer:
                       f"bm25={score:.3f}")
             for name, score in scored[: self.top_k]
         ]
+        if (self.unknown_direct_max_score is not None
+                and top_score <= self.unknown_direct_max_score):
+            return StageResult(
+                candidates=[Candidate(UNKNOWN, 0.9, self.name,
+                                      f"bm25={top_score:.3f}")],
+                decision=DIRECT_HIT)
         decision = GRAY_ZONE if top_score >= self.gray_min_score \
             else LOW_CONFIDENCE
         return StageResult(

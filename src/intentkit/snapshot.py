@@ -167,7 +167,7 @@ def thaw_taxonomy(taxonomy: Taxonomy) -> Taxonomy:
             free_text=s.free_text, prompt=s.prompt,
             minimum=s.minimum, maximum=s.maximum,
             min_length=s.min_length, max_length=s.max_length,
-            inheritable=s.inheritable)
+            inheritable=s.inheritable, unit=s.unit)
             for s in spec.slots]
         specs.append(IntentSpec(
             name=spec.name, description=spec.description,

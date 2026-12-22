@@ -94,7 +94,7 @@ TOOLS = [
 class MCPServer:
     """Transport-agnostic MCP request handler around one Engine."""
 
-    def __init__(self, engine: Engine, name: str = "intentkit", version: str = "0.6.6"):
+    def __init__(self, engine: Engine, name: str = "intentkit", version: str = "0.7.0"):
         if not engine.state_secret_set:
             secret = os.environ.get("INTENTKIT_STATE_SECRET", "")
             if secret:

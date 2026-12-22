@@ -253,6 +253,9 @@ def build_log_entry(
         **_observation_fields(text),
         "expanded": any("expanded=true" in (t.detail or "")
                         for t in result.trace),
+        # Structured cost field for report llm_calls_per_turn;
+        # absent on legacy logs (never inferred from trace).
+        "llm_calls": result.metadata.get("llm_calls"),
         # Forced namespace tag: log-feedback streams of different
         # namespaces must never mix (enrich backfill is per-space).
         "namespace": namespace or "default",

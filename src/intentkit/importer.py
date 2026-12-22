@@ -267,6 +267,8 @@ def tool_to_intent(tool: dict) -> IntentSpec:
             minimum=minimum, maximum=maximum,
             min_length=_len("minLength"),
             max_length=_len("maxLength"),
+            unit=prop.get("unit") or prop.get("x-unit")
+            if isinstance(prop.get("unit") or prop.get("x-unit"), str) else None,
         ))
 
     # Required parameters absent from properties must not vanish

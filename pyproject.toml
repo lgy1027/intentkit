@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "pyintentkit"
-version = "0.6.6"
+version = "0.7.0"
 description = "Portable, pluggable intent recognition framework for agents: contract + intent-definition format + evaluation loop, zero-dependency core"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -43,3 +43,6 @@ Changelog = "https://github.com/lgy1027/intentkit/blob/main/CHANGELOG.md"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+intentkit = ["py.typed"]

@@ -90,37 +90,13 @@ def classify_confirm_reply(text: str, *, strict: bool = True) -> Optional[str]:
     return None
 
 
-_QUERY_PREFIXES = (
-    "你好呀", "你好啊", "您好", "你好", "请问一下", "请问下", "请问",
-    "麻烦帮我看看", "麻烦帮我看一下", "麻烦你帮我", "麻烦帮我", "麻烦你", "麻烦",
-    "帮我看看", "帮我看一下", "帮我查一下", "帮我查查", "帮我",
-    "我想问一下", "我想问下", "问一下", "那个", "就是",
-)
-_QUERY_SUFFIXES = (
-    "谢谢你", "谢谢", "麻烦了", "可以吗", "行吗", "好吗",
-    "好不好", "行不行", "吧", "啊", "呀", "呢", "哦", "哈",
-)
-_AFFIX_SEP = " ，,。！？!?、~～·…:：;；"
-
-
 def clean_query(text: str) -> str:
-    """Strip colloquial affixes for vector/lexical retrieval only."""
-    cleaned = (text or "").strip()
-    changed = True
-    while changed and len(cleaned) > 2:
-        changed = False
-        for prefix in _QUERY_PREFIXES:
-            if cleaned.startswith(prefix):
-                rest = cleaned[len(prefix):].strip(_AFFIX_SEP)
-                if len(rest) >= 2:
-                    cleaned, changed = rest, True
-                break
-        if changed:
-            continue
-        for suffix in _QUERY_SUFFIXES:
-            if cleaned.endswith(suffix):
-                rest = cleaned[:-len(suffix)].strip(_AFFIX_SEP)
-                if len(rest) >= 2:
-                    cleaned, changed = rest, True
-                break
-    return cleaned or (text or "")
+    """Retrieval-only normalization: whitespace/punctuation only.
+
+    Colloquial affix stripping was removed in the language-layer
+    shrink: prefix/suffix word lists are open-world language rules
+    that drift per scenario. Semantic/lexical retrievers handle
+    politeness affixes themselves; control decisions read raw text.
+    """
+    cleaned = re.sub(r"\s+", " ", (text or "").strip())
+    return cleaned.strip(" ，,。！？!?、~～·…:：;；") or cleaned

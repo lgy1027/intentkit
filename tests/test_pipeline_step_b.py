@@ -211,19 +211,29 @@ class TestThreeStateEngineRouting(unittest.TestCase):
         self.assertEqual(r.intent, "intent_3")
         self.assertTrue(any("WARNING" in t.detail for t in r.trace))
 
-    def test_small_scope_skips_coarse(self):
-        class Boom:
-            name = "boom"
+    def test_small_scope_coarse_gate_only(self):
+        # Below retrieval_min_tools the funnel is skipped (LLM sees
+        # full scope, no direct tool hit) but lightweight scoring
+        # still runs for the UNKNOWN/chitchat gate.
+        seen = []
+
+        class Counting:
+            name = "counting"
 
             def recognize(self, request, taxonomy):
-                raise AssertionError("must be skipped below 8 tools")
+                seen.append(request.text)
+                return StageResult(
+                    candidates=[Candidate("intent_1", 0.99, "counting")],
+                    decision=DIRECT_HIT)
 
         llm = CountingLLM("intent_1")
         engine = Engine(make_taxonomy(5),
                         recognizer=LLMRecognizer(llm, routing="off"),
-                        coarse_retriever=Boom())
-        engine.recognize("办理第1号业务吧")
-        self.assertEqual(len(llm.calls), 1)
+                        coarse_retriever=Counting())
+        r = engine.recognize("办理第1号业务吧")
+        self.assertEqual(len(seen), 1)          # gate scoring ran
+        self.assertEqual(len(llm.calls), 1)     # no direct tool hit
+        self.assertEqual(r.intent, "intent_1")
 
 
 class TestBM25(unittest.TestCase):
@@ -239,8 +249,13 @@ class TestBM25(unittest.TestCase):
         self.assertIn(stage.decision, (GRAY_ZONE, LOW_CONFIDENCE))
         self.assertEqual(stage.candidates[0].intent, "intent_3")
 
-    def test_no_overlap_low_confidence(self):
+    def test_no_overlap_unknown_direct(self):
         stage = BM25Recognizer().recognize(
+            RecognitionRequest(text="zzzz qqqq"), make_taxonomy())
+        self.assertEqual(stage.decision, DIRECT_HIT)
+        self.assertEqual(stage.candidates[0].intent, "unknown")
+        # Gate can be disabled back to the old low_confidence path.
+        stage = BM25Recognizer(unknown_direct_max_score=None).recognize(
             RecognitionRequest(text="zzzz qqqq"), make_taxonomy())
         self.assertEqual(stage.decision, LOW_CONFIDENCE)
 

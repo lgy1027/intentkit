@@ -122,21 +122,36 @@ def _crosses_alnum_boundary(text: str, span: tuple[int, int]) -> bool:
                 or (after.isascii() and after.isalnum()))
 
 
-# Units describe a number, but cannot identify an arbitrary tool parameter.
-_MEASURE_AFTER = re.compile(
-    r"^(个人|分钟|小时|个月|秒钟|块钱|人|位|月|天|年|元|块|分|层|楼|"
-    r"个|件|张|份|台|条|本|次|岁|号|度|米|公里|斤|克)")
-
-
 def _bare_number_ok(slot, text: str, span: tuple[int, int],
-                    awaiting_slot: Optional[str]) -> bool:
-    """Bind an unqualified number only with evidence from the schema or prompt."""
+                    awaiting_slot: Optional[str],
+                    spec: Optional[IntentSpec] = None) -> bool:
+    """Bind an unqualified number only with evidence from the schema or prompt.
+
+    Evidence, in order: the schema-declared ``unit`` follows the
+    number (and no sibling slot's unit does); money symbols; the
+    focused slot-fill prompt is awaiting exactly this slot and the
+    reply carries a single number; the reply is only the number;
+    or the slot label precedes it. A multi-number reply to a
+    focused prompt ("2小时，8个人" while awaiting party size)
+    gives no per-number evidence without declared units, so it
+    binds nothing here and falls to the LLM fill / next clarify
+    instead of taking the first number. There is deliberately no
+    built-in measure-word table -- units are schema data, not
+    framework language rules."""
     head = text[:span[0]].rstrip()
     tail = text[span[1]:].lstrip()
+    if spec is not None:
+        sibling_units = [s.unit for s in spec.slots
+                         if s.name != slot.name and s.unit]
+        if any(tail.startswith(u) for u in sibling_units):
+            return False
+    if slot.unit and tail.startswith(slot.unit):
+        return True
     if slot.type == "money" and (head.endswith(("￥", "¥", "$"))
                                  or tail.startswith(("元", "块", "美元", "欧元", "日元", "港币"))):
         return True
-    if slot.name == awaiting_slot:
+    if slot.name == awaiting_slot and \
+            len(_NUMBER_TOKEN.findall(text)) == 1:
         return True
     if not head and not tail.strip("。，！？,.!?"):
         return True
@@ -187,7 +202,6 @@ def extract_slots_detailed(
     found: dict[str, tuple[Any, Any, tuple[int, int]]] = {}
     protected = protected_spans(text, now)
     masked = _mask_spans(text, protected)
-    multiple_numbers = sum(s.type in ("number", "integer", "money") for s in spec.slots) > 1
     for slot in spec.slots:
         raw: Optional[str] = None
         span: Optional[tuple[int, int]] = None
@@ -221,7 +235,7 @@ def extract_slots_detailed(
                         raw, span = None, None
                     elif (slot.type in ("number", "integer", "money")
                             and m.group(0).strip() == raw
-                            and not _bare_number_ok(slot, text, span, awaiting_slot)):
+                            and not _bare_number_ok(slot, text, span, awaiting_slot, spec)):
                         # A pattern matching only digits gives no binding evidence.
                         raw, span = None, None
         if raw is None and slot.pattern:
@@ -284,13 +298,23 @@ def extract_slots_detailed(
             # A failed conversion must not satisfy a typed parameter.
             continue
         if slot.type not in ("string", "enum"):
-            # A bare number cannot choose between multiple parameters.
-            if (slot.type in ("number", "integer", "money")
-                    and slot.name != awaiting_slot and multiple_numbers):
-                continue
-            typed = _typed_masked(slot, text, masked, now, awaiting_slot)
+            typed = _typed_masked(slot, text, masked, now, awaiting_slot, spec)
             if typed is not None:
                 found[slot.name] = typed
+    # Same-type conflict guard: one literal span claimed by two
+    # slots (two dates, two numbers) cannot be assigned by rules.
+    # Drop the whole conflicting group -- the single-schema LLM
+    # fill or the next clarify question decides -- unless the
+    # focused prompt is awaiting one of them.
+    span_owners: dict[tuple[int, int], list[str]] = {}
+    for name, (_v, _r, span) in found.items():
+        span_owners.setdefault(span, []).append(name)
+    for span, owners in span_owners.items():
+        if len(owners) > 1:
+            keep = awaiting_slot if awaiting_slot in owners else None
+            for name in owners:
+                if name != keep:
+                    found.pop(name, None)
     # Schema constraints filter at extraction too: an out-of-range
     # value is missing, not a fill.
     return {
@@ -300,18 +324,27 @@ def extract_slots_detailed(
     }
 
 
-def _typed_masked(slot, text, masked, now, awaiting_slot=None):
+def _typed_masked(slot, text, masked, now, awaiting_slot=None, spec=None):
     """Typed extraction on the protected-masked residual for
     numeric slots (date/time slots claim their own spans), plus
     a bare-number gate."""
     source = masked if slot.type in ("number", "integer", "money") \
         else text
+    if slot.type in ("number", "integer", "money"):
+        # Scan every number token: with same-type siblings the
+        # anchored one (unit/label) may not be the first number.
+        for m in _NUMBER_TOKEN.finditer(source):
+            value, ok = normalize_value(slot.type, m.group(), now)
+            if ok and _bare_number_ok(slot, text, m.span(),
+                                      awaiting_slot, spec):
+                return value, m.group(), m.span()
+        return None
     typed = extract_typed(slot.type, source, now)
     if typed is None:
         return None
     _value, raw, span = typed
     if slot.type in ("number", "integer", "money"):
-        if not _bare_number_ok(slot, text, span, awaiting_slot):
+        if not _bare_number_ok(slot, text, span, awaiting_slot, spec):
             return None
     return typed
 
@@ -562,13 +595,38 @@ def ground_backend_slots(
                 or not hard_validate_value(slot, value, now):
             dropped.append(name)
             continue
-        if awaiting_slot is None and slot.type in ("integer", "number", "money"):
-            # Do not let a backend echo of a measured number bypass the first-turn gate.
+        if slot.type in ("integer", "number", "money"):
+            # Schema conflict guard: a backend echo of a number may
+            # not bypass the binding-evidence gate. With a sibling
+            # numeric slot present, an unanchored number (no unit /
+            # label / money symbol) is ambiguous by construction.
+            # The focused prompt counts as evidence only for a
+            # single-number reply (see _bare_number_ok), so a
+            # multi-number reply cannot smuggle a misbinding in
+            # through the LLM fill either.
             number = normalize_value(slot.type, value, now)[0]
-            if any(_MEASURE_AFTER.match(text[m.end():].lstrip())
-                   and normalize_value(slot.type, m.group(), now)[0] == number
-                   and not _bare_number_ok(slot, text, m.span(), None)
+            siblings = [s for s in spec.slots if s.name != name
+                        and s.type in ("integer", "number", "money")]
+            if any(normalize_value(slot.type, m.group(), now)[0] == number
+                   and not _bare_number_ok(slot, text, m.span(),
+                                           awaiting_slot, spec)
+                   and (siblings or text[m.end():].strip("。，！？,.!?"))
                    for m in _NUMBER_TOKEN.finditer(text)):
+                dropped.append(name)
+                continue
+        if slot.type in ("string", "enum") and not slot.choices \
+                and slot.inheritable:
+            # A date/time expression is not an inheritable entity:
+            # "明天呢" must not fill city=明天 over the inherited
+            # value. Strong-format spans belong to typed slots;
+            # ordinary free-text (content/time_text) is untouched.
+            frag = str(raw if raw is not None else value).strip()
+            core = frag.rstrip("呢吧啊呀哦")
+            fd = find_date(core, (now or datetime.now()).date())
+            ft = find_time(core)
+            spans = [x[1] for x in (fd, ft) if x]
+            if spans and min(a for a, _ in spans) == 0 and \
+                    max(b for _, b in spans) >= len(core):
                 dropped.append(name)
                 continue
         if raw is not None and in_text(raw):
@@ -599,7 +657,7 @@ def ground_backend_slots(
             continue
         if slot.type not in ("string", "enum"):
             typed = _typed_masked(
-                slot, text, _mask_spans(text, protected), now, awaiting_slot)
+                slot, text, _mask_spans(text, protected), now, awaiting_slot, spec)
             normalized, ok = normalize_value(
                 slot.type, value, now)
             if typed is not None and ok and typed[0] == normalized:
@@ -607,5 +665,18 @@ def ground_backend_slots(
                 kept_raw[name] = typed[1]
                 continue
         dropped.append(name)
+    # One raw fragment assigned to two slots is an unresolved
+    # same-type conflict, not two fills (non-destructive merge:
+    # drop both, clarify/LLM decides; awaiting slot keeps its own).
+    raw_owners: dict[str, list[str]] = {}
+    for name, raw in kept_raw.items():
+        raw_owners.setdefault(str(raw), []).append(name)
+    for owners in raw_owners.values():
+        if len(owners) > 1:
+            for name in owners:
+                if name != awaiting_slot:
+                    kept.pop(name, None)
+                    kept_raw.pop(name, None)
+                    dropped.append(name)
     return kept, kept_raw, dropped
 

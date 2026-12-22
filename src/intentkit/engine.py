@@ -691,8 +691,9 @@ class Engine:
         try:
             req, flat_state, env_info, notes, reset_reason = self._prepare_inputs(
                 text, history, state, metadata, allowed_intents)
-            with llm_call_budget(self._call_budget_limit()):
+            with llm_call_budget(self._call_budget_limit()) as budget:
                 result = self._run_pipeline(req, flat_state)
+            result.metadata["llm_calls"] = budget.used if budget else 0
             sealed = self._seal_result(result, flat_state, env_info, notes, reset_reason)
             sealed.turn_id = current_turn_id()
             self._emit_log(req.text, state, metadata, sealed, (time.perf_counter() - start) * 1000)
@@ -726,8 +727,9 @@ class Engine:
             req, flat_state, env_info, notes, reset_reason = self._prepare_inputs(
                 text, history, state, metadata, allowed_intents)
             eff_timeout = self.backend_timeout if timeout is None else (timeout if timeout > 0 else None)
-            with llm_call_budget(self._call_budget_limit()):
+            with llm_call_budget(self._call_budget_limit()) as budget:
                 result = await self._run_pipeline_async(req, flat_state, eff_timeout)
+            result.metadata["llm_calls"] = budget.used if budget else 0
             sealed = self._seal_result(result, flat_state, env_info, notes, reset_reason)
             sealed.turn_id = current_turn_id()
             self._emit_log(req.text, state, metadata, sealed, (time.perf_counter() - start) * 1000)
@@ -783,12 +785,16 @@ class Engine:
         trace.append(TraceStep("rule", f"top={top.intent if top else None} conf={top.confidence if top else 0:.3f}", ms))
         return stage
 
+    def _scoped_count(self, req: RecognitionRequest) -> int:
+        return sum(1 for s in self.taxonomy.all() if req.allows(s.name))
+
     def _step2_coarse(self, req: RecognitionRequest, trace: list[TraceStep]) -> Optional[StageResult]:
+        # Lightweight scoring always runs when a coarse plugin is
+        # configured: the UNKNOWN/chitchat gate is independent of
+        # the funnel size switch. Below retrieval_min_tools the
+        # caller uses the stage ONLY for that gate -- no direct
+        # tool hit, no Top-K restriction (LLM sees full scope).
         if self.coarse_retriever is None:
-            return None
-        scoped_count = sum(1 for s in self.taxonomy.all() if req.allows(s.name))
-        if scoped_count < self.retrieval_min_tools:
-            trace.append(TraceStep("coarse", f"skipped (scope={scoped_count} < {self.retrieval_min_tools})"))
             return None
         t0 = time.perf_counter()
         try:
@@ -805,6 +811,112 @@ class Engine:
             ms = (time.perf_counter() - t0) * 1000
             trace.append(TraceStep("step2", f"error={type(exc).__name__} -> low_confidence", ms))
             return StageResult(decision=LOW_CONFIDENCE)
+
+    def _unknown_short_circuit(
+        self, req: RecognitionRequest, flat_state: dict[str, Any],
+        coarse_stage: Optional[StageResult],
+        fast_stage: Optional[StageResult], trace: list[TraceStep],
+    ) -> Optional[RecognitionResult]:
+        """UNKNOWN + DIRECT_HIT from Step 2 -> fallback, skip Step 4.
+
+        Guards (all skeleton, no language rules): an active
+        confirm/clarify state always wins (follow-up short replies
+        score near zero lexically); a rule candidate means some
+        tool evidence exists; digits are strong-format evidence
+        (amounts / ids) a lexical miss must not swallow."""
+        if coarse_stage is None or coarse_stage.decision != DIRECT_HIT:
+            return None
+        top = coarse_stage.top()
+        if top is None or top.intent != UNKNOWN:
+            return None
+        if flat_state.get("pending_confirm") or flat_state.get("active_intent"):
+            trace.append(TraceStep("step2", "unknown_direct skipped: active context"))
+            return None
+        if flat_state.get("last_intent"):
+            # Recent executed intent: follow-up short replies
+            # ("明天呢" / "只看国内的") score near zero lexically
+            # but are continuations, not chitchat. Same 300s
+            # window as inheritable slots.
+            ts = flat_state.get("inheritable_ts")
+            if not isinstance(ts, (int, float)) or \
+                    0.0 <= self.now_fn().timestamp() - float(ts) <= 300.0:
+                trace.append(TraceStep(
+                    "step2", "unknown_direct skipped: recent last_intent"))
+                return None
+        if fast_stage is not None and fast_stage.candidates:
+            trace.append(TraceStep("step2", "unknown_direct skipped: rule candidate"))
+            return None
+        if any(ch.isdigit() for ch in req.text):
+            trace.append(TraceStep("step2", "unknown_direct skipped: digit evidence"))
+            return None
+        trace.append(TraceStep(
+            "step2", f"unknown_direct conf={top.confidence:.3f} -> fallback (skip llm)"))
+        return build_result(
+            spec=None, confidence=top.confidence,
+            action=self.policy.fallback_action,
+            candidates=[top], slots={}, missing=[], question=None,
+            source=top.source or "coarse", trace=trace,
+            metadata={"unknown_short_circuit": True},
+            clarify_text=req.text,
+        )
+
+    def _coarse_outcome(
+        self, req: RecognitionRequest, flat_state: dict[str, Any],
+        coarse_stage: Optional[StageResult],
+        fast_stage: Optional[StageResult], trace: list[TraceStep],
+    ) -> tuple[Optional[list[str]], Optional[RecognitionResult]]:
+        """Shared Step 2 branching for sync/async pipelines.
+
+        Returns (restrict, terminal_result). Below
+        retrieval_min_tools only the UNKNOWN gate applies."""
+        short = self._unknown_short_circuit(
+            req, flat_state, coarse_stage, fast_stage, trace)
+        if short is not None:
+            return None, short
+        if coarse_stage is None:
+            return None, None
+        top = coarse_stage.top()
+        if top is not None and top.intent in (UNKNOWN, NONE_OF_ABOVE):
+            # Short-circuit was guard-blocked (or decision was not
+            # direct): the LLM must see the full scope, never an
+            # empty restriction derived from the unknown verdict.
+            return None, None
+        if self._scoped_count(req) < self.retrieval_min_tools:
+            trace.append(TraceStep(
+                "step2",
+                f"funnel skipped (scope < {self.retrieval_min_tools}); unknown gate only"))
+            return None, None
+        leaked = [
+            c.intent for c in coarse_stage.candidates
+            if c.intent not in (UNKNOWN, NONE_OF_ABOVE) and not req.allows(c.intent)
+        ]
+        if leaked:
+            trace.append(TraceStep("step2", f"WARNING: leaked disallowed count={len(leaked)}"))
+        allowed_cands = [
+            c for c in coarse_stage.candidates
+            if c.intent not in (UNKNOWN, NONE_OF_ABOVE) and req.allows(c.intent)
+        ]
+        top_c = allowed_cands[0] if allowed_cands else None
+        if coarse_stage.decision == DIRECT_HIT and top_c is not None:
+            spec = self.taxonomy.get(top_c.intent)
+            if spec is not None:
+                keep_review = False
+                if spec.risk == "high":
+                    if any(ch in req.text for ch in ("吗", "呢", "？", "?")):
+                        keep_review = True
+                    else:
+                        det = extract_slots_detailed(spec, req.text, self.now_fn())
+                        sl = validate_slots(spec, apply_defaults(spec, {k: v for k, (v, _r, _s) in det.items()}))
+                        if missing_required(spec, sl):
+                            keep_review = True
+                if not keep_review:
+                    return None, self._step3_and_5_fixed_tool(
+                        req, allowed_cands, top_c.source or "coarse", trace)
+        restrict = None
+        if coarse_stage.decision in (DIRECT_HIT, GRAY_ZONE):
+            restrict = self._boost_rule_candidates(
+                req, [c.intent for c in allowed_cands], fast_stage, trace)
+        return restrict, None
 
     def _apply_calibrator(self, cands: list[Candidate], trace: list[TraceStep]) -> list[Candidate]:
         if self.calibrator is None or not cands:
@@ -1076,42 +1188,11 @@ class Engine:
 
         # Step 2: coarse retrieval
         coarse_stage = self._step2_coarse(req, trace)
-        restrict: Optional[list[str]] = None
-        if coarse_stage is not None:
-            leaked = [
-                c.intent for c in coarse_stage.candidates
-                if c.intent not in (UNKNOWN, NONE_OF_ABOVE) and not req.allows(c.intent)
-            ]
-            if leaked:
-                trace.append(TraceStep("step2", f"WARNING: leaked disallowed count={len(leaked)}"))
-            allowed_cands = [
-                c for c in coarse_stage.candidates
-                if c.intent not in (UNKNOWN, NONE_OF_ABOVE) and req.allows(c.intent)
-            ]
-            top_c = allowed_cands[0] if allowed_cands else None
-            if coarse_stage.decision == DIRECT_HIT and top_c is not None:
-                spec = self.taxonomy.get(top_c.intent)
-                if spec is not None:
-                    keep_review = False
-                    if spec.risk == "high":
-                        if any(ch in req.text for ch in ("吗", "呢", "？", "?")):
-                            keep_review = True
-                        else:
-                            det = extract_slots_detailed(spec, req.text, self.now_fn())
-                            sl = validate_slots(spec, apply_defaults(spec, {k: v for k, (v, _r, _s) in det.items()}))
-                            if missing_required(spec, sl):
-                                keep_review = True
-                    if not keep_review:
-                        return self._step3_and_5_fixed_tool(
-                            req, allowed_cands,
-                            top_c.source or "coarse", trace,
-                        )
-            if coarse_stage.decision in (DIRECT_HIT, GRAY_ZONE):
-                restrict = self._boost_rule_candidates(
-                    req, [c.intent for c in allowed_cands], fast_stage, trace,
-                )
+        restrict, terminal = self._coarse_outcome(
+            req, flat_state, coarse_stage, fast_stage, trace)
+        if terminal is not None:
+            return terminal
 
-        # Step 4: LLM fallback (or rule/coarse fallback when no LLM)
         if self.recognizer is None:
             best_stage = coarse_stage if (coarse_stage and coarse_stage.candidates) else (fast_stage or StageResult())
             return self._finalize_backend_stage(req, best_stage, "rule", trace)
@@ -1178,40 +1259,10 @@ class Engine:
                 )
 
         coarse_stage = self._step2_coarse(req, trace)
-        restrict: Optional[list[str]] = None
-        if coarse_stage is not None:
-            leaked = [
-                c.intent for c in coarse_stage.candidates
-                if c.intent not in (UNKNOWN, NONE_OF_ABOVE) and not req.allows(c.intent)
-            ]
-            if leaked:
-                trace.append(TraceStep("step2", f"WARNING: leaked disallowed count={len(leaked)}"))
-            allowed_cands = [
-                c for c in coarse_stage.candidates
-                if c.intent not in (UNKNOWN, NONE_OF_ABOVE) and req.allows(c.intent)
-            ]
-            top_c = allowed_cands[0] if allowed_cands else None
-            if coarse_stage.decision == DIRECT_HIT and top_c is not None:
-                spec = self.taxonomy.get(top_c.intent)
-                if spec is not None:
-                    keep_review = False
-                    if spec.risk == "high":
-                        if any(ch in req.text for ch in ("吗", "呢", "？", "?")):
-                            keep_review = True
-                        else:
-                            det = extract_slots_detailed(spec, req.text, self.now_fn())
-                            sl = validate_slots(spec, apply_defaults(spec, {k: v for k, (v, _r, _s) in det.items()}))
-                            if missing_required(spec, sl):
-                                keep_review = True
-                    if not keep_review:
-                        return self._step3_and_5_fixed_tool(
-                            req, allowed_cands,
-                            top_c.source or "coarse", trace,
-                        )
-            if coarse_stage.decision in (DIRECT_HIT, GRAY_ZONE):
-                restrict = self._boost_rule_candidates(
-                    req, [c.intent for c in allowed_cands], fast_stage, trace,
-                )
+        restrict, terminal = self._coarse_outcome(
+            req, flat_state, coarse_stage, fast_stage, trace)
+        if terminal is not None:
+            return terminal
 
         if self.recognizer is None:
             best_stage = coarse_stage if (coarse_stage and coarse_stage.candidates) else (fast_stage or StageResult())

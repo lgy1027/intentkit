@@ -3,7 +3,16 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循语义化版本。0.x 阶段 API 可能有破坏性变更，会在此标注。
 
-## [Unreleased]
+## [0.7.0] - 2026-12-22
+
+架构瘦身重构（不兼容变更，详见 [MIGRATION.md](MIGRATION.md)）：将核心引擎收口为纯粹的 6 步意图识别中间件，剥离重型对话管理（DM）与启发式补丁。
+
+### Breaking Changes
+- **新增 `Action.ESCALATE` 与 `Engine(escalate_multi=False)`**：当宿主具备慢通道规划器并显式开启 `escalate_multi=True` 时，Step 4 检测到多意图不再静默丢弃另一半，而是返回 `Action.ESCALATE` 并透传粗筛 Top-K `candidates` 供宿主慢通道编排；默认 `False` 保持现有单意图宿主兼容。四个内置适配器（`Dispatcher`、`LangGraph`、`MCPServer`、`WSGI`）同步支持 `ESCALATE`。
+- **删除模块**：移除 `intentkit.queue`（多意图队列与话题挂起栈）、`intentkit.probe`（残余扫描探针）、`intentkit.multi`（复合句拆分）。复合多意图编排交由宿主 Agent 处理（详见 [docs/MULTI-INTENT.md](docs/MULTI-INTENT.md)）。
+- **移除 `Engine(...)` 参数**：删除 `rule_keyword_direct`、`probe_with_backend`、`multi_intent`、`segment_max_parallel`、`residual_probe`；`recognize` / `recognize_async` 中的 `multi_intent` 与 `residual_probe` 保留为无操作占位参数。
+- **精简 `SessionState`**：移除 `queue`、`suspended`、`recent_entities`、`last_turn_ts` 与歧义追问状态；保留 `pending_confirm`、`active_intent`（缺参追问）、`last_intent` 以及带 300s TTL 与同意图限定的 `inheritable_slots`（`inheritable=True`）。
+
 
 ### Breaking Changes
 
@@ -17,15 +26,11 @@
 - 多轮补槽复用单工具提取，一次回复可补多个字段。短而明确的自由文本回答跳过模型。模型返回空或报错时，简单回答可回填，复合回复不会直接整句写入。
 - 消歧和意图核实分开处理。修正防重放后的子意图、候选范围过滤、`dispatch_all()` 升级分发和同步异步异常降级。
 
-## [0.7.0] - 2026-12-22
+### Added
 
-架构瘦身重构（不兼容变更，详见 [MIGRATION.md](MIGRATION.md)）：将核心引擎收口为纯粹的 6 步意图识别中间件，剥离重型对话管理（DM）与启发式补丁。
-
-### Breaking Changes
-- **新增 `Action.ESCALATE` 与 `Engine(escalate_multi=False)`**：当宿主具备慢通道规划器并显式开启 `escalate_multi=True` 时，Step 4 检测到多意图不再静默丢弃另一半，而是返回 `Action.ESCALATE` 并透传粗筛 Top-K `candidates` 供宿主慢通道编排；默认 `False` 保持现有单意图宿主兼容。四个内置适配器（`Dispatcher`、`LangGraph`、`MCPServer`、`WSGI`）同步支持 `ESCALATE`。
-- **删除模块**：移除 `intentkit.queue`（多意图队列与话题挂起栈）、`intentkit.probe`（残余扫描探针）、`intentkit.multi`（复合句拆分）。复合多意图编排交由宿主 Agent 处理（详见 [docs/MULTI-INTENT.md](docs/MULTI-INTENT.md)）。
-- **移除 `Engine(...)` 参数**：删除 `rule_keyword_direct`、`probe_with_backend`、`multi_intent`、`segment_max_parallel`、`residual_probe`；`recognize` / `recognize_async` 中的 `multi_intent` 与 `residual_probe` 保留为无操作占位参数。
-- **精简 `SessionState`**：移除 `queue`、`suspended`、`recent_entities`、`last_turn_ts` 与歧义追问状态；保留 `pending_confirm`、`active_intent`（缺参追问）、`last_intent` 以及带 300s TTL 与同意图限定的 `inheritable_slots`（`inheritable=True`）。
+- **闲聊短路**：粗筛返回 `UNKNOWN + DIRECT_HIT` 时引擎直接 `fallback` 跳过 Step 4 分类 LLM；活跃确认/澄清上下文、规则候选、数字证据存在时无条件跳过短路。工具数 < `retrieval_min_tools` 时漏斗仍跳过，但轻量打分照跑、只做闲聊门控。BM25 零词面重叠默认返回该信号（`unknown_direct_max_score=None` 可关）。
+- **Schema 同类型冲突守卫**：同一字面 span 被两槽争抢、后端同 raw 分配两槽时整组丢弃不盲绑；数字绑定证据改由 Schema 声明的 `SlotSpec.unit`（导入器读 `unit`/`x-unit`）提供，框架删除内置量词表与口语去噪词表（`clean_query` 只做空白/标点归一）。
+- **成本可观测**：`result.metadata["llm_calls"]` 与日志结构化字段；shadow report 新增 `llm_calls_per_turn` 与分步命中 `source_mix`。包带 `py.typed`；`examples/chat_fn_reference.py` 给 OpenAI 兼容同步/异步参考实现。
 
 ### Preserved
 - **6 步级联识别与安全门**：`Step 0` 上下文短路（确认/追问/取消/规则逃生口）→ `Step 1` 规则快速通道 → `Step 2` 可插拔粗排（含规则关键词保送）→ `Step 3` 定工具抽参与 `fill_slots` → `Step 4` LLM 兜底（含 `restrict_to` 子集引导与 `none_of_above` 尾部分桶扩展）→ `Step 5` 高危确认门（拦裸「好」字）、HMAC 签名、`ReplayGuard` 防重放、日志回流与离线工具链。

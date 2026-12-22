@@ -142,6 +142,12 @@ class SlotSpec:
     # new command never silently reuses them. A value stated
     # this turn always wins; a different intent never inherits.
     inheritable: bool = False
+    # Schema-declared unit anchor for numeric slots (e.g. "人" for
+    # party_size, "小时" for duration). The framework ships no
+    # built-in measure-word table: a bare number binds to a numeric
+    # slot only when the schema itself declares the unit that
+    # follows it (or a label/awaiting prompt anchors it).
+    unit: Optional[str] = None
 
     @property
     def blocking(self) -> bool:
@@ -208,6 +214,7 @@ class SlotSpec:
             "min_length": self.min_length,
             "max_length": self.max_length,
             "inheritable": self.inheritable,
+            "unit": self.unit,
         }
         for key in ("minimum", "maximum", "min_length", "max_length"):
             if d.get(key) is None:
@@ -224,6 +231,8 @@ class SlotSpec:
             d.pop("choice_aliases", None)
         if not d.get("inheritable"):
             d.pop("inheritable", None)
+        if not d.get("unit"):
+            d.pop("unit", None)
         return d
 
 
