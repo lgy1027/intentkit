@@ -223,36 +223,7 @@ result = engine.recognize("查一下我的订单AB123456,顺便申请退货AB123
 result = engine.recognize("确认", state=result.next_state)  # 高风险队列推进（裸「好」不确认）
 ```
 
-`result.intents` 是子结果列表（单意图时只有一个元素，行为不变），
-每项有稳定 `id`（可作幂等键）、原文片段、intent / action / slots。
-调用方按顺序执行 `execute` 项，遇到第一个 `clarify` / `confirm`
-停下问用户；`fallback` 项是明示的未办成项（`metadata["unfulfilled"]`），
-不静默丢弃。`Dispatcher.dispatch_all(result)` 按此顺序分发（见第 10 节）。
-
-槽位依赖（「订最便宜的那班」）标 `depends_on` + `pending_slots`，
-框架只标记排队；Agent 执行完前置项后注入结果：
-
-```python
-result = engine.recognize(
-    "好", state=result.next_state,
-    metadata={"queue_fill": {sub_id: {"flight_id": "CA1832"}}})
-```
-
-### 适用边界 / 代价
-
-- 拆分防过度：强连接词（顺便 / 另外 / 还有 / 然后 / ；）允许一段
-  识别失败并明示未办成；弱连接词要求每段都识别出意图，否则回退
-  单意图。「查一下天气和新闻」不拆（并列宾语）；条件依赖
-  （「如果不下雨就订票」）不拆，规划归 Agent。
-- 高风险子意图单独确认，不打包；确认拒绝只取消它自己；
-  整句取消取消整个队列；话题切换放弃队列并在 metadata 明示
-  `dropped_queue`。
-- 残余探针默认开，探针命中信息在 `metadata["residual_probe"]` 与
-  trace 里；严格单意图部署可关：
-  `Engine(..., residual_probe=False)` 或单次
-  `recognize(..., residual_probe=False)`；多意图整体同理用
-  `multi_intent=False`。探针防误拆覆盖并列宾语、否定、槽位值内
-  关键词等情形，但复合无连接词漏拆仍是已知短板。
+> **0.7.0 起变更**：旧的复合句拆句队列、`queue_fill` 与残余扫描探针已移除，多意图编排交由宿主慢通道规划器处理。开启 `Engine(..., escalate_multi=True)` 时，Step 4 检测到多意图会返回 `Action.ESCALATE` 并透传粗筛 Top-K `candidates`（详见 [MULTI-INTENT.md](MULTI-INTENT.md)）。
 
 ## 5. 槽位类型与规范化（0.3.0）
 

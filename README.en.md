@@ -62,11 +62,12 @@ Chinese; this README mirrors the Chinese one.
   same-type entity correction, reference resolution, cancel priority,
   topic switching, confirmation rejection; state can be HMAC-signed
   against forgery.
-- **Multi-intent**: compound requests are split and queued; a residual
-  scan probe makes sure the second request in a connector-less compound
-  sentence is never silently dropped. Sub-intents carry `depends_on` /
-  `pending_slots` markers — DAG scheduling stays in the agent's
-  planning layer, by design.
+- **Multi-intent dual-channel (0.7.0)**: queue splitting and residual
+  probes were removed from the core library; multi-step / dependency
+  orchestration lives in the host planner. With
+  `Engine(..., escalate_multi=True)` (default `False`), Step 4 LLM
+  flags explicit multi-intent requests with `Action.ESCALATE` and
+  passes Top-K `candidates` to the host slow-path planner.
 - **Safe defaults**: high-risk intents always confirm; slot grounding
   and hard validation reject hallucinated values (every slot carries
   its source and raw span); prompt-injection isolation; ReDoS guards
@@ -270,7 +271,7 @@ real Hermes/OpenClaw install (protocol layer is unit-tested; see
 - [docs/USAGE.md](docs/USAGE.md) — end-to-end usage flow
 - [docs/API.md](docs/API.md) — interface reference: northbound API, config, plugin SPI, artifact bundle, log formats
 - [docs/VALIDATION-8-SCENARIOS.md](docs/VALIDATION-8-SCENARIOS.md) — validation report
-- [docs/MULTI-INTENT.md](docs/MULTI-INTENT.md) — multi-intent research & design
+- [docs/MULTI-INTENT.md](docs/MULTI-INTENT.md) — dual-channel escalation & host orchestration guide
 - [docs/SLOT-NORMALIZATION.md](docs/SLOT-NORMALIZATION.md) — typed slots
 - [docs/mcp-adapter.md](docs/mcp-adapter.md) — MCP stdio adapter
 - [CHANGELOG.md](CHANGELOG.md) · [CONTRIBUTING.md](CONTRIBUTING.md)

@@ -121,11 +121,9 @@ result = engine.recognize("晴天", state=result.next_state)
 | `text` | `str` | ✓ | 用户本轮话语。超过 `Engine(max_text_chars=2000)`（默认）会被截断并在 trace 注明 |
 | `state` | `dict` | | 上一轮返回的 `next_state`，原样传回；首轮传 `{}` 或省略。当作不透明值存取，不要解析、不要改 |
 | `history` | `list[dict]` | | 可选对话历史，元素形如 `{"role": "user", "content": "..."}`，给 LLM 后端做指代理解；后端只取最近几轮且有长度上限 |
-| `metadata` | `dict` | | 可选元数据。框架识别的键：`queue_fill`（给队列子意图注入依赖槽位，§7.6）、`session_id`（日志回流时关联会话）、`context_entities`（宿主投影的结果实体，§7.5）、`allowed_intents`（白名单的 metadata 入口）；其余键框架不解释，随请求传给后端 |
-| `allowed_intents` | `list[str]` | | 本轮可用意图白名单（RBAC/登录态/流程阶段裁剪）。两级路由与 prompt 拼装前过滤，规则/LLM/pending 裁决/残余探针/队列全覆盖，白名单外意图不可达；中途降权剥离 pending 流程、队列项降 fallback 永不执行。未知意图名抛 `ValueError`，空列表 = 无意图可达 |
+| `metadata` | `dict` | | 可选元数据。框架识别的键：`session_id`（日志回流时关联会话）、`allowed_intents`（白名单的 metadata 入口）；其余键框架不解释，随请求传给后端 |
+| `allowed_intents` | `list[str]` | | 本轮可用意图白名单（RBAC/登录态/流程阶段裁剪）。两级路由与 prompt 拼装前过滤，白名单外意图不可达 |
 | `namespace` | `str` | | 目标 namespace（多租户硬隔离，§6.1）。不传落 `"default"`；未注册抛 `NamespaceNotFoundError`，不静默回退到别的租户注册表 |
-| `multi_intent` | `bool` | | 单次覆盖复合请求拆分开关；省略时用 `Engine(multi_intent=True)` 的默认值 |
-| `residual_probe` | `bool` | | 单次覆盖残余扫描探针开关；省略时用 `Engine(residual_probe=True)` 的默认值 |
 | `timeout` | `float` | | 仅 `recognize_async`：单次主后端调用超时（秒）。`None` 用 `Engine(backend_timeout=...)`，`<=0` 关闭。超时不抛异常，本轮降级为规则候选并写 trace；`CancelledError` 一律向上传播 |
 
 输入是防御性处理的：`text` 非字符串会被转成字符串，`history`/`state`/
@@ -161,7 +159,7 @@ recognizer/`chat_fn` 本身线程安全。
 | `source` | `str` | 做最终判断的阶段，如 `rule`（规则快通道）、`llm`（主后端）、`state`（上下文层） |
 | `next_state` | `dict` | 下一轮要传回的状态，格式见 §2.3。调用方存下来、原样传回 |
 | `trace` | `list[TraceStep]` | 每阶段的 `stage`/`detail`/`latency_ms`，线上可观测；降级、丢弃、截断都在这里说明，不静默 |
-| `metadata` | `dict` | 附加信息，如 `cancelled_intent`（被取消的意图）、`unfulfilled`（未办成的子意图 id 列表）、`dropped_queue`（话题切换放弃的队列）、`residual_probe`（探针命中信息）、`log_id`（开启日志时）、`namespace`/`registry_version`（本轮服务的快照）、`llm_calls`（`{used, limit, exceeded}` 调用预算账）、`state_reset_reason`（`expired`/`schema_drift` 平滑重置）、`state_rejected_reason`（验签/跨 ns 严格拒绝）、`replay_blocked`（高危确认重放被拦） |
+| `metadata` | `dict` | 附加信息，如 `cancelled_intent`（被取消的意图）、`escalate_reason`（触发 `Action.ESCALATE` 时）、`log_id`（开启日志时）、`namespace`/`registry_version`（本轮服务的快照）、`llm_calls`（`{used, limit, exceeded}` 调用预算账）、`state_reset_reason`（`expired`/`schema_drift` 平滑重置）、`state_rejected_reason`（验签/跨 ns 严格拒绝）、`replay_blocked`（高危确认重放被拦） |
 
 `action` 五选一：
 
@@ -604,9 +602,7 @@ unknown）。另有 `max_llm_calls` 硬上限（全量档 3、两级档 4，
                     └──────────────────┬──────────────────────┘
                                        ▼
   taxonomy ──► Engine（编排 + 封印，显式 kwargs 配置）
-                 ├─ context.py    待填槽位/取消/切换/确认/改口/挂起
-                 ├─ queue.py      多意图队列推进/队头门控
-                 ├─ probe.py      残余探针决策（信号扫描在 multi.py）
+                 ├─ context.py    待填槽位/取消/切换/确认/300s 同意图继承
                  ├─ snapshot.py   不可变快照/原子热更新/回滚
                  ├─ state.py      SessionState v1 + 信封/HMAC/ReplayGuard
                  ├─ slots.py      槽位抽取/校验/grounding
@@ -628,11 +624,8 @@ unknown）。另有 `max_llm_calls` 硬上限（全量档 3、两级档 4，
 |---|---|---|
 | `models.py` | 契约：`IntentSpec`/`SlotSpec`/`RecognitionRequest`/`RecognitionResult`/`Candidate`/`SubIntentResult`/`Action`，及 metadata 键常量 | 无 |
 | `taxonomy.py` | 意图定义加载/校验/导入导出；加载期全量类型与正则校验，配置错误在此失败 | models、slots（正则检查）、normalize（槽位类型） |
-| `engine.py` | 编排四步与复合/探针/队列生成器；输入守卫、state 封印、异步超时降级、日志发射 | 下列全部组件（组合根） |
-| `context.py` | 第 1 步：确认/澄清答复、补槽、取消、话题切换、改口继承、挂起恢复 | models、policy、slots、normalize |
-| `queue.py` | 队列命名空间的拥有者：复合结果组装、队列轮次推进、整队取消、依赖填充 | context（取消判定）、multi、policy、slots |
-| `probe.py` | 残余探针决策：何时探、拆分校验、强信号降级为明示 clarify/confirm | multi（信号扫描）、policy、slots |
-| `multi.py` | 复合拆分（强/弱连接词、条件句不拆）、残余信号扫描、段校验 | models |
+| `engine.py` | 编排六步级联管线、输入守卫、state 封印、异步超时降级、日志发射 | 下列全部组件（组合根） |
+| `context.py` | Step 0：确认/澄清答复、补槽、取消、规则逃生口、300s 同意图继承 | models、policy、slots、normalize |
 | `snapshot.py` | 单 namespace 不可变 `NamespaceSnapshot`（注册表/编译规则/分组索引/enrich 产物/schema_hash/registry_version）与原子替换、回滚历史 | models、taxonomy、state（schema_hash） |
 | `state.py` | `SessionState` 结构/版本 + 信封（ns/schema_hash/exp/nonce）+ `StateCodec` HMAC 签名/验签 + `ReplayGuard` 协议，state 的唯一拥有者 | 无 |
 | `slots.py` | 槽位抽取（pattern/choices/类型）、校验、后端槽位 grounding、ReDoS 检查 | models、normalize |
@@ -774,53 +767,11 @@ GC。同 ns 的 reload/rollback 持 per-ns 写锁串行化。
 自检）。诊断证实指代短板主要是宿主未投影（填齐 18/46 → 投影后
 38/46），不是框架机制。
 
-### 7.6 多意图队列
+### 7.6 多意图与快慢双通道（0.7.0）
 
-一句话多个请求（"查一下上海天气，顺便播报新闻"）走**拆分 + 队列**
-（ADR-1），细节见 [MULTI-INTENT.md](MULTI-INTENT.md)：
+> 0.7.0 起，旧的复合句拆分队列、`queue_fill` 与残余扫描探针（`queue.py`/`multi.py`/`probe.py`）已从核心库移除，多意图与前后依赖编排划归宿主慢通道规划器。
 
-- **拆分**：强连接词（顺便/另外/还有/然后/接着/同时/；）允许一段
-  识别失败并明示未办成；弱连接词（再/并且/逗号+动词）要求每段都
-  识别出意图，否则回退单意图——拆错宁可不拆。"查一下天气和新闻"
-  不拆（并列宾语）；条件依赖（"如果不下雨就订票"）不拆，规划归
-  Agent。段数上限 4。每段完整走四步单意图管线。
-- **队列推进与队头独立门控**（v0.4）：按说话顺序排队。顶层
-  intent/action/slots/question **只看队头 `queue[0]`**——confirm
-  风险、必填槽、动作输出严禁 `any(high_risk)` 聚合全队列，队尾
-  高风险不得污染队头（曾是 4 条多轮失败的根因）。`execute` 项
-  直接给出，第一个 `clarify`/`confirm` 项阻塞队列、只问它一个，
-  用户答复后推进到下一项；后续项的确认轮到它时才问。高风险子
-  意图**单独确认**，不打包；确认拒绝只取消它自己；整句取消取消
-  整个队列；话题切换放弃队列并明示 `dropped_queue`。深度封顶
-  3，超出明示 fallback + `queue_overflow` 不静默丢；子意图带
-  `status`（pending/in_flight/completed/fallback），推进信号
-  明确（`queue_done`/`queue_advance` 与「看完了/接下来」推进语），
-  `next_state["queue"]` 暴露剩余长度。跨子句共享实体（「查明天
-  去北京的天气，顺便订机票」的明天/北京）由队列推进时同名/
-  槽名族唯一值继承补齐，补齐后高风险仍 confirm。
-- **依赖**：槽位依赖（"订最便宜的那班"）标 `depends_on` +
-  `pending_slots`，框架只标记排队、不解析依赖；队列依赖执行
-  明确不做——依赖解析、DAG 调度、结果映射、事务/回滚归 Agent
-  规划层，框架只输出有序结构化子意图与未解析占位。Agent 执行完前置项
-  后用 `metadata={"queue_fill": {子意图id: {槽位: 值}}}` 注入结果，
-  或让用户在追问时回答。队列状态在 `next_state["queue"]` 里，
-  HMAC 签名整体覆盖。
-- **残余扫描探针**（默认开，`Engine(residual_probe=False)` 或单次
-  参数可关）：无连接词复合句（"查订单AB123456 把这单退了"）不进
-  拆分器，第二个请求曾被规则快通道静默丢弃。单意图命中将 execute
-  （或歧义 clarify）时，扫描未被主意图匹配/槽位覆盖的残余文本，
-  发现另一意图的强信号（示例/动词关键词/pattern/把字句动词词干）
-  就提议拆分并逐段识别校验（有 LLM 后端时逐段走后端）；校验失败
-  的强信号降级为明示的 clarify/confirm 队列项（"你是不是还想
-  申请退款?"），绝不静默 execute。防误拆：并列宾语、否定、槽位值
-  内关键词、修饰语（"退款的订单"）、叙述句都不拆。探针命中信息在
-  `metadata["residual_probe"]` 与 trace 里。已知边界：主意图
-  clarify 缺槽、confirm 或 fallback 时的无连接词第二请求仍可能
-  漏检——此时用户已被追问，不是静默执行。
-
-`Engine(multi_intent=False)` 或单次参数可关拆分（严格单意图部署）；
-有进行中流程（补槽/待确认/待澄清）时本轮不拆分，先把当前流程
-答完。
+开启 `Engine(..., escalate_multi=True)`（默认 `False`）时，Step 4 LLM 检测到明确多意图会返回 `Action.ESCALATE` 并透传粗筛 Top-K `candidates` 给宿主慢通道；详见 [MULTI-INTENT.md](MULTI-INTENT.md)。
 
 ## 8. 置信度与校准
 
