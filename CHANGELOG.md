@@ -3,6 +3,18 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循语义化版本。0.x 阶段 API 可能有破坏性变更，会在此标注。
 
+## [0.7.0] - 2026-12-22
+
+架构瘦身重构（不兼容变更，详见 [MIGRATION.md](MIGRATION.md)）：将核心引擎收口为纯粹的 6 步意图识别中间件，剥离重型对话管理（DM）与启发式补丁。
+
+### Breaking Changes
+- **删除模块**：移除 `intentkit.queue`（多意图队列与话题挂起栈）、`intentkit.probe`（残余扫描探针）、`intentkit.multi`（复合句拆分）。复合多意图编排交由宿主 Agent 处理。
+- **移除 `Engine(...)` 参数**：删除 `rule_keyword_direct`、`probe_with_backend`、`multi_intent`、`segment_max_parallel`、`residual_probe`；`recognize` / `recognize_async` 中的 `multi_intent` 与 `residual_probe` 保留为无操作占位参数。
+- **精简 `SessionState`**：移除 `queue`、`suspended`、`recent_entities`、`last_turn_ts` 与歧义追问状态；保留 `pending_confirm`、`active_intent`（缺参追问）、`last_intent` 以及带 300s TTL 与同意图限定的 `inheritable_slots`（`inheritable=True`）。
+
+### Preserved
+- **6 步级联识别与安全门**：`Step 0` 上下文短路（确认/追问/取消/规则逃生口）→ `Step 1` 规则快速通道 → `Step 2` 可插拔粗排（含规则关键词保送）→ `Step 3` 定工具抽参与 `fill_slots` → `Step 4` LLM 兜底（含 `restrict_to` 子集引导与 `none_of_above` 尾部分桶扩展）→ `Step 5` 高危确认门（拦裸「好」字）、HMAC 签名、`ReplayGuard` 防重放、日志回流与离线工具链。
+
 ## [0.6.6] - 2026-12-21
 
 真实集成第二轮（语音助手 60 条对照）得出的三个通用机制，

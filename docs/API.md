@@ -271,13 +271,11 @@ LLM 后端走 `INTENTKIT_LLM_*` 环境变量（未设则规则+BM25 粗筛）。
 | `rule_accept_confidence` / `rule_accept_margin` | `0.90` / `0.08` | 规则放行线 |
 | `max_clarify_attempts` | `2` | 同槽最多追问次数 |
 | `topic_switch_threshold` | `0.85` | 等槽时判话题切换的线 |
-| `probe_with_backend` | `False` | 等槽探针是否唤醒主后端 |
 | `state_secret` | `None` | state HMAC 密钥；空串抛错 |
 | `state_ttl_seconds` / `pending_confirm_ttl_seconds` | `1800` / `300` | state 过期；待确认用短 TTL |
 | `replay_guard` | 内存实现 | 高风险确认防重放；`None` 关闭 |
 | `max_text_chars` | `2000` | 输入硬上限 |
 | `max_llm_calls` | 按路由派生 | 每轮 LLM 调用硬上限，超限显式降级 |
-| `multi_intent` / `residual_probe` / `segment_max_parallel` | `True`/`True`/`3` | 复合拆分 / 残余探针 / 片段并行上限 |
 | `backend_timeout` | `None` | 异步主后端默认超时（秒） |
 | `now_fn` / `state_now_fn` | 本地时钟 | 相对时间参考 / 信封过期时钟（测试固定用） |
 | `log_sink` / `mask_fn` | `None` | 日志回流 / 脱敏 |

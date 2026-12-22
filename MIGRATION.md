@@ -1,6 +1,6 @@
 # IntentKit 0.7.0 Migration Guide (`refactor/clean-core`)
 
-0.7.0 trims `intentkit` back into a clean, thin 6-step intent-recognition middleware and removes heavy multi-turn Dialogue Management (DM) and heuristic patch baggage.
+0.7.0 narrows `intentkit` into a clean, thin 6-step intent-recognition middleware and removes heavy multi-turn Dialogue Management (DM) and heuristic patch baggage.
 
 ## Removed Modules
 - `intentkit.queue` (multi-intent execution queue & topic suspend stack)
@@ -8,18 +8,17 @@
 - `intentkit.multi` (compound sentence splitting)
 
 ## `Engine(...)` Breaking Changes
-Removed DM/patch constructor arguments:
+Removed constructor parameters (`Engine.__init__`):
+- `rule_keyword_direct`
 - `probe_with_backend`
-- `multi_intent_min_chars`
-- `multi_intent_max_segments`
-- `segment_budget`
-- `inherit_ttl_seconds`
-- `residual_probe_threshold`
+- `multi_intent`
+- `segment_max_parallel`
+- `residual_probe`
 
-(`multi_intent` and `residual_probe` on `Engine.recognize` / `recognize_async` remain accepted as no-op signatures for adapter compatibility and are ignored.)
+`multi_intent` and `residual_probe` on `Engine.recognize(...)` and `Engine.recognize_async(...)` remain accepted as deprecated no-op keyword arguments and are ignored.
 
 ## `SessionState` (`v=1`) Changes
-- Removed `queue`, `suspended`, `recent_entities`, `last_turn_ts` DM structures.
+- Removed `queue`, `suspended`, `recent_entities`, `last_turn_ts`, and `pending_clarify` ambiguity-disambiguation state.
 - Kept `pending_confirm`, `active_intent` (slot-filling clarify), `last_intent`, and `inheritable_slots` + `inheritable_ts` (same-intent `inheritable=True` slot inheritance with a 300s TTL).
 - Kept HMAC-SHA256 signing, `ReplayGuard`, TTL expiration, and `schema_hash` drift reset.
 

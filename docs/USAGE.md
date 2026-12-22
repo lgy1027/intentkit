@@ -372,15 +372,11 @@ taxonomy ≥ 16 个意图时先用一份瘦身的分组名单选组，再只带�
 | `rule_accept_margin` | float | `0.08` | 规则快通道接受线（top1-top2 间隔） |
 | `max_clarify_attempts` | int | `2` | 同一槽位最多追问次数，超限后降级处理 |
 | `topic_switch_threshold` | float | `0.85` | 等槽期间判话题切换的置信度线 |
-| `probe_with_backend` | bool | `False` | 等槽期间的话题切换探针是否唤醒主后端；默认只用规则（等槽不该每轮花一次模型调用） |
 | `state_secret` | str / bytes | `None` | state HMAC 签名密钥（§7）；state 出服务端就必须设 |
 | `max_text_chars` | int | `2000` | 输入长度硬上限，超长截断 |
 | `now_fn` | callable | 本地当前时间 | 相对日期 / 时间规范化的参考时钟；评估时固定它保证可复现 |
 | `backend_timeout` | float | `None` | 异步路径主后端默认超时（秒）；同步版忽略 |
-| `multi_intent` | bool | `True` | 复合请求拆分 + 队列（§8）；严格单意图部署可关 |
-| `max_llm_calls` | int | `None` | 每轮 LLM 调用硬上限；`None` 按路由档派生（全量 3 / 两级 4），整句+片段+探针+pending 全计数，超限显式降级（trace + `metadata["llm_calls"]`），不静默花费 |
-| `segment_max_parallel` | int | `3` | 复合片段并行识别上限（保序；同步线程池 / 异步 gather） |
-| `residual_probe` | bool | `True` | 无连接词复合句残余探针（§8）；可关 |
+| `max_llm_calls` | int | `None` | 每轮 LLM 调用硬上限；`None` 按路由档派生，超限显式降级 |
 | `log_sink` | callable | `None` | 识别日志回调（§10.2）；默认关、零开销 |
 | `mask_fn` | callable | `None` | 日志脱敏函数，对原文与槽位字符串打码 |
 | `namespace` | str | `"default"` | 本引擎签发 state 的命名空间（§10.4） |
@@ -486,8 +482,6 @@ result = engine.recognize(
     state=session_state,     # 上轮 next_state；首轮 None 或 {}
     history=[{"role": "user", "content": "..."}],   # 可选历史
     metadata={"session_id": sid},                    # 可选，透传/日志用
-    multi_intent=None,       # 可选，单次覆盖 Engine 设置
-    residual_probe=None,     # 可选，单次覆盖 Engine 设置
     allowed_intents=None,    # 可选，本轮意图白名单（§10.4）
     namespace=None,          # 可选，路由到已注册 namespace（§10.4）
 )

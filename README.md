@@ -260,22 +260,15 @@ integer / money / date / time / datetime / enum / boolean)。
 
 ## 识别流程(四步,固定顺序)
 
-1. **上下文检查**(不调模型):待确认回复("确认下单"/"订吧"/"太贵了
-   不订了")、待填槽位("想听歌"→"晴天"是歌名;混合槽"客厅26度"/
-   "成都希尔顿，明天入住" typed+自由文本一次补齐)、取消优先于
-   自由文本填槽("不用了，已经交了"取消,不吞成槽值;歌名《算了》
-   仍是值)、改口继承("改成24度"继承上一意图+槽位只改变更槽,
-   高风险重新确认)、指代("就订第一家"/"第二个"接歧义追问)、
-   话题切换挂起原流程("先查天气"后"好，提醒定明天9点"可恢复);
-   话题切换探针默认只用规则,不唤醒主后端(等槽位不该每轮花一次
-   模型调用),`probe_with_backend=True` 可开启;
+1. **上下文检查**(不调模型):待确认回复(高危确认拦裸「好」字与疑问句)、
+   待填槽位("想听歌"→"晴天"是歌名)、取消优先("算了"/"不用了"清空状态)、
+   同工具跨轮槽位继承(`inheritable=True`,300s TTL)、
+   以及规则级话题切换逃生口(追问中途突然换新命令直接放行)。
 2. **规则快通道**:精确示例/正则/多关键词无歧义命中,直接定;
-3. **主后端**:默认 LLM 结构化输出,一次调用返回意图排名 + 槽位;
+3. **可插拔粗筛与 LLM 兜底**:工具数 >= `retrieval_min_tools` 时先经粗筛插件缩到 Top-K(含规则关键词保送),再由主后端裁决(`restrict_to` 子集引导 + `none_of_above` 尾部分桶扩展);
 4. **决策策略**:置信度 + margin + 槽位完整性 + 风险 → action。
    **高风险意图默认一律 confirm**,置信度再高也不直接 execute
-   (置信度量的是"听懂没有",不是"能不能动手");补槽完成、复合
-   队列、残余探针、改口各路径统一走
-   `DecisionPolicy.needs_confirm()`。预授权部署可关:
+   (置信度量的是"听懂没有",不是"能不能动手")。预授权部署可关:
    `DecisionPolicy(high_risk_always_confirm=False)` 回到旧的
    `high_risk_threshold` 置信度线。
 
@@ -343,56 +336,11 @@ result = await engine.recognize_async("晴天", state=result.next_state,
   (同步调用无法抢占,要在 `chat_fn`/客户端层设)。
 - **取消语义**:`CancelledError` 一律向上传播,不吞成降级结果。
   被超时/取消的同步 `chat_fn` 线程会跑完才结束,只是结果被丢弃。
-- 规则快通道与上下文检查在异步路径仍是同步执行(毫秒级);
-  `probe_with_backend=True` 时话题切换探针同样走异步后端。
+- 规则快通道与上下文检查在异步路径仍是同步执行(毫秒级)。
 
-## 多意图复合请求
+## 多意图与迁移说明
 
-一句话多个请求("查一下上海天气,顺便播报新闻")走**拆分 + 队列**:
-按连接词拆段,每段走现有单意图识别,结果排队列。设计与调研见
-[docs/MULTI-INTENT.md](https://github.com/lgy1027/intentkit/blob/main/docs/MULTI-INTENT.md)。
-
-```python
-result = engine.recognize("查一下我的订单AB123456,顺便申请退货AB123456")
-# result.intent == "query_order"            (第一个子意图)
-# result.intents == [SubIntentResult(query_order, execute, ...),
-#                    SubIntentResult(apply_refund, confirm, ...)]
-# result.action == confirm, clarify_question 只问退款那件
-result = engine.recognize("确认", state=result.next_state)  # 高风险队列推进（裸「好」不确认）
-```
-
-- `result.intents` 是子结果列表(单意图时只有一个元素,行为不变),
-  每项有稳定 `id`(幂等键)、原文片段、intent/action/slots。
-  调用方按顺序执行 `execute` 项,遇到第一个 `clarify`/`confirm`
-  停下问用户(队列状态在 `next_state` 里,签名整体覆盖),
-  `fallback` 项是明示的未办成项(`metadata["unfulfilled"]`),
-  不静默丢弃。`Dispatcher.dispatch_all(result)` 按此顺序分发。
-- 拆分防过度:强连接词(顺便/另外/还有/然后/；)允许一段识别失败
-  并明示未办成;弱连接词(再/逗号+动词)要求每段都识别出意图,
-  否则回退单意图。"查一下天气和新闻"不拆(并列宾语)。
-  条件依赖("如果不下雨就订票")不拆,规划归 Agent。
-- 槽位依赖("订最便宜的那班")标 `depends_on` + `pending_slots`,
-  框架只标记排队;Agent 执行完前置项后用
-  `metadata={"queue_fill": {子意图id: {槽位: 值}}}` 注入结果,
-  或让用户在追问时回答。
-- 高风险子意图**单独确认**(复合队列里一律 confirm,不打包);
-  确认拒绝只取消它自己;整句取消("算了")取消整个队列;
-  话题切换放弃队列并在 metadata 明示 `dropped_queue`。
-- **残余扫描探针**(默认开):无连接词复合句("查订单AB123456
-  把这单退了")不进拆分器,第二个请求曾被规则快通道静默丢弃。
-  单意图命中将 execute(或歧义 clarify)时,扫描未被主意图匹配/
-  槽位覆盖的残余文本,发现另一意图的强信号(示例/动词关键词/
-  pattern/把字句动词词干)就提议拆分并逐段识别校验(有 LLM
-  后端时逐段走后端);校验失败的强信号降级为明示的
-  clarify/confirm 队列项("你是不是还想申请退款?"),绝不静默
-  execute。防误拆:并列宾语、否定、槽位值内关键词、修饰语
-  ("退款的订单")、主谓宾语("看看退款政策")、叙述句
-  ("投诉配送员态度不好")都不拆;三场景单意图集误拆率 0。
-  `Engine(residual_probe=False)` 或
-  `recognize(residual_probe=False)` 可关(严格单意图部署)。
-  探针命中信息在 `metadata["residual_probe"]` 与 trace 里。
-- 同步/异步 API 一致;`Engine(multi_intent=False)` 或
-  `recognize(multi_intent=False)` 可关。
+> **0.7.0 起变更**：多意图拆句队列、残余扫描探针与重型 DM 已从核心库移除，复合多意图编排交由宿主 Agent 处理。不兼容变更与升级指引见 [MIGRATION.md](https://github.com/lgy1027/intentkit/blob/main/MIGRATION.md)。
 
 ## 评估
 
@@ -790,7 +738,7 @@ deprecated 名字:新项目,当前名字与格式就是唯一名字与格式。
 - [docs/BENCHMARK-FC.md](https://github.com/lgy1027/intentkit/blob/main/docs/BENCHMARK-FC.md) — 与原生 Function Calling 的公平基准
 - [docs/P95-DIAGNOSIS.md](https://github.com/lgy1027/intentkit/blob/main/docs/P95-DIAGNOSIS.md) — 尾延迟诊断与优化验收
 - [docs/PACKAGE-NAME.md](https://github.com/lgy1027/intentkit/blob/main/docs/PACKAGE-NAME.md) — PyPI 包名冲突记录
-- [docs/MULTI-INTENT.md](https://github.com/lgy1027/intentkit/blob/main/docs/MULTI-INTENT.md) — 多意图调研、选型与残余探针
+- [MIGRATION.md](https://github.com/lgy1027/intentkit/blob/main/MIGRATION.md) — 0.7.0 精简重构迁移说明
 - [docs/SLOT-NORMALIZATION.md](https://github.com/lgy1027/intentkit/blob/main/docs/SLOT-NORMALIZATION.md) — 槽位类型与规范化诊断/设计
 - [docs/mcp-adapter.md](https://github.com/lgy1027/intentkit/blob/main/docs/mcp-adapter.md) — MCP stdio 适配器(Hermes/OpenClaw 等)
 - [docs/AUDIT-2026-12-13.md](https://github.com/lgy1027/intentkit/blob/main/docs/AUDIT-2026-12-13.md) — 安全审计报告(18 项,已全部修复)
