@@ -375,7 +375,7 @@ class ContextHandler:
             r"^(?:查一下|查查|帮我查|帮我找|我要|我想|请帮我)", request.text.strip()
         ):
             slot_spec = next((s for s in spec.slots if s.name == awaiting), None)
-            labels = [s for s in (awaiting, slot_spec.display_name if slot_spec else None, "订单") if s]
+            labels = [s for s in (awaiting, slot_spec.display_name if slot_spec else None) if s]
             if not any(lbl in request.text for lbl in labels):
                 new_slots.pop(awaiting, None)
                 new_raw.pop(awaiting, None)
@@ -387,7 +387,7 @@ class ContextHandler:
                 val = request.text.strip()
                 # Strip lightweight Chinese filler affixes on free-text clarify replies
                 stripped = val
-                for pfx in ("就听", "就选", "就用", "我想听", "帮我放", "播放", "来一首", "来首", "听", "选"):
+                for pfx in ("就选", "就用", "选", "用", "是"):
                     if stripped.startswith(pfx) and len(stripped) > len(pfx):
                         stripped = stripped[len(pfx):].strip()
                         break

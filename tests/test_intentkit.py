@@ -106,7 +106,7 @@ class TestContext(unittest.TestCase):
 
     def test_free_text_prefix_stripped(self):
         r1 = self.engine.recognize("我想听歌")
-        r2 = self.engine.recognize("就听周杰伦的晴天吧", state=r1.next_state)
+        r2 = self.engine.recognize("就选周杰伦的晴天吧", state=r1.next_state)
         self.assertEqual(r2.slots, {"song": "周杰伦的晴天"})
 
     def test_cancel_breaks_out(self):

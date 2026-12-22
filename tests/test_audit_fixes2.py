@@ -319,7 +319,7 @@ class TestCancelAudit16(unittest.TestCase):
         self.state = r1.next_state
 
     def test_song_named_cancel_word_is_value(self):
-        r = self.engine.recognize("就听算了", state=self.state)
+        r = self.engine.recognize("就选算了", state=self.state)
         self.assertEqual(r.intent, "play_music")
         self.assertEqual(r.action, Action.EXECUTE)
         self.assertEqual(r.slots.get("song"), "算了")
