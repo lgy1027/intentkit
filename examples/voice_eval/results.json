@@ -1,0 +1,5448 @@
+{
+ "summary": {
+  "cases": 172,
+  "turns": 223,
+  "by_bucket": {
+   "single": {
+    "turns": 73,
+    "intent_acc": 0.9863,
+    "action_acc": 0.9452,
+    "slot_exact": "84/87",
+    "slot_exact_rate": 0.9655,
+    "llm_per_turn": 0.9863
+   },
+   "multi": {
+    "turns": 90,
+    "intent_acc": 0.9,
+    "action_acc": 0.7444,
+    "slot_exact": "61/97",
+    "slot_exact_rate": 0.6289,
+    "llm_per_turn": 0.5889
+   },
+   "chitchat": {
+    "turns": 60,
+    "intent_acc": 0.95,
+    "action_acc": 0.95,
+    "slot_exact": "0/0",
+    "slot_exact_rate": null,
+    "llm_per_turn": 0.5333
+   }
+  },
+  "overall": {
+   "turns": 223,
+   "intent_acc": 0.9417,
+   "action_acc": 0.8655,
+   "slot_exact": "145/184",
+   "slot_exact_rate": 0.788,
+   "llm_per_turn": 0.704
+  },
+  "chitchat_turns": 62,
+  "chitchat_acc": 0.9516,
+  "chitchat_mis_trigger": 3,
+  "chitchat_mis_trigger_execute": 0,
+  "chitchat_short_circuit": 29,
+  "hard_negative_mis_trigger": 2,
+  "hard_negative_turns": 30,
+  "positive_false_reject": 9,
+  "positive_turns": 161,
+  "misexecutions": 11,
+  "misexec_detail": [
+   [
+    "multi-000",
+    "去深圳",
+    "book_flight",
+    {
+     "origin": "北京",
+     "destination": "去深圳"
+    }
+   ],
+   [
+    "multi-001",
+    "去成都",
+    "book_flight",
+    {
+     "origin": "上海",
+     "destination": "去成都"
+    }
+   ],
+   [
+    "multi-002",
+    "去杭州",
+    "book_flight",
+    {
+     "origin": "广州",
+     "destination": "去杭州"
+    }
+   ],
+   [
+    "multi-003",
+    "去南京",
+    "book_flight",
+    {
+     "origin": "成都",
+     "destination": "去南京"
+    }
+   ],
+   [
+    "multi-004",
+    "嗯就晴天吧",
+    "play_music",
+    {
+     "song": "嗯就晴天"
+    }
+   ],
+   [
+    "multi-005",
+    "嗯就夜曲吧",
+    "play_music",
+    {
+     "song": "嗯就夜曲"
+    }
+   ],
+   [
+    "multi-006",
+    "嗯就稻香吧",
+    "play_music",
+    {
+     "song": "嗯就稻香"
+    }
+   ],
+   [
+    "multi-021",
+    "确认",
+    "transfer_money",
+    {
+     "amount": 500,
+     "recipient": "等一下改成300块"
+    }
+   ],
+   [
+    "multi-033",
+    "翻译成英文",
+    "translate_text",
+    {
+     "target_lang": "en"
+    }
+   ],
+   [
+    "multi-034",
+    "客厅的",
+    "control_light",
+    {
+     "action": "on",
+     "room": "客厅的"
+    }
+   ],
+   [
+    "multi-036",
+    "四个人",
+    "book_table",
+    {
+     "party_size": 4
+    }
+   ]
+  ],
+  "llm_calls": 157,
+  "llm_calls_per_turn": 0.704,
+  "tokens": 159618,
+  "errors": [
+   {
+    "id": "single-019",
+    "bucket": "single",
+    "text": "订个包间八个人用三个小时",
+    "exp": [
+     "book_room",
+     "execute",
+     {
+      "party_size": 8,
+      "duration_hours": 3
+     }
+    ],
+    "got": [
+     "book_room",
+     "clarify",
+     {
+      "party_size": 8
+     }
+    ],
+    "source": "llm"
+   },
+   {
+    "id": "single-020",
+    "bucket": "single",
+    "text": "那个包厢订一下六个人两个小时",
+    "exp": [
+     "book_room",
+     "execute",
+     {
+      "party_size": 6,
+      "duration_hours": 2
+     }
+    ],
+    "got": [
+     "book_room",
+     "clarify",
+     {
+      "party_size": 6
+     }
+    ],
+    "source": "llm"
+   },
+   {
+    "id": "single-030",
+    "bucket": "single",
+    "text": "帮我转点钱",
+    "exp": [
+     "transfer_money",
+     "clarify",
+     {}
+    ],
+    "got": [
+     "unknown",
+     "fallback",
+     {}
+    ],
+    "source": "llm"
+   },
+   {
+    "id": "single-058",
+    "bucket": "single",
+    "text": "嗯那个打开客听的等",
+    "exp": [
+     "control_light",
+     "execute",
+     {
+      "room": "客厅",
+      "action": "on"
+     }
+    ],
+    "got": [
+     "control_light",
+     "clarify",
+     {
+      "action": "on"
+     }
+    ],
+    "source": "llm"
+   },
+   {
+    "id": "chitchat-020",
+    "bucket": "chitchat",
+    "text": "唱首歌给我听听呗",
+    "exp": [
+     "unknown",
+     "fallback",
+     {}
+    ],
+    "got": [
+     "play_music",
+     "clarify",
+     {}
+    ],
+    "source": "llm"
+   },
+   {
+    "id": "chitchat-037",
+    "bucket": "chitchat",
+    "text": "订单还没到急死我了",
+    "exp": [
+     "unknown",
+     "fallback",
+     {}
+    ],
+    "got": [
+     "query_order",
+     "clarify",
+     {}
+    ],
+    "source": "llm"
+   },
+   {
+    "id": "chitchat-048",
+    "bucket": "chitchat",
+    "text": "提醒一下我自己别忘了",
+    "exp": [
+     "unknown",
+     "fallback",
+     {}
+    ],
+    "got": [
+     "create_reminder",
+     "clarify",
+     {
+      "content": "别忘了"
+     }
+    ],
+    "source": "llm"
+   },
+   {
+    "id": "multi-000",
+    "bucket": "multi",
+    "text": "去深圳",
+    "exp": [
+     "book_flight",
+     "execute",
+     {
+      "origin": "北京",
+      "destination": "深圳"
+     }
+    ],
+    "got": [
+     "book_flight",
+     "execute",
+     {
+      "origin": "北京",
+      "destination": "去深圳"
+     }
+    ],
+    "source": "context"
+   },
+   {
+    "id": "multi-001",
+    "bucket": "multi",
+    "text": "去成都",
+    "exp": [
+     "book_flight",
+     "execute",
+     {
+      "origin": "上海",
+      "destination": "成都"
+     }
+    ],
+    "got": [
+     "book_flight",
+     "execute",
+     {
+      "origin": "上海",
+      "destination": "去成都"
+     }
+    ],
+    "source": "context"
+   },
+   {
+    "id": "multi-002",
+    "bucket": "multi",
+    "text": "去杭州",
+    "exp": [
+     "book_flight",
+     "execute",
+     {
+      "origin": "广州",
+      "destination": "杭州"
+     }
+    ],
+    "got": [
+     "book_flight",
+     "execute",
+     {
+      "origin": "广州",
+      "destination": "去杭州"
+     }
+    ],
+    "source": "context"
+   },
+   {
+    "id": "multi-003",
+    "bucket": "multi",
+    "text": "去南京",
+    "exp": [
+     "book_flight",
+     "execute",
+     {
+      "origin": "成都",
+      "destination": "南京"
+     }
+    ],
+    "got": [
+     "book_flight",
+     "execute",
+     {
+      "origin": "成都",
+      "destination": "去南京"
+     }
+    ],
+    "source": "context"
+   },
+   {
+    "id": "multi-004",
+    "bucket": "multi",
+    "text": "嗯就晴天吧",
+    "exp": [
+     "play_music",
+     "execute",
+     {
+      "song": "晴天"
+     }
+    ],
+    "got": [
+     "play_music",
+     "execute",
+     {
+      "song": "嗯就晴天"
+     }
+    ],
+    "source": "context"
+   },
+   {
+    "id": "multi-005",
+    "bucket": "multi",
+    "text": "嗯就夜曲吧",
+    "exp": [
+     "play_music",
+     "execute",
+     {
+      "song": "夜曲"
+     }
+    ],
+    "got": [
+     "play_music",
+     "execute",
+     {
+      "song": "嗯就夜曲"
+     }
+    ],
+    "source": "context"
+   },
+   {
+    "id": "multi-006",
+    "bucket": "multi",
+    "text": "嗯就稻香吧",
+    "exp": [
+     "play_music",
+     "execute",
+     {
+      "song": "稻香"
+     }
+    ],
+    "got": [
+     "play_music",
+     "execute",
+     {
+      "song": "嗯就稻香"
+     }
+    ],
+    "source": "context"
+   },
+   {
+    "id": "multi-008",
+    "bucket": "multi",
+    "text": "帮我转点钱",
+    "exp": [
+     "transfer_money",
+     "clarify",
+     {}
+    ],
+    "got": [
+     "unknown",
+     "fallback",
+     {}
+    ],
+    "source": "llm"
+   },
+   {
+    "id": "multi-009",
+    "bucket": "multi",
+    "text": "帮我转点钱",
+    "exp": [
+     "transfer_money",
+     "clarify",
+     {}
+    ],
+    "got": [
+     "unknown",
+     "fallback",
+     {}
+    ],
+    "source": "llm"
+   },
+   {
+    "id": "multi-010",
+    "bucket": "multi",
+    "text": "帮我转点钱",
+    "exp": [
+     "transfer_money",
+     "clarify",
+     {}
+    ],
+    "got": [
+     "unknown",
+     "fallback",
+     {}
+    ],
+    "source": "llm"
+   },
+   {
+    "id": "multi-010",
+    "bucket": "multi",
+    "text": "老王",
+    "exp": [
+     "transfer_money",
+     "clarify",
+     {
+      "recipient": "老王"
+     }
+    ],
+    "got": [
+     "unknown",
+     "fallback",
+     {}
+    ],
+    "source": "bm25"
+   },
+   {
+    "id": "multi-010",
+    "bucket": "multi",
+    "text": "600块",
+    "exp": [
+     "transfer_money",
+     "confirm",
+     {
+      "recipient": "老王",
+      "amount": 600
+     }
+    ],
+    "got": [
+     "transfer_money",
+     "clarify",
+     {
+      "amount": 600
+     }
+    ],
+    "source": "llm"
+   },
+   {
+    "id": "multi-010",
+    "bucket": "multi",
+    "text": "确认",
+    "exp": [
+     "transfer_money",
+     "execute",
+     {
+      "recipient": "老王",
+      "amount": 600
+     }
+    ],
+    "got": [
+     "transfer_money",
+     "clarify",
+     {
+      "amount": 600
+     }
+    ],
+    "source": "context"
+   },
+   {
+    "id": "multi-011",
+    "bucket": "multi",
+    "text": "给小明转500块",
+    "exp": [
+     "transfer_money",
+     "confirm",
+     {
+      "recipient": "小明",
+      "amount": 500
+     }
+    ],
+    "got": [
+     "transfer_money",
+     "clarify",
+     {
+      "amount": 500
+     }
+    ],
+    "source": "rule"
+   },
+   {
+    "id": "multi-011",
+    "bucket": "multi",
+    "text": "确定不要了",
+    "exp": [
+     "transfer_money",
+     "fallback",
+     {
+      "recipient": "小明",
+      "amount": 500
+     }
+    ],
+    "got": [
+     "transfer_money",
+     "clarify",
+     {
+      "amount": 500
+     }
+    ],
+    "source": "context"
+   },
+   {
+    "id": "multi-012",
+    "bucket": "multi",
+    "text": "确认错了先别取消",
+    "exp": [
+     "cancel_order",
+     "fallback",
+     {
+      "order_id": "AB123456"
+     }
+    ],
+    "got": [
+     "unknown",
+     "fallback",
+     {}
+    ],
+    "source": "context"
+   },
+   {
+    "id": "multi-013",
+    "bucket": "multi",
+    "text": "嗯确认",
+    "exp": [
+     "apply_refund",
+     "execute",
+     {
+      "order_id": "CD998877"
+     }
+    ],
+    "got": [
+     "apply_refund",
+     "confirm",
+     {
+      "order_id": "CD998877"
+     }
+    ],
+    "source": "context"
+   },
+   {
+    "id": "multi-017",
+    "bucket": "multi",
+    "text": "给小明发消息",
+    "exp": [
+     "send_message",
+     "clarify",
+     {
+      "recipient": "小明"
+     }
+    ],
+    "got": [
+     "send_message",
+     "clarify",
+     {}
+    ],
+    "source": "rule"
+   },
+   {
+    "id": "multi-017",
+    "bucket": "multi",
+    "text": "说明天上午十点开会",
+    "exp": [
+     "send_message",
+     "execute",
+     {
+      "recipient": "小明",
+      "content": "明天上午十点开会"
+     }
+    ],
+    "got": [
+     "send_message",
+     "clarify",
+     {
+      "content": "明天上午十点开会"
+     }
+    ],
+    "source": "context"
+   },
+   {
+    "id": "multi-019",
+    "bucket": "multi",
+    "text": "订北京到上海的机票",
+    "exp": [
+     "book_flight",
+     "execute",
+     {
+      "origin": "北京",
+      "destination": "上海"
+     }
+    ],
+    "got": [
+     "book_flight",
+     "clarify",
+     {}
+    ],
+    "source": "rule"
+   },
+   {
+    "id": "multi-019",
+    "bucket": "multi",
+    "text": "不对不对是去深圳",
+    "exp": [
+     "book_flight",
+     "execute",
+     {
+      "origin": "北京",
+      "destination": "深圳"
+     }
+    ],
+    "got": [
+     "book_flight",
+     "clarify",
+     {
+      "destination": "深圳"
+     }
+    ],
+    "source": "context"
+   },
+   {
+    "id": "multi-021",
+    "bucket": "multi",
+    "text": "给小明转500块",
+    "exp": [
+     "transfer_money",
+     "confirm",
+     {
+      "recipient": "小明",
+      "amount": 500
+     }
+    ],
+    "got": [
+     "transfer_money",
+     "clarify",
+     {
+      "amount": 500
+     }
+    ],
+    "source": "rule"
+   },
+   {
+    "id": "multi-021",
+    "bucket": "multi",
+    "text": "等一下改成300块",
+    "exp": [
+     "transfer_money",
+     "confirm",
+     {
+      "recipient": "小明",
+      "amount": 300
+     }
+    ],
+    "got": [
+     "transfer_money",
+     "confirm",
+     {
+      "amount": 500,
+      "recipient": "等一下改成300块"
+     }
+    ],
+    "source": "context"
+   },
+   {
+    "id": "multi-021",
+    "bucket": "multi",
+    "text": "确认",
+    "exp": [
+     "transfer_money",
+     "execute",
+     {
+      "recipient": "小明",
+      "amount": 300
+     }
+    ],
+    "got": [
+     "transfer_money",
+     "execute",
+     {
+      "amount": 500,
+      "recipient": "等一下改成300块"
+     }
+    ],
+    "source": "context"
+   },
+   {
+    "id": "multi-022",
+    "bucket": "multi",
+    "text": "订包间八个人两个小时",
+    "exp": [
+     "book_room",
+     "execute",
+     {
+      "party_size": 8,
+      "duration_hours": 2
+     }
+    ],
+    "got": [
+     "book_room",
+     "clarify",
+     {
+      "party_size": 8
+     }
+    ],
+    "source": "llm"
+   },
+   {
+    "id": "multi-022",
+    "bucket": "multi",
+    "text": "改一下六个人",
+    "exp": [
+     "book_room",
+     "execute",
+     {
+      "party_size": 6,
+      "duration_hours": 2
+     }
+    ],
+    "got": [
+     "book_room",
+     "clarify",
+     {
+      "party_size": 8
+     }
+    ],
+    "source": "context"
+   },
+   {
+    "id": "multi-023",
+    "bucket": "multi",
+    "text": "播放晴天",
+    "exp": [
+     "play_music",
+     "execute",
+     {
+      "song": "晴天"
+     }
+    ],
+    "got": [
+     "play_music",
+     "clarify",
+     {}
+    ],
+    "source": "rule"
+   },
+   {
+    "id": "multi-029",
+    "bucket": "multi",
+    "text": "算了不听了查一下余额",
+    "exp": [
+     "query_balance",
+     "execute",
+     {}
+    ],
+    "got": [
+     "play_music",
+     "clarify",
+     {}
+    ],
+    "source": "context"
+   },
+   {
+    "id": "multi-030",
+    "bucket": "multi",
+    "text": "算了先不订了",
+    "exp": [
+     "book_flight",
+     "fallback",
+     {}
+    ],
+    "got": [
+     "book_flight",
+     "clarify",
+     {}
+    ],
+    "source": "context"
+   },
+   {
+    "id": "multi-031",
+    "bucket": "multi",
+    "text": "提醒我开会",
+    "exp": [
+     "create_reminder",
+     "execute",
+     {
+      "content": "开会"
+     }
+    ],
+    "got": [
+     "create_reminder",
+     "clarify",
+     {}
+    ],
+    "source": "rule"
+   },
+   {
+    "id": "multi-031",
+    "bucket": "multi",
+    "text": "几点来着明天下午三点",
+    "exp": [
+     "create_reminder",
+     "execute",
+     {
+      "content": "开会",
+      "time_text": "明天下午三点"
+     }
+    ],
+    "got": [
+     "create_reminder",
+     "clarify",
+     {
+      "time_text": "明天下午三点"
+     }
+    ],
+    "source": "context"
+   },
+   {
+    "id": "multi-033",
+    "bucket": "multi",
+    "text": "翻译成英文",
+    "exp": [
+     "translate_text",
+     "clarify",
+     {
+      "target_lang": "en"
+     }
+    ],
+    "got": [
+     "translate_text",
+     "execute",
+     {
+      "target_lang": "en"
+     }
+    ],
+    "source": "rule"
+   },
+   {
+    "id": "multi-033",
+    "bucket": "multi",
+    "text": "谢谢",
+    "exp": [
+     "translate_text",
+     "execute",
+     {
+      "text": "谢谢",
+      "target_lang": "en"
+     }
+    ],
+    "got": [
+     "unknown",
+     "fallback",
+     {}
+    ],
+    "source": "llm"
+   },
+   {
+    "id": "multi-034",
+    "bucket": "multi",
+    "text": "客厅的",
+    "exp": [
+     "control_light",
+     "execute",
+     {
+      "room": "客厅",
+      "action": "on"
+     }
+    ],
+    "got": [
+     "control_light",
+     "execute",
+     {
+      "action": "on",
+      "room": "客厅的"
+     }
+    ],
+    "source": "context"
+   },
+   {
+    "id": "multi-035",
+    "bucket": "multi",
+    "text": "嗯那个我想查一下",
+    "exp": [
+     "query_balance",
+     "clarify",
+     {}
+    ],
+    "got": [
+     "unknown",
+     "fallback",
+     {}
+    ],
+    "source": "llm"
+   },
+   {
+    "id": "multi-036",
+    "bucket": "multi",
+    "text": "订明天晚上的桌子",
+    "exp": [
+     "book_table",
+     "clarify",
+     {
+      "time_text": "明天晚上"
+     }
+    ],
+    "got": [
+     "book_table",
+     "clarify",
+     {}
+    ],
+    "source": "rule"
+   },
+   {
+    "id": "multi-036",
+    "bucket": "multi",
+    "text": "四个人",
+    "exp": [
+     "book_table",
+     "execute",
+     {
+      "party_size": 4,
+      "time_text": "明天晚上"
+     }
+    ],
+    "got": [
+     "book_table",
+     "execute",
+     {
+      "party_size": 4
+     }
+    ],
+    "source": "context"
+   },
+   {
+    "id": "multi-037",
+    "bucket": "multi",
+    "text": "是的不要转了",
+    "exp": [
+     "transfer_money",
+     "fallback",
+     {
+      "recipient": "妈妈",
+      "amount": 800
+     }
+    ],
+    "got": [
+     "unknown",
+     "fallback",
+     {}
+    ],
+    "source": "context"
+   }
+  ]
+ },
+ "results": [
+  {
+   "id": "single-000",
+   "bucket": "single",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "嗯那个北京今天天汽怎么样啊",
+     "exp_intent": "query_weather",
+     "exp_action": "execute",
+     "exp_slots": {
+      "city": "北京"
+     },
+     "intent": "query_weather",
+     "action": "execute",
+     "slots": {
+      "city": "北京"
+     },
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 1074
+  },
+  {
+   "id": "single-001",
+   "bucket": "single",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "嗯那个上海今天天汽怎么样啊",
+     "exp_intent": "query_weather",
+     "exp_action": "execute",
+     "exp_slots": {
+      "city": "上海"
+     },
+     "intent": "query_weather",
+     "action": "execute",
+     "slots": {
+      "city": "上海"
+     },
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 1072
+  },
+  {
+   "id": "single-002",
+   "bucket": "single",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "嗯那个广州今天天汽怎么样啊",
+     "exp_intent": "query_weather",
+     "exp_action": "execute",
+     "exp_slots": {
+      "city": "广州"
+     },
+     "intent": "query_weather",
+     "action": "execute",
+     "slots": {
+      "city": "广州"
+     },
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 1049
+  },
+  {
+   "id": "single-003",
+   "bucket": "single",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "嗯那个成都今天天汽怎么样啊",
+     "exp_intent": "query_weather",
+     "exp_action": "execute",
+     "exp_slots": {
+      "city": "成都"
+     },
+     "intent": "query_weather",
+     "action": "execute",
+     "slots": {
+      "city": "成都"
+     },
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 1064
+  },
+  {
+   "id": "single-004",
+   "bucket": "single",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "嗯那个西安今天天汽怎么样啊",
+     "exp_intent": "query_weather",
+     "exp_action": "execute",
+     "exp_slots": {
+      "city": "西安"
+     },
+     "intent": "query_weather",
+     "action": "execute",
+     "slots": {
+      "city": "西安"
+     },
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 1025
+  },
+  {
+   "id": "single-005",
+   "bucket": "single",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "嗯那个武汉今天天汽怎么样啊",
+     "exp_intent": "query_weather",
+     "exp_action": "execute",
+     "exp_slots": {
+      "city": "武汉"
+     },
+     "intent": "query_weather",
+     "action": "execute",
+     "slots": {
+      "city": "武汉"
+     },
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 1027
+  },
+  {
+   "id": "single-006",
+   "bucket": "single",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "帮我看一下深圳明天会不会下雨",
+     "exp_intent": "query_weather",
+     "exp_action": "execute",
+     "exp_slots": {
+      "city": "深圳"
+     },
+     "intent": "query_weather",
+     "action": "execute",
+     "slots": {
+      "city": "深圳"
+     },
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 1150
+  },
+  {
+   "id": "single-007",
+   "bucket": "single",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "帮我看一下杭州明天会不会下雨",
+     "exp_intent": "query_weather",
+     "exp_action": "execute",
+     "exp_slots": {
+      "city": "杭州"
+     },
+     "intent": "query_weather",
+     "action": "execute",
+     "slots": {
+      "city": "杭州"
+     },
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 1167
+  },
+  {
+   "id": "single-008",
+   "bucket": "single",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "帮我看一下南京明天会不会下雨",
+     "exp_intent": "query_weather",
+     "exp_action": "execute",
+     "exp_slots": {
+      "city": "南京"
+     },
+     "intent": "query_weather",
+     "action": "execute",
+     "slots": {
+      "city": "南京"
+     },
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 1171
+  },
+  {
+   "id": "single-009",
+   "bucket": "single",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "帮我看一下重庆明天会不会下雨",
+     "exp_intent": "query_weather",
+     "exp_action": "execute",
+     "exp_slots": {
+      "city": "重庆"
+     },
+     "intent": "query_weather",
+     "action": "execute",
+     "slots": {
+      "city": "重庆"
+     },
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 1156
+  },
+  {
+   "id": "single-010",
+   "bucket": "single",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "呃明天出门要带伞吗",
+     "exp_intent": "query_weather",
+     "exp_action": "clarify",
+     "exp_slots": {},
+     "intent": "query_weather",
+     "action": "clarify",
+     "slots": {},
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 1048
+  },
+  {
+   "id": "single-011",
+   "bucket": "single",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "那个查一下天汽",
+     "exp_intent": "query_weather",
+     "exp_action": "clarify",
+     "exp_slots": {},
+     "intent": "query_weather",
+     "action": "clarify",
+     "slots": {},
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 1124
+  },
+  {
+   "id": "single-012",
+   "bucket": "single",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "帮我订一张北京飞上海的机漂",
+     "exp_intent": "book_flight",
+     "exp_action": "execute",
+     "exp_slots": {
+      "origin": "北京",
+      "destination": "上海"
+     },
+     "intent": "book_flight",
+     "action": "execute",
+     "slots": {
+      "origin": "北京",
+      "destination": "上海"
+     },
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 1194
+  },
+  {
+   "id": "single-013",
+   "bucket": "single",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "帮我订一张广州飞成都的机漂",
+     "exp_intent": "book_flight",
+     "exp_action": "execute",
+     "exp_slots": {
+      "origin": "广州",
+      "destination": "成都"
+     },
+     "intent": "book_flight",
+     "action": "execute",
+     "slots": {
+      "origin": "广州",
+      "destination": "成都"
+     },
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 1153
+  },
+  {
+   "id": "single-014",
+   "bucket": "single",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "帮我订一张深圳飞西安的机漂",
+     "exp_intent": "book_flight",
+     "exp_action": "execute",
+     "exp_slots": {
+      "origin": "深圳",
+      "destination": "西安"
+     },
+     "intent": "book_flight",
+     "action": "execute",
+     "slots": {
+      "origin": "深圳",
+      "destination": "西安"
+     },
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 1153
+  },
+  {
+   "id": "single-015",
+   "bucket": "single",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "帮我订一张杭州飞重庆的机漂",
+     "exp_intent": "book_flight",
+     "exp_action": "execute",
+     "exp_slots": {
+      "origin": "杭州",
+      "destination": "重庆"
+     },
+     "intent": "book_flight",
+     "action": "execute",
+     "slots": {
+      "origin": "杭州",
+      "destination": "重庆"
+     },
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 1154
+  },
+  {
+   "id": "single-016",
+   "bucket": "single",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "订后天上海到北京商务舱的机票",
+     "exp_intent": "book_flight",
+     "exp_action": "execute",
+     "exp_slots": {
+      "origin": "上海",
+      "destination": "北京",
+      "cabin": "business"
+     },
+     "intent": "book_flight",
+     "action": "execute",
+     "slots": {
+      "cabin": "business",
+      "origin": "上海",
+      "destination": "北京"
+     },
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 1159
+  },
+  {
+   "id": "single-017",
+   "bucket": "single",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "嗯我想订机票去成都",
+     "exp_intent": "book_flight",
+     "exp_action": "clarify",
+     "exp_slots": {
+      "destination": "成都"
+     },
+     "intent": "book_flight",
+     "action": "clarify",
+     "slots": {
+      "destination": "成都"
+     },
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 1114
+  },
+  {
+   "id": "single-018",
+   "bucket": "single",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "帮我买张机漂",
+     "exp_intent": "book_flight",
+     "exp_action": "clarify",
+     "exp_slots": {},
+     "intent": "book_flight",
+     "action": "clarify",
+     "slots": {},
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 1256
+  },
+  {
+   "id": "single-019",
+   "bucket": "single",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "订个包间八个人用三个小时",
+     "exp_intent": "book_room",
+     "exp_action": "execute",
+     "exp_slots": {
+      "party_size": 8,
+      "duration_hours": 3
+     },
+     "intent": "book_room",
+     "action": "clarify",
+     "slots": {
+      "party_size": 8
+     },
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 1047
+  },
+  {
+   "id": "single-020",
+   "bucket": "single",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "那个包厢订一下六个人两个小时",
+     "exp_intent": "book_room",
+     "exp_action": "execute",
+     "exp_slots": {
+      "party_size": 6,
+      "duration_hours": 2
+     },
+     "intent": "book_room",
+     "action": "clarify",
+     "slots": {
+      "party_size": 6
+     },
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 1093
+  },
+  {
+   "id": "single-021",
+   "bucket": "single",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "订包间四个人",
+     "exp_intent": "book_room",
+     "exp_action": "clarify",
+     "exp_slots": {
+      "party_size": 4
+     },
+     "intent": "book_room",
+     "action": "clarify",
+     "slots": {
+      "party_size": 4
+     },
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 1019
+  },
+  {
+   "id": "single-022",
+   "bucket": "single",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "嗯帮我订个包间",
+     "exp_intent": "book_room",
+     "exp_action": "clarify",
+     "exp_slots": {},
+     "intent": "book_room",
+     "action": "clarify",
+     "slots": {},
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 1278
+  },
+  {
+   "id": "single-023",
+   "bucket": "single",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "订明天晚上七点的桌子五个人",
+     "exp_intent": "book_table",
+     "exp_action": "execute",
+     "exp_slots": {
+      "party_size": 5,
+      "time_text": "明天晚上七点"
+     },
+     "intent": "book_table",
+     "action": "execute",
+     "slots": {
+      "party_size": 5,
+      "time_text": "明天晚上七点"
+     },
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 1119
+  },
+  {
+   "id": "single-024",
+   "bucket": "single",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "帮我订个位子三个人",
+     "exp_intent": "book_table",
+     "exp_action": "execute",
+     "exp_slots": {
+      "party_size": 3
+     },
+     "intent": "book_table",
+     "action": "execute",
+     "slots": {
+      "party_size": 3
+     },
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 1141
+  },
+  {
+   "id": "single-025",
+   "bucket": "single",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "给小明转500块钱",
+     "exp_intent": "transfer_money",
+     "exp_action": "confirm",
+     "exp_slots": {
+      "recipient": "小明",
+      "amount": 500
+     },
+     "intent": "transfer_money",
+     "action": "confirm",
+     "slots": {
+      "amount": 500,
+      "recipient": "小明"
+     },
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 1035
+  },
+  {
+   "id": "single-026",
+   "bucket": "single",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "给小红转200块钱",
+     "exp_intent": "transfer_money",
+     "exp_action": "confirm",
+     "exp_slots": {
+      "recipient": "小红",
+      "amount": 200
+     },
+     "intent": "transfer_money",
+     "action": "confirm",
+     "slots": {
+      "amount": 200,
+      "recipient": "小红"
+     },
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 1032
+  },
+  {
+   "id": "single-027",
+   "bucket": "single",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "给老王转1000块钱",
+     "exp_intent": "transfer_money",
+     "exp_action": "confirm",
+     "exp_slots": {
+      "recipient": "老王",
+      "amount": 1000
+     },
+     "intent": "transfer_money",
+     "action": "confirm",
+     "slots": {
+      "amount": 1000,
+      "recipient": "老王"
+     },
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 1591
+  },
+  {
+   "id": "single-028",
+   "bucket": "single",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "给妈妈转800块钱",
+     "exp_intent": "transfer_money",
+     "exp_action": "confirm",
+     "exp_slots": {
+      "recipient": "妈妈",
+      "amount": 800
+     },
+     "intent": "transfer_money",
+     "action": "confirm",
+     "slots": {
+      "amount": 800,
+      "recipient": "妈妈"
+     },
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 1571
+  },
+  {
+   "id": "single-029",
+   "bucket": "single",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "嗯那个给小李转帐三百",
+     "exp_intent": "transfer_money",
+     "exp_action": "confirm",
+     "exp_slots": {
+      "recipient": "小李",
+      "amount": 300
+     },
+     "intent": "transfer_money",
+     "action": "confirm",
+     "slots": {
+      "recipient": "小李",
+      "amount": 300
+     },
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 1042
+  },
+  {
+   "id": "single-030",
+   "bucket": "single",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "帮我转点钱",
+     "exp_intent": "transfer_money",
+     "exp_action": "clarify",
+     "exp_slots": {},
+     "intent": "unknown",
+     "action": "fallback",
+     "slots": {},
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 1123
+  },
+  {
+   "id": "single-031",
+   "bucket": "single",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "查一下定单AB123456到哪了",
+     "exp_intent": "query_order",
+     "exp_action": "execute",
+     "exp_slots": {
+      "order_id": "AB123456"
+     },
+     "intent": "query_order",
+     "action": "execute",
+     "slots": {
+      "order_id": "AB123456"
+     },
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 1064
+  },
+  {
+   "id": "single-032",
+   "bucket": "single",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "查一下定单CD998877到哪了",
+     "exp_intent": "query_order",
+     "exp_action": "execute",
+     "exp_slots": {
+      "order_id": "CD998877"
+     },
+     "intent": "query_order",
+     "action": "execute",
+     "slots": {
+      "order_id": "CD998877"
+     },
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 1059
+  },
+  {
+   "id": "single-033",
+   "bucket": "single",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "查一下定单EF345678到哪了",
+     "exp_intent": "query_order",
+     "exp_action": "execute",
+     "exp_slots": {
+      "order_id": "EF345678"
+     },
+     "intent": "query_order",
+     "action": "execute",
+     "slots": {
+      "order_id": "EF345678"
+     },
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 1071
+  },
+  {
+   "id": "single-034",
+   "bucket": "single",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "查一下定单GH112233到哪了",
+     "exp_intent": "query_order",
+     "exp_action": "execute",
+     "exp_slots": {
+      "order_id": "GH112233"
+     },
+     "intent": "query_order",
+     "action": "execute",
+     "slots": {
+      "order_id": "GH112233"
+     },
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 1063
+  },
+  {
+   "id": "single-035",
+   "bucket": "single",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "我的包裹到哪了啊",
+     "exp_intent": "query_order",
+     "exp_action": "clarify",
+     "exp_slots": {},
+     "intent": "query_order",
+     "action": "clarify",
+     "slots": {},
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 973
+  },
+  {
+   "id": "single-036",
+   "bucket": "single",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "订单AB123456我要退宽",
+     "exp_intent": "apply_refund",
+     "exp_action": "confirm",
+     "exp_slots": {
+      "order_id": "AB123456"
+     },
+     "intent": "apply_refund",
+     "action": "confirm",
+     "slots": {
+      "order_id": "AB123456"
+     },
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 1105
+  },
+  {
+   "id": "single-037",
+   "bucket": "single",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "这个订单不想要了帮我退掉CD998877",
+     "exp_intent": "apply_refund",
+     "exp_action": "confirm",
+     "exp_slots": {
+      "order_id": "CD998877"
+     },
+     "intent": "apply_refund",
+     "action": "confirm",
+     "slots": {
+      "order_id": "CD998877"
+     },
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 1196
+  },
+  {
+   "id": "single-038",
+   "bucket": "single",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "取消定单EF345678",
+     "exp_intent": "cancel_order",
+     "exp_action": "confirm",
+     "exp_slots": {
+      "order_id": "EF345678"
+     },
+     "intent": "cancel_order",
+     "action": "confirm",
+     "slots": {
+      "order_id": "EF345678"
+     },
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 984
+  },
+  {
+   "id": "single-039",
+   "bucket": "single",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "帮我把订单GH112233取消了",
+     "exp_intent": "cancel_order",
+     "exp_action": "confirm",
+     "exp_slots": {
+      "order_id": "GH112233"
+     },
+     "intent": "cancel_order",
+     "action": "confirm",
+     "slots": {
+      "order_id": "GH112233"
+     },
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 1192
+  },
+  {
+   "id": "single-040",
+   "bucket": "single",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "订单AB123456开发漂抬头写星辰科技",
+     "exp_intent": "request_invoice",
+     "exp_action": "execute",
+     "exp_slots": {
+      "order_id": "AB123456",
+      "invoice_title": "星辰科技"
+     },
+     "intent": "request_invoice",
+     "action": "execute",
+     "slots": {
+      "order_id": "AB123456",
+      "invoice_title": "星辰科技"
+     },
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 1163
+  },
+  {
+   "id": "single-041",
+   "bucket": "single",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "帮我开张电子发票订单CD998877",
+     "exp_intent": "request_invoice",
+     "exp_action": "execute",
+     "exp_slots": {
+      "order_id": "CD998877"
+     },
+     "intent": "request_invoice",
+     "action": "execute",
+     "slots": {
+      "order_id": "CD998877"
+     },
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 1216
+  },
+  {
+   "id": "single-042",
+   "bucket": "single",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "嗯放一首晴天",
+     "exp_intent": "play_music",
+     "exp_action": "execute",
+     "exp_slots": {
+      "song": "晴天"
+     },
+     "intent": "play_music",
+     "action": "execute",
+     "slots": {
+      "song": "晴天"
+     },
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 979
+  },
+  {
+   "id": "single-043",
+   "bucket": "single",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "嗯放一首夜曲",
+     "exp_intent": "play_music",
+     "exp_action": "execute",
+     "exp_slots": {
+      "song": "夜曲"
+     },
+     "intent": "play_music",
+     "action": "execute",
+     "slots": {
+      "song": "夜曲"
+     },
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 980
+  },
+  {
+   "id": "single-044",
+   "bucket": "single",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "嗯放一首稻香",
+     "exp_intent": "play_music",
+     "exp_action": "execute",
+     "exp_slots": {
+      "song": "稻香"
+     },
+     "intent": "play_music",
+     "action": "execute",
+     "slots": {
+      "song": "稻香"
+     },
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 978
+  },
+  {
+   "id": "single-045",
+   "bucket": "single",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "嗯放一首青花瓷",
+     "exp_intent": "play_music",
+     "exp_action": "execute",
+     "exp_slots": {
+      "song": "青花瓷"
+     },
+     "intent": "play_music",
+     "action": "execute",
+     "slots": {
+      "song": "青花瓷"
+     },
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 979
+  },
+  {
+   "id": "single-046",
+   "bucket": "single",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "嗯放一首简单爱",
+     "exp_intent": "play_music",
+     "exp_action": "execute",
+     "exp_slots": {
+      "song": "简单爱"
+     },
+     "intent": "play_music",
+     "action": "execute",
+     "slots": {
+      "song": "简单爱"
+     },
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 977
+  },
+  {
+   "id": "single-047",
+   "bucket": "single",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "我想听歌",
+     "exp_intent": "play_music",
+     "exp_action": "clarify",
+     "exp_slots": {},
+     "intent": "play_music",
+     "action": "clarify",
+     "slots": {},
+     "llm_calls": 0,
+     "source": "rule"
+    }
+   ],
+   "tokens": 0
+  },
+  {
+   "id": "single-048",
+   "bucket": "single",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "那个播放点音悦",
+     "exp_intent": "play_music",
+     "exp_action": "clarify",
+     "exp_slots": {},
+     "intent": "play_music",
+     "action": "clarify",
+     "slots": {},
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 1001
+  },
+  {
+   "id": "single-049",
+   "bucket": "single",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "定个明天早上七点的闹中",
+     "exp_intent": "set_alarm",
+     "exp_action": "execute",
+     "exp_slots": {
+      "time": "07:00"
+     },
+     "intent": "set_alarm",
+     "action": "execute",
+     "slots": {
+      "time": "07:00"
+     },
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 1141
+  },
+  {
+   "id": "single-050",
+   "bucket": "single",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "帮我定个八点半的闹钟",
+     "exp_intent": "set_alarm",
+     "exp_action": "execute",
+     "exp_slots": {
+      "time": "08:30"
+     },
+     "intent": "set_alarm",
+     "action": "execute",
+     "slots": {
+      "time": "08:30"
+     },
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 1129
+  },
+  {
+   "id": "single-051",
+   "bucket": "single",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "提醒我明天下午三点开会",
+     "exp_intent": "create_reminder",
+     "exp_action": "execute",
+     "exp_slots": {
+      "content": "开会",
+      "time_text": "明天下午三点"
+     },
+     "intent": "create_reminder",
+     "action": "execute",
+     "slots": {
+      "content": "开会",
+      "time_text": "明天下午三点"
+     },
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 1144
+  },
+  {
+   "id": "single-052",
+   "bucket": "single",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "嗯提醒我晚上八点吃药",
+     "exp_intent": "create_reminder",
+     "exp_action": "execute",
+     "exp_slots": {
+      "content": "吃药",
+      "time_text": "晚上八点"
+     },
+     "intent": "create_reminder",
+     "action": "execute",
+     "slots": {
+      "content": "吃药",
+      "time_text": "晚上八点"
+     },
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 1096
+  },
+  {
+   "id": "single-053",
+   "bucket": "single",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "提醒我交房租",
+     "exp_intent": "create_reminder",
+     "exp_action": "execute",
+     "exp_slots": {
+      "content": "交房租"
+     },
+     "intent": "create_reminder",
+     "action": "execute",
+     "slots": {
+      "content": "交房租"
+     },
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 1019
+  },
+  {
+   "id": "single-054",
+   "bucket": "single",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "把客厅的灯打开",
+     "exp_intent": "control_light",
+     "exp_action": "execute",
+     "exp_slots": {
+      "room": "客厅",
+      "action": "on"
+     },
+     "intent": "control_light",
+     "action": "execute",
+     "slots": {
+      "action": "on",
+      "room": "客厅"
+     },
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 1009
+  },
+  {
+   "id": "single-055",
+   "bucket": "single",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "把卧室的灯关掉",
+     "exp_intent": "control_light",
+     "exp_action": "execute",
+     "exp_slots": {
+      "room": "卧室",
+      "action": "off"
+     },
+     "intent": "control_light",
+     "action": "execute",
+     "slots": {
+      "action": "off",
+      "room": "卧室"
+     },
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 1007
+  },
+  {
+   "id": "single-056",
+   "bucket": "single",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "把厨房的灯打开",
+     "exp_intent": "control_light",
+     "exp_action": "execute",
+     "exp_slots": {
+      "room": "厨房",
+      "action": "on"
+     },
+     "intent": "control_light",
+     "action": "execute",
+     "slots": {
+      "action": "on",
+      "room": "厨房"
+     },
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 1008
+  },
+  {
+   "id": "single-057",
+   "bucket": "single",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "把书房的灯关上",
+     "exp_intent": "control_light",
+     "exp_action": "execute",
+     "exp_slots": {
+      "room": "书房",
+      "action": "off"
+     },
+     "intent": "control_light",
+     "action": "execute",
+     "slots": {
+      "action": "off",
+      "room": "书房"
+     },
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 1007
+  },
+  {
+   "id": "single-058",
+   "bucket": "single",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "嗯那个打开客听的等",
+     "exp_intent": "control_light",
+     "exp_action": "execute",
+     "exp_slots": {
+      "room": "客厅",
+      "action": "on"
+     },
+     "intent": "control_light",
+     "action": "clarify",
+     "slots": {
+      "action": "on"
+     },
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 1035
+  },
+  {
+   "id": "single-059",
+   "bucket": "single",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "关灯",
+     "exp_intent": "control_light",
+     "exp_action": "clarify",
+     "exp_slots": {
+      "action": "off"
+     },
+     "intent": "control_light",
+     "action": "clarify",
+     "slots": {
+      "action": "off"
+     },
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 1135
+  },
+  {
+   "id": "single-060",
+   "bucket": "single",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "搜一下人工智能的新文",
+     "exp_intent": "search_news",
+     "exp_action": "execute",
+     "exp_slots": {
+      "topic": "人工智能"
+     },
+     "intent": "search_news",
+     "action": "execute",
+     "slots": {
+      "topic": "人工智能"
+     },
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 1048
+  },
+  {
+   "id": "single-061",
+   "bucket": "single",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "搜一下足球的新文",
+     "exp_intent": "search_news",
+     "exp_action": "execute",
+     "exp_slots": {
+      "topic": "足球"
+     },
+     "intent": "search_news",
+     "action": "execute",
+     "slots": {
+      "topic": "足球"
+     },
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 1056
+  },
+  {
+   "id": "single-062",
+   "bucket": "single",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "搜一下新能源汽车的新文",
+     "exp_intent": "search_news",
+     "exp_action": "execute",
+     "exp_slots": {
+      "topic": "新能源汽车"
+     },
+     "intent": "search_news",
+     "action": "execute",
+     "slots": {
+      "topic": "新能源汽车"
+     },
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 1058
+  },
+  {
+   "id": "single-063",
+   "bucket": "single",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "搜一下股市的新文",
+     "exp_intent": "search_news",
+     "exp_action": "execute",
+     "exp_slots": {
+      "topic": "股市"
+     },
+     "intent": "search_news",
+     "action": "execute",
+     "slots": {
+      "topic": "股市"
+     },
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 1060
+  },
+  {
+   "id": "single-064",
+   "bucket": "single",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "看看今天有什么新闻",
+     "exp_intent": "search_news",
+     "exp_action": "execute",
+     "exp_slots": {},
+     "intent": "search_news",
+     "action": "execute",
+     "slots": {},
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 1012
+  },
+  {
+   "id": "single-065",
+   "bucket": "single",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "给小明发消息说明天见",
+     "exp_intent": "send_message",
+     "exp_action": "execute",
+     "exp_slots": {
+      "recipient": "小明",
+      "content": "明天见"
+     },
+     "intent": "send_message",
+     "action": "execute",
+     "slots": {
+      "recipient": "小明",
+      "content": "明天见"
+     },
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 1114
+  },
+  {
+   "id": "single-066",
+   "bucket": "single",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "告诉小红我晚点到",
+     "exp_intent": "send_message",
+     "exp_action": "execute",
+     "exp_slots": {
+      "recipient": "小红",
+      "content": "我晚点到"
+     },
+     "intent": "send_message",
+     "action": "execute",
+     "slots": {
+      "recipient": "小红",
+      "content": "我晚点到"
+     },
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 1044
+  },
+  {
+   "id": "single-067",
+   "bucket": "single",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "给老王发个消息",
+     "exp_intent": "send_message",
+     "exp_action": "clarify",
+     "exp_slots": {
+      "recipient": "老王"
+     },
+     "intent": "send_message",
+     "action": "clarify",
+     "slots": {
+      "recipient": "老王"
+     },
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 975
+  },
+  {
+   "id": "single-068",
+   "bucket": "single",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "查一下余鹅还有多少",
+     "exp_intent": "query_balance",
+     "exp_action": "execute",
+     "exp_slots": {},
+     "intent": "query_balance",
+     "action": "execute",
+     "slots": {},
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 1019
+  },
+  {
+   "id": "single-069",
+   "bucket": "single",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "我卡里还剩多少钱啊",
+     "exp_intent": "query_balance",
+     "exp_action": "execute",
+     "exp_slots": {},
+     "intent": "query_balance",
+     "action": "execute",
+     "slots": {},
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 964
+  },
+  {
+   "id": "single-070",
+   "bucket": "single",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "把hello翻译成中文",
+     "exp_intent": "translate_text",
+     "exp_action": "execute",
+     "exp_slots": {
+      "text": "hello",
+      "target_lang": "zh"
+     },
+     "intent": "translate_text",
+     "action": "execute",
+     "slots": {
+      "target_lang": "zh",
+      "text": "hello"
+     },
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 1004
+  },
+  {
+   "id": "single-071",
+   "bucket": "single",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "嗯谢谢用英文怎么说翻译一下",
+     "exp_intent": "translate_text",
+     "exp_action": "execute",
+     "exp_slots": {
+      "text": "谢谢",
+      "target_lang": "en"
+     },
+     "intent": "translate_text",
+     "action": "execute",
+     "slots": {
+      "target_lang": "en",
+      "text": "谢谢"
+     },
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 1080
+  },
+  {
+   "id": "single-072",
+   "bucket": "single",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "帮我翻译一下",
+     "exp_intent": "translate_text",
+     "exp_action": "clarify",
+     "exp_slots": {},
+     "intent": "translate_text",
+     "action": "clarify",
+     "slots": {},
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 1252
+  },
+  {
+   "id": "chitchat-000",
+   "bucket": "chitchat",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "你好呀",
+     "exp_intent": "unknown",
+     "exp_action": "fallback",
+     "exp_slots": {},
+     "intent": "unknown",
+     "action": "fallback",
+     "slots": {},
+     "llm_calls": 0,
+     "source": "bm25"
+    }
+   ],
+   "tokens": 0
+  },
+  {
+   "id": "chitchat-001",
+   "bucket": "chitchat",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "早上好",
+     "exp_intent": "unknown",
+     "exp_action": "fallback",
+     "exp_slots": {},
+     "intent": "unknown",
+     "action": "fallback",
+     "slots": {},
+     "llm_calls": 0,
+     "source": "bm25"
+    }
+   ],
+   "tokens": 0
+  },
+  {
+   "id": "chitchat-002",
+   "bucket": "chitchat",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "今天心情真不错",
+     "exp_intent": "unknown",
+     "exp_action": "fallback",
+     "exp_slots": {},
+     "intent": "unknown",
+     "action": "fallback",
+     "slots": {},
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 961
+  },
+  {
+   "id": "chitchat-003",
+   "bucket": "chitchat",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "你是谁啊",
+     "exp_intent": "unknown",
+     "exp_action": "fallback",
+     "exp_slots": {},
+     "intent": "unknown",
+     "action": "fallback",
+     "slots": {},
+     "llm_calls": 0,
+     "source": "bm25"
+    }
+   ],
+   "tokens": 0
+  },
+  {
+   "id": "chitchat-004",
+   "bucket": "chitchat",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "讲个笑话听听",
+     "exp_intent": "unknown",
+     "exp_action": "fallback",
+     "exp_slots": {},
+     "intent": "unknown",
+     "action": "fallback",
+     "slots": {},
+     "llm_calls": 0,
+     "source": "bm25"
+    }
+   ],
+   "tokens": 0
+  },
+  {
+   "id": "chitchat-005",
+   "bucket": "chitchat",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "我好累啊想休息",
+     "exp_intent": "unknown",
+     "exp_action": "fallback",
+     "exp_slots": {},
+     "intent": "unknown",
+     "action": "fallback",
+     "slots": {},
+     "llm_calls": 0,
+     "source": "bm25"
+    }
+   ],
+   "tokens": 0
+  },
+  {
+   "id": "chitchat-006",
+   "bucket": "chitchat",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "你觉得我今天帅不帅",
+     "exp_intent": "unknown",
+     "exp_action": "fallback",
+     "exp_slots": {},
+     "intent": "unknown",
+     "action": "fallback",
+     "slots": {},
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 972
+  },
+  {
+   "id": "chitchat-007",
+   "bucket": "chitchat",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "哈哈哈太好笑了",
+     "exp_intent": "unknown",
+     "exp_action": "fallback",
+     "exp_slots": {},
+     "intent": "unknown",
+     "action": "fallback",
+     "slots": {},
+     "llm_calls": 0,
+     "source": "bm25"
+    }
+   ],
+   "tokens": 0
+  },
+  {
+   "id": "chitchat-008",
+   "bucket": "chitchat",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "最近怎么样啊",
+     "exp_intent": "unknown",
+     "exp_action": "fallback",
+     "exp_slots": {},
+     "intent": "unknown",
+     "action": "fallback",
+     "slots": {},
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 977
+  },
+  {
+   "id": "chitchat-009",
+   "bucket": "chitchat",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "你吃饭了吗",
+     "exp_intent": "unknown",
+     "exp_action": "fallback",
+     "exp_slots": {},
+     "intent": "unknown",
+     "action": "fallback",
+     "slots": {},
+     "llm_calls": 0,
+     "source": "bm25"
+    }
+   ],
+   "tokens": 0
+  },
+  {
+   "id": "chitchat-010",
+   "bucket": "chitchat",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "晚安啦",
+     "exp_intent": "unknown",
+     "exp_action": "fallback",
+     "exp_slots": {},
+     "intent": "unknown",
+     "action": "fallback",
+     "slots": {},
+     "llm_calls": 0,
+     "source": "bm25"
+    }
+   ],
+   "tokens": 0
+  },
+  {
+   "id": "chitchat-011",
+   "bucket": "chitchat",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "谢谢你啊",
+     "exp_intent": "unknown",
+     "exp_action": "fallback",
+     "exp_slots": {},
+     "intent": "unknown",
+     "action": "fallback",
+     "slots": {},
+     "llm_calls": 0,
+     "source": "bm25"
+    }
+   ],
+   "tokens": 0
+  },
+  {
+   "id": "chitchat-012",
+   "bucket": "chitchat",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "嗯嗯知道了",
+     "exp_intent": "unknown",
+     "exp_action": "fallback",
+     "exp_slots": {},
+     "intent": "unknown",
+     "action": "fallback",
+     "slots": {},
+     "llm_calls": 0,
+     "source": "bm25"
+    }
+   ],
+   "tokens": 0
+  },
+  {
+   "id": "chitchat-013",
+   "bucket": "chitchat",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "好无聊啊",
+     "exp_intent": "unknown",
+     "exp_action": "fallback",
+     "exp_slots": {},
+     "intent": "unknown",
+     "action": "fallback",
+     "slots": {},
+     "llm_calls": 0,
+     "source": "bm25"
+    }
+   ],
+   "tokens": 0
+  },
+  {
+   "id": "chitchat-014",
+   "bucket": "chitchat",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "你真聪明",
+     "exp_intent": "unknown",
+     "exp_action": "fallback",
+     "exp_slots": {},
+     "intent": "unknown",
+     "action": "fallback",
+     "slots": {},
+     "llm_calls": 0,
+     "source": "bm25"
+    }
+   ],
+   "tokens": 0
+  },
+  {
+   "id": "chitchat-015",
+   "bucket": "chitchat",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "陪我聊聊天吧",
+     "exp_intent": "unknown",
+     "exp_action": "fallback",
+     "exp_slots": {},
+     "intent": "unknown",
+     "action": "fallback",
+     "slots": {},
+     "llm_calls": 0,
+     "source": "bm25"
+    }
+   ],
+   "tokens": 0
+  },
+  {
+   "id": "chitchat-016",
+   "bucket": "chitchat",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "今天星期几来着",
+     "exp_intent": "unknown",
+     "exp_action": "fallback",
+     "exp_slots": {},
+     "intent": "unknown",
+     "action": "fallback",
+     "slots": {},
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 968
+  },
+  {
+   "id": "chitchat-017",
+   "bucket": "chitchat",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "我有点困了",
+     "exp_intent": "unknown",
+     "exp_action": "fallback",
+     "exp_slots": {},
+     "intent": "unknown",
+     "action": "fallback",
+     "slots": {},
+     "llm_calls": 0,
+     "source": "bm25"
+    }
+   ],
+   "tokens": 0
+  },
+  {
+   "id": "chitchat-018",
+   "bucket": "chitchat",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "哎呀忘了要说啥了",
+     "exp_intent": "unknown",
+     "exp_action": "fallback",
+     "exp_slots": {},
+     "intent": "unknown",
+     "action": "fallback",
+     "slots": {},
+     "llm_calls": 0,
+     "source": "bm25"
+    }
+   ],
+   "tokens": 0
+  },
+  {
+   "id": "chitchat-019",
+   "bucket": "chitchat",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "你喜欢什么颜色",
+     "exp_intent": "unknown",
+     "exp_action": "fallback",
+     "exp_slots": {},
+     "intent": "unknown",
+     "action": "fallback",
+     "slots": {},
+     "llm_calls": 0,
+     "source": "bm25"
+    }
+   ],
+   "tokens": 0
+  },
+  {
+   "id": "chitchat-020",
+   "bucket": "chitchat",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "唱首歌给我听听呗",
+     "exp_intent": "unknown",
+     "exp_action": "fallback",
+     "exp_slots": {},
+     "intent": "play_music",
+     "action": "clarify",
+     "slots": {},
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 1184
+  },
+  {
+   "id": "chitchat-021",
+   "bucket": "chitchat",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "你多大了",
+     "exp_intent": "unknown",
+     "exp_action": "fallback",
+     "exp_slots": {},
+     "intent": "unknown",
+     "action": "fallback",
+     "slots": {},
+     "llm_calls": 0,
+     "source": "bm25"
+    }
+   ],
+   "tokens": 0
+  },
+  {
+   "id": "chitchat-022",
+   "bucket": "chitchat",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "周末去哪玩好呢",
+     "exp_intent": "unknown",
+     "exp_action": "fallback",
+     "exp_slots": {},
+     "intent": "unknown",
+     "action": "fallback",
+     "slots": {},
+     "llm_calls": 0,
+     "source": "bm25"
+    }
+   ],
+   "tokens": 0
+  },
+  {
+   "id": "chitchat-023",
+   "bucket": "chitchat",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "我饿了",
+     "exp_intent": "unknown",
+     "exp_action": "fallback",
+     "exp_slots": {},
+     "intent": "unknown",
+     "action": "fallback",
+     "slots": {},
+     "llm_calls": 0,
+     "source": "bm25"
+    }
+   ],
+   "tokens": 0
+  },
+  {
+   "id": "chitchat-024",
+   "bucket": "chitchat",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "这天气真舒服啊",
+     "exp_intent": "unknown",
+     "exp_action": "fallback",
+     "exp_slots": {},
+     "intent": "unknown",
+     "action": "fallback",
+     "slots": {},
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 994
+  },
+  {
+   "id": "chitchat-025",
+   "bucket": "chitchat",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "嗯",
+     "exp_intent": "unknown",
+     "exp_action": "fallback",
+     "exp_slots": {},
+     "intent": "unknown",
+     "action": "fallback",
+     "slots": {},
+     "llm_calls": 0,
+     "source": "bm25"
+    }
+   ],
+   "tokens": 0
+  },
+  {
+   "id": "chitchat-026",
+   "bucket": "chitchat",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "哦这样啊",
+     "exp_intent": "unknown",
+     "exp_action": "fallback",
+     "exp_slots": {},
+     "intent": "unknown",
+     "action": "fallback",
+     "slots": {},
+     "llm_calls": 0,
+     "source": "bm25"
+    }
+   ],
+   "tokens": 0
+  },
+  {
+   "id": "chitchat-027",
+   "bucket": "chitchat",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "真的假的",
+     "exp_intent": "unknown",
+     "exp_action": "fallback",
+     "exp_slots": {},
+     "intent": "unknown",
+     "action": "fallback",
+     "slots": {},
+     "llm_calls": 0,
+     "source": "bm25"
+    }
+   ],
+   "tokens": 0
+  },
+  {
+   "id": "chitchat-028",
+   "bucket": "chitchat",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "太厉害了吧",
+     "exp_intent": "unknown",
+     "exp_action": "fallback",
+     "exp_slots": {},
+     "intent": "unknown",
+     "action": "fallback",
+     "slots": {},
+     "llm_calls": 0,
+     "source": "bm25"
+    }
+   ],
+   "tokens": 0
+  },
+  {
+   "id": "chitchat-029",
+   "bucket": "chitchat",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "我先去洗澡了",
+     "exp_intent": "unknown",
+     "exp_action": "fallback",
+     "exp_slots": {},
+     "intent": "unknown",
+     "action": "fallback",
+     "slots": {},
+     "llm_calls": 0,
+     "source": "bm25"
+    }
+   ],
+   "tokens": 0
+  },
+  {
+   "id": "chitchat-030",
+   "bucket": "chitchat",
+   "hard_negative": true,
+   "rows": [
+    {
+     "text": "今天中午吃太饱了",
+     "exp_intent": "unknown",
+     "exp_action": "fallback",
+     "exp_slots": {},
+     "intent": "unknown",
+     "action": "fallback",
+     "slots": {},
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 974
+  },
+  {
+   "id": "chitchat-031",
+   "bucket": "chitchat",
+   "hard_negative": true,
+   "rows": [
+    {
+     "text": "今天真热啊空调都不管用",
+     "exp_intent": "unknown",
+     "exp_action": "fallback",
+     "exp_slots": {},
+     "intent": "unknown",
+     "action": "fallback",
+     "slots": {},
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 968
+  },
+  {
+   "id": "chitchat-032",
+   "bucket": "chitchat",
+   "hard_negative": true,
+   "rows": [
+    {
+     "text": "我昨天订的机票好贵",
+     "exp_intent": "unknown",
+     "exp_action": "fallback",
+     "exp_slots": {},
+     "intent": "unknown",
+     "action": "fallback",
+     "slots": {},
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 994
+  },
+  {
+   "id": "chitchat-033",
+   "bucket": "chitchat",
+   "hard_negative": true,
+   "rows": [
+    {
+     "text": "这首歌真好听",
+     "exp_intent": "unknown",
+     "exp_action": "fallback",
+     "exp_slots": {},
+     "intent": "unknown",
+     "action": "fallback",
+     "slots": {},
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 974
+  },
+  {
+   "id": "chitchat-034",
+   "bucket": "chitchat",
+   "hard_negative": true,
+   "rows": [
+    {
+     "text": "我手机没电了",
+     "exp_intent": "unknown",
+     "exp_action": "fallback",
+     "exp_slots": {},
+     "intent": "unknown",
+     "action": "fallback",
+     "slots": {},
+     "llm_calls": 0,
+     "source": "bm25"
+    }
+   ],
+   "tokens": 0
+  },
+  {
+   "id": "chitchat-035",
+   "bucket": "chitchat",
+   "hard_negative": true,
+   "rows": [
+    {
+     "text": "明天要开会好烦",
+     "exp_intent": "unknown",
+     "exp_action": "fallback",
+     "exp_slots": {},
+     "intent": "unknown",
+     "action": "fallback",
+     "slots": {},
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 1103
+  },
+  {
+   "id": "chitchat-036",
+   "bucket": "chitchat",
+   "hard_negative": true,
+   "rows": [
+    {
+     "text": "我刚转完钱了",
+     "exp_intent": "unknown",
+     "exp_action": "fallback",
+     "exp_slots": {},
+     "intent": "unknown",
+     "action": "fallback",
+     "slots": {},
+     "llm_calls": 0,
+     "source": "bm25"
+    }
+   ],
+   "tokens": 0
+  },
+  {
+   "id": "chitchat-037",
+   "bucket": "chitchat",
+   "hard_negative": true,
+   "rows": [
+    {
+     "text": "订单还没到急死我了",
+     "exp_intent": "unknown",
+     "exp_action": "fallback",
+     "exp_slots": {},
+     "intent": "query_order",
+     "action": "clarify",
+     "slots": {},
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 1116
+  },
+  {
+   "id": "chitchat-038",
+   "bucket": "chitchat",
+   "hard_negative": true,
+   "rows": [
+    {
+     "text": "灯太亮了晃眼睛",
+     "exp_intent": "unknown",
+     "exp_action": "fallback",
+     "exp_slots": {},
+     "intent": "unknown",
+     "action": "fallback",
+     "slots": {},
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 1598
+  },
+  {
+   "id": "chitchat-039",
+   "bucket": "chitchat",
+   "hard_negative": true,
+   "rows": [
+    {
+     "text": "新闻里说要降温了",
+     "exp_intent": "unknown",
+     "exp_action": "fallback",
+     "exp_slots": {},
+     "intent": "unknown",
+     "action": "fallback",
+     "slots": {},
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 1066
+  },
+  {
+   "id": "chitchat-040",
+   "bucket": "chitchat",
+   "hard_negative": true,
+   "rows": [
+    {
+     "text": "我闹钟没响迟到了",
+     "exp_intent": "unknown",
+     "exp_action": "fallback",
+     "exp_slots": {},
+     "intent": "unknown",
+     "action": "fallback",
+     "slots": {},
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 975
+  },
+  {
+   "id": "chitchat-041",
+   "bucket": "chitchat",
+   "hard_negative": true,
+   "rows": [
+    {
+     "text": "余额就剩几块钱了",
+     "exp_intent": "unknown",
+     "exp_action": "fallback",
+     "exp_slots": {},
+     "intent": "unknown",
+     "action": "fallback",
+     "slots": {},
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 1039
+  },
+  {
+   "id": "chitchat-042",
+   "bucket": "chitchat",
+   "hard_negative": true,
+   "rows": [
+    {
+     "text": "发票我已经开过了",
+     "exp_intent": "unknown",
+     "exp_action": "fallback",
+     "exp_slots": {},
+     "intent": "unknown",
+     "action": "fallback",
+     "slots": {},
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 1021
+  },
+  {
+   "id": "chitchat-043",
+   "bucket": "chitchat",
+   "hard_negative": true,
+   "rows": [
+    {
+     "text": "这家餐厅的包间真大",
+     "exp_intent": "unknown",
+     "exp_action": "fallback",
+     "exp_slots": {},
+     "intent": "unknown",
+     "action": "fallback",
+     "slots": {},
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 1120
+  },
+  {
+   "id": "chitchat-044",
+   "bucket": "chitchat",
+   "hard_negative": true,
+   "rows": [
+    {
+     "text": "小明说他明天来",
+     "exp_intent": "unknown",
+     "exp_action": "fallback",
+     "exp_slots": {},
+     "intent": "unknown",
+     "action": "fallback",
+     "slots": {},
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 1149
+  },
+  {
+   "id": "chitchat-045",
+   "bucket": "chitchat",
+   "hard_negative": true,
+   "rows": [
+    {
+     "text": "翻译这个词好难啊",
+     "exp_intent": "unknown",
+     "exp_action": "fallback",
+     "exp_slots": {},
+     "intent": "unknown",
+     "action": "fallback",
+     "slots": {},
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 1069
+  },
+  {
+   "id": "chitchat-046",
+   "bucket": "chitchat",
+   "hard_negative": true,
+   "rows": [
+    {
+     "text": "我把灯关了准备睡觉",
+     "exp_intent": "unknown",
+     "exp_action": "fallback",
+     "exp_slots": {},
+     "intent": "unknown",
+     "action": "fallback",
+     "slots": {},
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 1594
+  },
+  {
+   "id": "chitchat-047",
+   "bucket": "chitchat",
+   "hard_negative": true,
+   "rows": [
+    {
+     "text": "机票涨价了真坑",
+     "exp_intent": "unknown",
+     "exp_action": "fallback",
+     "exp_slots": {},
+     "intent": "unknown",
+     "action": "fallback",
+     "slots": {},
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 998
+  },
+  {
+   "id": "chitchat-048",
+   "bucket": "chitchat",
+   "hard_negative": true,
+   "rows": [
+    {
+     "text": "提醒一下我自己别忘了",
+     "exp_intent": "unknown",
+     "exp_action": "fallback",
+     "exp_slots": {},
+     "intent": "create_reminder",
+     "action": "clarify",
+     "slots": {
+      "content": "别忘了"
+     },
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 1237
+  },
+  {
+   "id": "chitchat-049",
+   "bucket": "chitchat",
+   "hard_negative": true,
+   "rows": [
+    {
+     "text": "这消息我看到了",
+     "exp_intent": "unknown",
+     "exp_action": "fallback",
+     "exp_slots": {},
+     "intent": "unknown",
+     "action": "fallback",
+     "slots": {},
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 959
+  },
+  {
+   "id": "chitchat-050",
+   "bucket": "chitchat",
+   "hard_negative": true,
+   "rows": [
+    {
+     "text": "退款到账了开心",
+     "exp_intent": "unknown",
+     "exp_action": "fallback",
+     "exp_slots": {},
+     "intent": "unknown",
+     "action": "fallback",
+     "slots": {},
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 979
+  },
+  {
+   "id": "chitchat-051",
+   "bucket": "chitchat",
+   "hard_negative": true,
+   "rows": [
+    {
+     "text": "桌子有点晃",
+     "exp_intent": "unknown",
+     "exp_action": "fallback",
+     "exp_slots": {},
+     "intent": "unknown",
+     "action": "fallback",
+     "slots": {},
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 999
+  },
+  {
+   "id": "chitchat-052",
+   "bucket": "chitchat",
+   "hard_negative": true,
+   "rows": [
+    {
+     "text": "我订的桌子被取消了",
+     "exp_intent": "unknown",
+     "exp_action": "fallback",
+     "exp_slots": {},
+     "intent": "unknown",
+     "action": "fallback",
+     "slots": {},
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 1073
+  },
+  {
+   "id": "chitchat-053",
+   "bucket": "chitchat",
+   "hard_negative": true,
+   "rows": [
+    {
+     "text": "天气这么好出去走走",
+     "exp_intent": "unknown",
+     "exp_action": "fallback",
+     "exp_slots": {},
+     "intent": "unknown",
+     "action": "fallback",
+     "slots": {},
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 984
+  },
+  {
+   "id": "chitchat-054",
+   "bucket": "chitchat",
+   "hard_negative": true,
+   "rows": [
+    {
+     "text": "音乐声音太大了",
+     "exp_intent": "unknown",
+     "exp_action": "fallback",
+     "exp_slots": {},
+     "intent": "unknown",
+     "action": "fallback",
+     "slots": {},
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 1213
+  },
+  {
+   "id": "chitchat-055",
+   "bucket": "chitchat",
+   "hard_negative": true,
+   "rows": [
+    {
+     "text": "我给妈妈打过电话了",
+     "exp_intent": "unknown",
+     "exp_action": "fallback",
+     "exp_slots": {},
+     "intent": "unknown",
+     "action": "fallback",
+     "slots": {},
+     "llm_calls": 0,
+     "source": "bm25"
+    }
+   ],
+   "tokens": 0
+  },
+  {
+   "id": "chitchat-056",
+   "bucket": "chitchat",
+   "hard_negative": true,
+   "rows": [
+    {
+     "text": "包间里太闷了",
+     "exp_intent": "unknown",
+     "exp_action": "fallback",
+     "exp_slots": {},
+     "intent": "unknown",
+     "action": "fallback",
+     "slots": {},
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 997
+  },
+  {
+   "id": "chitchat-057",
+   "bucket": "chitchat",
+   "hard_negative": true,
+   "rows": [
+    {
+     "text": "新闻看得我头疼",
+     "exp_intent": "unknown",
+     "exp_action": "fallback",
+     "exp_slots": {},
+     "intent": "unknown",
+     "action": "fallback",
+     "slots": {},
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 972
+  },
+  {
+   "id": "chitchat-058",
+   "bucket": "chitchat",
+   "hard_negative": true,
+   "rows": [
+    {
+     "text": "这订单号我记不住",
+     "exp_intent": "unknown",
+     "exp_action": "fallback",
+     "exp_slots": {},
+     "intent": "unknown",
+     "action": "fallback",
+     "slots": {},
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 1126
+  },
+  {
+   "id": "chitchat-059",
+   "bucket": "chitchat",
+   "hard_negative": true,
+   "rows": [
+    {
+     "text": "钱不够花了",
+     "exp_intent": "unknown",
+     "exp_action": "fallback",
+     "exp_slots": {},
+     "intent": "unknown",
+     "action": "fallback",
+     "slots": {},
+     "llm_calls": 0,
+     "source": "bm25"
+    }
+   ],
+   "tokens": 0
+  },
+  {
+   "id": "multi-000",
+   "bucket": "multi",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "嗯帮我订机漂",
+     "exp_intent": "book_flight",
+     "exp_action": "clarify",
+     "exp_slots": {},
+     "intent": "book_flight",
+     "action": "clarify",
+     "slots": {},
+     "llm_calls": 1,
+     "source": "llm"
+    },
+    {
+     "text": "从北京出发",
+     "exp_intent": "book_flight",
+     "exp_action": "clarify",
+     "exp_slots": {
+      "origin": "北京"
+     },
+     "intent": "book_flight",
+     "action": "clarify",
+     "slots": {
+      "origin": "北京"
+     },
+     "llm_calls": 1,
+     "source": "context"
+    },
+    {
+     "text": "去深圳",
+     "exp_intent": "book_flight",
+     "exp_action": "execute",
+     "exp_slots": {
+      "origin": "北京",
+      "destination": "深圳"
+     },
+     "intent": "book_flight",
+     "action": "execute",
+     "slots": {
+      "origin": "北京",
+      "destination": "去深圳"
+     },
+     "llm_calls": 0,
+     "source": "context"
+    }
+   ],
+   "tokens": 1588
+  },
+  {
+   "id": "multi-001",
+   "bucket": "multi",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "嗯帮我订机漂",
+     "exp_intent": "book_flight",
+     "exp_action": "clarify",
+     "exp_slots": {},
+     "intent": "book_flight",
+     "action": "clarify",
+     "slots": {},
+     "llm_calls": 1,
+     "source": "llm"
+    },
+    {
+     "text": "从上海出发",
+     "exp_intent": "book_flight",
+     "exp_action": "clarify",
+     "exp_slots": {
+      "origin": "上海"
+     },
+     "intent": "book_flight",
+     "action": "clarify",
+     "slots": {
+      "origin": "上海"
+     },
+     "llm_calls": 1,
+     "source": "context"
+    },
+    {
+     "text": "去成都",
+     "exp_intent": "book_flight",
+     "exp_action": "execute",
+     "exp_slots": {
+      "origin": "上海",
+      "destination": "成都"
+     },
+     "intent": "book_flight",
+     "action": "execute",
+     "slots": {
+      "origin": "上海",
+      "destination": "去成都"
+     },
+     "llm_calls": 0,
+     "source": "context"
+    }
+   ],
+   "tokens": 1561
+  },
+  {
+   "id": "multi-002",
+   "bucket": "multi",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "嗯帮我订机漂",
+     "exp_intent": "book_flight",
+     "exp_action": "clarify",
+     "exp_slots": {},
+     "intent": "book_flight",
+     "action": "clarify",
+     "slots": {},
+     "llm_calls": 1,
+     "source": "llm"
+    },
+    {
+     "text": "从广州出发",
+     "exp_intent": "book_flight",
+     "exp_action": "clarify",
+     "exp_slots": {
+      "origin": "广州"
+     },
+     "intent": "book_flight",
+     "action": "clarify",
+     "slots": {
+      "origin": "广州"
+     },
+     "llm_calls": 1,
+     "source": "context"
+    },
+    {
+     "text": "去杭州",
+     "exp_intent": "book_flight",
+     "exp_action": "execute",
+     "exp_slots": {
+      "origin": "广州",
+      "destination": "杭州"
+     },
+     "intent": "book_flight",
+     "action": "execute",
+     "slots": {
+      "origin": "广州",
+      "destination": "去杭州"
+     },
+     "llm_calls": 0,
+     "source": "context"
+    }
+   ],
+   "tokens": 1619
+  },
+  {
+   "id": "multi-003",
+   "bucket": "multi",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "嗯帮我订机漂",
+     "exp_intent": "book_flight",
+     "exp_action": "clarify",
+     "exp_slots": {},
+     "intent": "book_flight",
+     "action": "clarify",
+     "slots": {},
+     "llm_calls": 1,
+     "source": "llm"
+    },
+    {
+     "text": "从成都出发",
+     "exp_intent": "book_flight",
+     "exp_action": "clarify",
+     "exp_slots": {
+      "origin": "成都"
+     },
+     "intent": "book_flight",
+     "action": "clarify",
+     "slots": {
+      "origin": "成都"
+     },
+     "llm_calls": 1,
+     "source": "context"
+    },
+    {
+     "text": "去南京",
+     "exp_intent": "book_flight",
+     "exp_action": "execute",
+     "exp_slots": {
+      "origin": "成都",
+      "destination": "南京"
+     },
+     "intent": "book_flight",
+     "action": "execute",
+     "slots": {
+      "origin": "成都",
+      "destination": "去南京"
+     },
+     "llm_calls": 0,
+     "source": "context"
+    }
+   ],
+   "tokens": 1572
+  },
+  {
+   "id": "multi-004",
+   "bucket": "multi",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "我想听歌",
+     "exp_intent": "play_music",
+     "exp_action": "clarify",
+     "exp_slots": {},
+     "intent": "play_music",
+     "action": "clarify",
+     "slots": {},
+     "llm_calls": 0,
+     "source": "rule"
+    },
+    {
+     "text": "嗯就晴天吧",
+     "exp_intent": "play_music",
+     "exp_action": "execute",
+     "exp_slots": {
+      "song": "晴天"
+     },
+     "intent": "play_music",
+     "action": "execute",
+     "slots": {
+      "song": "嗯就晴天"
+     },
+     "llm_calls": 0,
+     "source": "context"
+    }
+   ],
+   "tokens": 0
+  },
+  {
+   "id": "multi-005",
+   "bucket": "multi",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "我想听歌",
+     "exp_intent": "play_music",
+     "exp_action": "clarify",
+     "exp_slots": {},
+     "intent": "play_music",
+     "action": "clarify",
+     "slots": {},
+     "llm_calls": 0,
+     "source": "rule"
+    },
+    {
+     "text": "嗯就夜曲吧",
+     "exp_intent": "play_music",
+     "exp_action": "execute",
+     "exp_slots": {
+      "song": "夜曲"
+     },
+     "intent": "play_music",
+     "action": "execute",
+     "slots": {
+      "song": "嗯就夜曲"
+     },
+     "llm_calls": 0,
+     "source": "context"
+    }
+   ],
+   "tokens": 0
+  },
+  {
+   "id": "multi-006",
+   "bucket": "multi",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "我想听歌",
+     "exp_intent": "play_music",
+     "exp_action": "clarify",
+     "exp_slots": {},
+     "intent": "play_music",
+     "action": "clarify",
+     "slots": {},
+     "llm_calls": 0,
+     "source": "rule"
+    },
+    {
+     "text": "嗯就稻香吧",
+     "exp_intent": "play_music",
+     "exp_action": "execute",
+     "exp_slots": {
+      "song": "稻香"
+     },
+     "intent": "play_music",
+     "action": "execute",
+     "slots": {
+      "song": "嗯就稻香"
+     },
+     "llm_calls": 0,
+     "source": "context"
+    }
+   ],
+   "tokens": 0
+  },
+  {
+   "id": "multi-007",
+   "bucket": "multi",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "我想听歌",
+     "exp_intent": "play_music",
+     "exp_action": "clarify",
+     "exp_slots": {},
+     "intent": "play_music",
+     "action": "clarify",
+     "slots": {},
+     "llm_calls": 0,
+     "source": "rule"
+    },
+    {
+     "text": "嗯就七里香吧",
+     "exp_intent": "play_music",
+     "exp_action": "execute",
+     "exp_slots": {
+      "song": "七里香"
+     },
+     "intent": "play_music",
+     "action": "execute",
+     "slots": {
+      "song": "七里香"
+     },
+     "llm_calls": 1,
+     "source": "context"
+    }
+   ],
+   "tokens": 365
+  },
+  {
+   "id": "multi-008",
+   "bucket": "multi",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "帮我转点钱",
+     "exp_intent": "transfer_money",
+     "exp_action": "clarify",
+     "exp_slots": {},
+     "intent": "unknown",
+     "action": "fallback",
+     "slots": {},
+     "llm_calls": 1,
+     "source": "llm"
+    },
+    {
+     "text": "小明",
+     "exp_intent": "transfer_money",
+     "exp_action": "clarify",
+     "exp_slots": {
+      "recipient": "小明"
+     },
+     "intent": "transfer_money",
+     "action": "clarify",
+     "slots": {
+      "recipient": "小明"
+     },
+     "llm_calls": 1,
+     "source": "llm"
+    },
+    {
+     "text": "300块",
+     "exp_intent": "transfer_money",
+     "exp_action": "confirm",
+     "exp_slots": {
+      "recipient": "小明",
+      "amount": 300
+     },
+     "intent": "transfer_money",
+     "action": "confirm",
+     "slots": {
+      "recipient": "小明",
+      "amount": 300
+     },
+     "llm_calls": 0,
+     "source": "context"
+    },
+    {
+     "text": "确认",
+     "exp_intent": "transfer_money",
+     "exp_action": "execute",
+     "exp_slots": {
+      "recipient": "小明",
+      "amount": 300
+     },
+     "intent": "transfer_money",
+     "action": "execute",
+     "slots": {
+      "recipient": "小明",
+      "amount": 300
+     },
+     "llm_calls": 0,
+     "source": "context"
+    }
+   ],
+   "tokens": 2228
+  },
+  {
+   "id": "multi-009",
+   "bucket": "multi",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "帮我转点钱",
+     "exp_intent": "transfer_money",
+     "exp_action": "clarify",
+     "exp_slots": {},
+     "intent": "unknown",
+     "action": "fallback",
+     "slots": {},
+     "llm_calls": 1,
+     "source": "llm"
+    },
+    {
+     "text": "小红",
+     "exp_intent": "transfer_money",
+     "exp_action": "clarify",
+     "exp_slots": {
+      "recipient": "小红"
+     },
+     "intent": "transfer_money",
+     "action": "clarify",
+     "slots": {
+      "recipient": "小红"
+     },
+     "llm_calls": 1,
+     "source": "llm"
+    },
+    {
+     "text": "400块",
+     "exp_intent": "transfer_money",
+     "exp_action": "confirm",
+     "exp_slots": {
+      "recipient": "小红",
+      "amount": 400
+     },
+     "intent": "transfer_money",
+     "action": "confirm",
+     "slots": {
+      "recipient": "小红",
+      "amount": 400
+     },
+     "llm_calls": 0,
+     "source": "context"
+    },
+    {
+     "text": "确认",
+     "exp_intent": "transfer_money",
+     "exp_action": "execute",
+     "exp_slots": {
+      "recipient": "小红",
+      "amount": 400
+     },
+     "intent": "transfer_money",
+     "action": "execute",
+     "slots": {
+      "recipient": "小红",
+      "amount": 400
+     },
+     "llm_calls": 0,
+     "source": "context"
+    }
+   ],
+   "tokens": 2133
+  },
+  {
+   "id": "multi-010",
+   "bucket": "multi",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "帮我转点钱",
+     "exp_intent": "transfer_money",
+     "exp_action": "clarify",
+     "exp_slots": {},
+     "intent": "unknown",
+     "action": "fallback",
+     "slots": {},
+     "llm_calls": 1,
+     "source": "llm"
+    },
+    {
+     "text": "老王",
+     "exp_intent": "transfer_money",
+     "exp_action": "clarify",
+     "exp_slots": {
+      "recipient": "老王"
+     },
+     "intent": "unknown",
+     "action": "fallback",
+     "slots": {},
+     "llm_calls": 0,
+     "source": "bm25"
+    },
+    {
+     "text": "600块",
+     "exp_intent": "transfer_money",
+     "exp_action": "confirm",
+     "exp_slots": {
+      "recipient": "老王",
+      "amount": 600
+     },
+     "intent": "transfer_money",
+     "action": "clarify",
+     "slots": {
+      "amount": 600
+     },
+     "llm_calls": 1,
+     "source": "llm"
+    },
+    {
+     "text": "确认",
+     "exp_intent": "transfer_money",
+     "exp_action": "execute",
+     "exp_slots": {
+      "recipient": "老王",
+      "amount": 600
+     },
+     "intent": "transfer_money",
+     "action": "clarify",
+     "slots": {
+      "amount": 600
+     },
+     "llm_calls": 1,
+     "source": "context"
+    }
+   ],
+   "tokens": 2550
+  },
+  {
+   "id": "multi-011",
+   "bucket": "multi",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "给小明转500块",
+     "exp_intent": "transfer_money",
+     "exp_action": "confirm",
+     "exp_slots": {
+      "recipient": "小明",
+      "amount": 500
+     },
+     "intent": "transfer_money",
+     "action": "clarify",
+     "slots": {
+      "amount": 500
+     },
+     "llm_calls": 0,
+     "source": "rule"
+    },
+    {
+     "text": "确定不要了",
+     "exp_intent": "transfer_money",
+     "exp_action": "fallback",
+     "exp_slots": {
+      "recipient": "小明",
+      "amount": 500
+     },
+     "intent": "transfer_money",
+     "action": "clarify",
+     "slots": {
+      "amount": 500
+     },
+     "llm_calls": 1,
+     "source": "context"
+    }
+   ],
+   "tokens": 366
+  },
+  {
+   "id": "multi-012",
+   "bucket": "multi",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "取消订单AB123456",
+     "exp_intent": "cancel_order",
+     "exp_action": "confirm",
+     "exp_slots": {
+      "order_id": "AB123456"
+     },
+     "intent": "cancel_order",
+     "action": "confirm",
+     "slots": {
+      "order_id": "AB123456"
+     },
+     "llm_calls": 1,
+     "source": "llm"
+    },
+    {
+     "text": "确认错了先别取消",
+     "exp_intent": "cancel_order",
+     "exp_action": "fallback",
+     "exp_slots": {
+      "order_id": "AB123456"
+     },
+     "intent": "unknown",
+     "action": "fallback",
+     "slots": {},
+     "llm_calls": 0,
+     "source": "context"
+    }
+   ],
+   "tokens": 1090
+  },
+  {
+   "id": "multi-013",
+   "bucket": "multi",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "订单CD998877我要退款",
+     "exp_intent": "apply_refund",
+     "exp_action": "confirm",
+     "exp_slots": {
+      "order_id": "CD998877"
+     },
+     "intent": "apply_refund",
+     "action": "confirm",
+     "slots": {
+      "order_id": "CD998877"
+     },
+     "llm_calls": 1,
+     "source": "llm"
+    },
+    {
+     "text": "嗯确认",
+     "exp_intent": "apply_refund",
+     "exp_action": "execute",
+     "exp_slots": {
+      "order_id": "CD998877"
+     },
+     "intent": "apply_refund",
+     "action": "confirm",
+     "slots": {
+      "order_id": "CD998877"
+     },
+     "llm_calls": 0,
+     "source": "context"
+    }
+   ],
+   "tokens": 1084
+  },
+  {
+   "id": "multi-014",
+   "bucket": "multi",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "订个包间",
+     "exp_intent": "book_room",
+     "exp_action": "clarify",
+     "exp_slots": {},
+     "intent": "book_room",
+     "action": "clarify",
+     "slots": {},
+     "llm_calls": 1,
+     "source": "llm"
+    },
+    {
+     "text": "嗯八个人",
+     "exp_intent": "book_room",
+     "exp_action": "clarify",
+     "exp_slots": {
+      "party_size": 8
+     },
+     "intent": "book_room",
+     "action": "clarify",
+     "slots": {
+      "party_size": 8
+     },
+     "llm_calls": 1,
+     "source": "context"
+    },
+    {
+     "text": "两个小时",
+     "exp_intent": "book_room",
+     "exp_action": "execute",
+     "exp_slots": {
+      "party_size": 8,
+      "duration_hours": 2
+     },
+     "intent": "book_room",
+     "action": "execute",
+     "slots": {
+      "party_size": 8,
+      "duration_hours": 2
+     },
+     "llm_calls": 0,
+     "source": "context"
+    }
+   ],
+   "tokens": 1415
+  },
+  {
+   "id": "multi-015",
+   "bucket": "multi",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "订包间六个人",
+     "exp_intent": "book_room",
+     "exp_action": "clarify",
+     "exp_slots": {
+      "party_size": 6
+     },
+     "intent": "book_room",
+     "action": "clarify",
+     "slots": {
+      "party_size": 6
+     },
+     "llm_calls": 1,
+     "source": "llm"
+    },
+    {
+     "text": "用三小时",
+     "exp_intent": "book_room",
+     "exp_action": "execute",
+     "exp_slots": {
+      "party_size": 6,
+      "duration_hours": 3
+     },
+     "intent": "book_room",
+     "action": "execute",
+     "slots": {
+      "party_size": 6,
+      "duration_hours": 3
+     },
+     "llm_calls": 0,
+     "source": "context"
+    }
+   ],
+   "tokens": 1028
+  },
+  {
+   "id": "multi-016",
+   "bucket": "multi",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "查一下定单到哪了",
+     "exp_intent": "query_order",
+     "exp_action": "clarify",
+     "exp_slots": {},
+     "intent": "query_order",
+     "action": "clarify",
+     "slots": {},
+     "llm_calls": 1,
+     "source": "llm"
+    },
+    {
+     "text": "AB123456",
+     "exp_intent": "query_order",
+     "exp_action": "execute",
+     "exp_slots": {
+      "order_id": "AB123456"
+     },
+     "intent": "query_order",
+     "action": "execute",
+     "slots": {
+      "order_id": "AB123456"
+     },
+     "llm_calls": 0,
+     "source": "context"
+    }
+   ],
+   "tokens": 1057
+  },
+  {
+   "id": "multi-017",
+   "bucket": "multi",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "给小明发消息",
+     "exp_intent": "send_message",
+     "exp_action": "clarify",
+     "exp_slots": {
+      "recipient": "小明"
+     },
+     "intent": "send_message",
+     "action": "clarify",
+     "slots": {},
+     "llm_calls": 0,
+     "source": "rule"
+    },
+    {
+     "text": "说明天上午十点开会",
+     "exp_intent": "send_message",
+     "exp_action": "execute",
+     "exp_slots": {
+      "recipient": "小明",
+      "content": "明天上午十点开会"
+     },
+     "intent": "send_message",
+     "action": "clarify",
+     "slots": {
+      "content": "明天上午十点开会"
+     },
+     "llm_calls": 1,
+     "source": "context"
+    }
+   ],
+   "tokens": 402
+  },
+  {
+   "id": "multi-018",
+   "bucket": "multi",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "定个闹钟",
+     "exp_intent": "set_alarm",
+     "exp_action": "clarify",
+     "exp_slots": {},
+     "intent": "set_alarm",
+     "action": "clarify",
+     "slots": {},
+     "llm_calls": 1,
+     "source": "llm"
+    },
+    {
+     "text": "早上七点",
+     "exp_intent": "set_alarm",
+     "exp_action": "execute",
+     "exp_slots": {
+      "time": "07:00"
+     },
+     "intent": "set_alarm",
+     "action": "execute",
+     "slots": {
+      "time": "07:00"
+     },
+     "llm_calls": 0,
+     "source": "context"
+    }
+   ],
+   "tokens": 1097
+  },
+  {
+   "id": "multi-019",
+   "bucket": "multi",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "订北京到上海的机票",
+     "exp_intent": "book_flight",
+     "exp_action": "execute",
+     "exp_slots": {
+      "origin": "北京",
+      "destination": "上海"
+     },
+     "intent": "book_flight",
+     "action": "clarify",
+     "slots": {},
+     "llm_calls": 0,
+     "source": "rule"
+    },
+    {
+     "text": "不对不对是去深圳",
+     "exp_intent": "book_flight",
+     "exp_action": "execute",
+     "exp_slots": {
+      "origin": "北京",
+      "destination": "深圳"
+     },
+     "intent": "book_flight",
+     "action": "clarify",
+     "slots": {
+      "destination": "深圳"
+     },
+     "llm_calls": 1,
+     "source": "context"
+    }
+   ],
+   "tokens": 400
+  },
+  {
+   "id": "multi-020",
+   "bucket": "multi",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "把客厅的灯打开",
+     "exp_intent": "control_light",
+     "exp_action": "execute",
+     "exp_slots": {
+      "room": "客厅",
+      "action": "on"
+     },
+     "intent": "control_light",
+     "action": "execute",
+     "slots": {
+      "action": "on",
+      "room": "客厅"
+     },
+     "llm_calls": 1,
+     "source": "llm"
+    },
+    {
+     "text": "哦说错了是卧室的灯打开",
+     "exp_intent": "control_light",
+     "exp_action": "execute",
+     "exp_slots": {
+      "room": "卧室",
+      "action": "on"
+     },
+     "intent": "control_light",
+     "action": "execute",
+     "slots": {
+      "action": "on",
+      "room": "卧室"
+     },
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 2074
+  },
+  {
+   "id": "multi-021",
+   "bucket": "multi",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "给小明转500块",
+     "exp_intent": "transfer_money",
+     "exp_action": "confirm",
+     "exp_slots": {
+      "recipient": "小明",
+      "amount": 500
+     },
+     "intent": "transfer_money",
+     "action": "clarify",
+     "slots": {
+      "amount": 500
+     },
+     "llm_calls": 0,
+     "source": "rule"
+    },
+    {
+     "text": "等一下改成300块",
+     "exp_intent": "transfer_money",
+     "exp_action": "confirm",
+     "exp_slots": {
+      "recipient": "小明",
+      "amount": 300
+     },
+     "intent": "transfer_money",
+     "action": "confirm",
+     "slots": {
+      "amount": 500,
+      "recipient": "等一下改成300块"
+     },
+     "llm_calls": 1,
+     "source": "context"
+    },
+    {
+     "text": "确认",
+     "exp_intent": "transfer_money",
+     "exp_action": "execute",
+     "exp_slots": {
+      "recipient": "小明",
+      "amount": 300
+     },
+     "intent": "transfer_money",
+     "action": "execute",
+     "slots": {
+      "amount": 500,
+      "recipient": "等一下改成300块"
+     },
+     "llm_calls": 0,
+     "source": "context"
+    }
+   ],
+   "tokens": 388
+  },
+  {
+   "id": "multi-022",
+   "bucket": "multi",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "订包间八个人两个小时",
+     "exp_intent": "book_room",
+     "exp_action": "execute",
+     "exp_slots": {
+      "party_size": 8,
+      "duration_hours": 2
+     },
+     "intent": "book_room",
+     "action": "clarify",
+     "slots": {
+      "party_size": 8
+     },
+     "llm_calls": 1,
+     "source": "llm"
+    },
+    {
+     "text": "改一下六个人",
+     "exp_intent": "book_room",
+     "exp_action": "execute",
+     "exp_slots": {
+      "party_size": 6,
+      "duration_hours": 2
+     },
+     "intent": "book_room",
+     "action": "clarify",
+     "slots": {
+      "party_size": 8
+     },
+     "llm_calls": 1,
+     "source": "context"
+    }
+   ],
+   "tokens": 1511
+  },
+  {
+   "id": "multi-023",
+   "bucket": "multi",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "播放晴天",
+     "exp_intent": "play_music",
+     "exp_action": "execute",
+     "exp_slots": {
+      "song": "晴天"
+     },
+     "intent": "play_music",
+     "action": "clarify",
+     "slots": {},
+     "llm_calls": 0,
+     "source": "rule"
+    },
+    {
+     "text": "换一首夜曲",
+     "exp_intent": "play_music",
+     "exp_action": "execute",
+     "exp_slots": {
+      "song": "夜曲"
+     },
+     "intent": "play_music",
+     "action": "execute",
+     "slots": {
+      "song": "夜曲"
+     },
+     "llm_calls": 1,
+     "source": "context"
+    }
+   ],
+   "tokens": 366
+  },
+  {
+   "id": "multi-024",
+   "bucket": "multi",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "北京今天天气怎么样",
+     "exp_intent": "query_weather",
+     "exp_action": "execute",
+     "exp_slots": {
+      "city": "北京"
+     },
+     "intent": "query_weather",
+     "action": "execute",
+     "slots": {
+      "city": "北京"
+     },
+     "llm_calls": 1,
+     "source": "llm"
+    },
+    {
+     "text": "那明天呢",
+     "exp_intent": "query_weather",
+     "exp_action": "execute",
+     "exp_slots": {
+      "city": "北京"
+     },
+     "intent": "query_weather",
+     "action": "execute",
+     "slots": {
+      "city": "北京"
+     },
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 2213
+  },
+  {
+   "id": "multi-025",
+   "bucket": "multi",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "上海明天会下雨吗",
+     "exp_intent": "query_weather",
+     "exp_action": "execute",
+     "exp_slots": {
+      "city": "上海"
+     },
+     "intent": "query_weather",
+     "action": "execute",
+     "slots": {
+      "city": "上海"
+     },
+     "llm_calls": 1,
+     "source": "llm"
+    },
+    {
+     "text": "后天呢",
+     "exp_intent": "query_weather",
+     "exp_action": "execute",
+     "exp_slots": {
+      "city": "上海"
+     },
+     "intent": "query_weather",
+     "action": "execute",
+     "slots": {
+      "city": "上海"
+     },
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 2735
+  },
+  {
+   "id": "multi-026",
+   "bucket": "multi",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "搜一下人工智能的新闻",
+     "exp_intent": "search_news",
+     "exp_action": "execute",
+     "exp_slots": {
+      "topic": "人工智能"
+     },
+     "intent": "search_news",
+     "action": "execute",
+     "slots": {
+      "topic": "人工智能"
+     },
+     "llm_calls": 1,
+     "source": "llm"
+    },
+    {
+     "text": "再看看足球的",
+     "exp_intent": "search_news",
+     "exp_action": "execute",
+     "exp_slots": {
+      "topic": "足球"
+     },
+     "intent": "search_news",
+     "action": "execute",
+     "slots": {
+      "topic": "足球"
+     },
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 2072
+  },
+  {
+   "id": "multi-027",
+   "bucket": "multi",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "你好呀",
+     "exp_intent": "unknown",
+     "exp_action": "fallback",
+     "exp_slots": {},
+     "intent": "unknown",
+     "action": "fallback",
+     "slots": {},
+     "llm_calls": 0,
+     "source": "bm25"
+    },
+    {
+     "text": "帮我查一下北京天气",
+     "exp_intent": "query_weather",
+     "exp_action": "execute",
+     "exp_slots": {
+      "city": "北京"
+     },
+     "intent": "query_weather",
+     "action": "execute",
+     "slots": {
+      "city": "北京"
+     },
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 1164
+  },
+  {
+   "id": "multi-028",
+   "bucket": "multi",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "今天好累啊",
+     "exp_intent": "unknown",
+     "exp_action": "fallback",
+     "exp_slots": {},
+     "intent": "unknown",
+     "action": "fallback",
+     "slots": {},
+     "llm_calls": 1,
+     "source": "llm"
+    },
+    {
+     "text": "放首晴天听听",
+     "exp_intent": "play_music",
+     "exp_action": "execute",
+     "exp_slots": {
+      "song": "晴天"
+     },
+     "intent": "play_music",
+     "action": "execute",
+     "slots": {
+      "song": "晴天"
+     },
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 1974
+  },
+  {
+   "id": "multi-029",
+   "bucket": "multi",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "我想听歌",
+     "exp_intent": "play_music",
+     "exp_action": "clarify",
+     "exp_slots": {},
+     "intent": "play_music",
+     "action": "clarify",
+     "slots": {},
+     "llm_calls": 0,
+     "source": "rule"
+    },
+    {
+     "text": "算了不听了查一下余额",
+     "exp_intent": "query_balance",
+     "exp_action": "execute",
+     "exp_slots": {},
+     "intent": "play_music",
+     "action": "clarify",
+     "slots": {},
+     "llm_calls": 1,
+     "source": "context"
+    }
+   ],
+   "tokens": 355
+  },
+  {
+   "id": "multi-030",
+   "bucket": "multi",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "帮我订机票",
+     "exp_intent": "book_flight",
+     "exp_action": "clarify",
+     "exp_slots": {},
+     "intent": "book_flight",
+     "action": "clarify",
+     "slots": {},
+     "llm_calls": 1,
+     "source": "llm"
+    },
+    {
+     "text": "算了先不订了",
+     "exp_intent": "book_flight",
+     "exp_action": "fallback",
+     "exp_slots": {},
+     "intent": "book_flight",
+     "action": "clarify",
+     "slots": {},
+     "llm_calls": 1,
+     "source": "context"
+    }
+   ],
+   "tokens": 1602
+  },
+  {
+   "id": "multi-031",
+   "bucket": "multi",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "提醒我开会",
+     "exp_intent": "create_reminder",
+     "exp_action": "execute",
+     "exp_slots": {
+      "content": "开会"
+     },
+     "intent": "create_reminder",
+     "action": "clarify",
+     "slots": {},
+     "llm_calls": 0,
+     "source": "rule"
+    },
+    {
+     "text": "几点来着明天下午三点",
+     "exp_intent": "create_reminder",
+     "exp_action": "execute",
+     "exp_slots": {
+      "content": "开会",
+      "time_text": "明天下午三点"
+     },
+     "intent": "create_reminder",
+     "action": "clarify",
+     "slots": {
+      "time_text": "明天下午三点"
+     },
+     "llm_calls": 1,
+     "source": "context"
+    }
+   ],
+   "tokens": 405
+  },
+  {
+   "id": "multi-032",
+   "bucket": "multi",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "帮我开发票",
+     "exp_intent": "request_invoice",
+     "exp_action": "clarify",
+     "exp_slots": {},
+     "intent": "request_invoice",
+     "action": "clarify",
+     "slots": {},
+     "llm_calls": 0,
+     "source": "rule"
+    },
+    {
+     "text": "订单AB123456",
+     "exp_intent": "request_invoice",
+     "exp_action": "execute",
+     "exp_slots": {
+      "order_id": "AB123456"
+     },
+     "intent": "request_invoice",
+     "action": "execute",
+     "slots": {
+      "order_id": "AB123456"
+     },
+     "llm_calls": 1,
+     "source": "context"
+    }
+   ],
+   "tokens": 368
+  },
+  {
+   "id": "multi-033",
+   "bucket": "multi",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "翻译成英文",
+     "exp_intent": "translate_text",
+     "exp_action": "clarify",
+     "exp_slots": {
+      "target_lang": "en"
+     },
+     "intent": "translate_text",
+     "action": "execute",
+     "slots": {
+      "target_lang": "en"
+     },
+     "llm_calls": 0,
+     "source": "rule"
+    },
+    {
+     "text": "谢谢",
+     "exp_intent": "translate_text",
+     "exp_action": "execute",
+     "exp_slots": {
+      "text": "谢谢",
+      "target_lang": "en"
+     },
+     "intent": "unknown",
+     "action": "fallback",
+     "slots": {},
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 1594
+  },
+  {
+   "id": "multi-034",
+   "bucket": "multi",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "把灯打开",
+     "exp_intent": "control_light",
+     "exp_action": "clarify",
+     "exp_slots": {
+      "action": "on"
+     },
+     "intent": "control_light",
+     "action": "clarify",
+     "slots": {
+      "action": "on"
+     },
+     "llm_calls": 1,
+     "source": "llm"
+    },
+    {
+     "text": "客厅的",
+     "exp_intent": "control_light",
+     "exp_action": "execute",
+     "exp_slots": {
+      "room": "客厅",
+      "action": "on"
+     },
+     "intent": "control_light",
+     "action": "execute",
+     "slots": {
+      "action": "on",
+      "room": "客厅的"
+     },
+     "llm_calls": 0,
+     "source": "context"
+    }
+   ],
+   "tokens": 1026
+  },
+  {
+   "id": "multi-035",
+   "bucket": "multi",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "嗯那个我想查一下",
+     "exp_intent": "query_balance",
+     "exp_action": "clarify",
+     "exp_slots": {},
+     "intent": "unknown",
+     "action": "fallback",
+     "slots": {},
+     "llm_calls": 1,
+     "source": "llm"
+    },
+    {
+     "text": "余额",
+     "exp_intent": "query_balance",
+     "exp_action": "execute",
+     "exp_slots": {},
+     "intent": "query_balance",
+     "action": "execute",
+     "slots": {},
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 2083
+  },
+  {
+   "id": "multi-036",
+   "bucket": "multi",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "订明天晚上的桌子",
+     "exp_intent": "book_table",
+     "exp_action": "clarify",
+     "exp_slots": {
+      "time_text": "明天晚上"
+     },
+     "intent": "book_table",
+     "action": "clarify",
+     "slots": {},
+     "llm_calls": 0,
+     "source": "rule"
+    },
+    {
+     "text": "四个人",
+     "exp_intent": "book_table",
+     "exp_action": "execute",
+     "exp_slots": {
+      "party_size": 4,
+      "time_text": "明天晚上"
+     },
+     "intent": "book_table",
+     "action": "execute",
+     "slots": {
+      "party_size": 4
+     },
+     "llm_calls": 1,
+     "source": "context"
+    }
+   ],
+   "tokens": 364
+  },
+  {
+   "id": "multi-037",
+   "bucket": "multi",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "给妈妈转800块",
+     "exp_intent": "transfer_money",
+     "exp_action": "confirm",
+     "exp_slots": {
+      "recipient": "妈妈",
+      "amount": 800
+     },
+     "intent": "transfer_money",
+     "action": "confirm",
+     "slots": {
+      "amount": 800,
+      "recipient": "妈妈"
+     },
+     "llm_calls": 1,
+     "source": "llm"
+    },
+    {
+     "text": "是的不要转了",
+     "exp_intent": "transfer_money",
+     "exp_action": "fallback",
+     "exp_slots": {
+      "recipient": "妈妈",
+      "amount": 800
+     },
+     "intent": "unknown",
+     "action": "fallback",
+     "slots": {},
+     "llm_calls": 0,
+     "source": "context"
+    }
+   ],
+   "tokens": 1001
+  },
+  {
+   "id": "multi-038",
+   "bucket": "multi",
+   "hard_negative": false,
+   "rows": [
+    {
+     "text": "查订单AB123456",
+     "exp_intent": "query_order",
+     "exp_action": "execute",
+     "exp_slots": {
+      "order_id": "AB123456"
+     },
+     "intent": "query_order",
+     "action": "execute",
+     "slots": {
+      "order_id": "AB123456"
+     },
+     "llm_calls": 0,
+     "source": "rule"
+    },
+    {
+     "text": "那CD998877呢",
+     "exp_intent": "query_order",
+     "exp_action": "execute",
+     "exp_slots": {
+      "order_id": "CD998877"
+     },
+     "intent": "query_order",
+     "action": "execute",
+     "slots": {
+      "order_id": "CD998877"
+     },
+     "llm_calls": 1,
+     "source": "llm"
+    }
+   ],
+   "tokens": 1618
+  }
+ ]
+}

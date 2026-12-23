@@ -37,6 +37,12 @@ _EXPLICIT_REJECT_WORDS = frozenset({
 })
 _INTERROGATIVE_RE = re.compile(r"([吗呢么？?]|是不是|行不行|好不好|可不可以)")
 _NEGATIVE_CONFIRM_RE = re.compile(r"(不要|别|不|勿)\s*(确认|执行|继续|提交)")
+# Negation/reject markers anywhere in a confirm reply veto a
+# confirm reading, whatever the word order: "确定不要" /
+# "确认错了" / "是的不要" start with a confirm word but mean
+# no. Scanned before the confirm-prefix match (P0: high-risk
+# confirm must never execute on a negated reply).
+_REJECT_MARKER_RE = re.compile(r"(不要|不用|(?<!特)(?<!分)别|错了|不对|不是|不行|拒绝)")
 _STRIP_PUNCT = " \t\r\n，,。！？!?~～·…:：;；"
 
 
@@ -69,7 +75,7 @@ def classify_confirm_reply(text: str, *, strict: bool = True) -> Optional[str]:
         return None
     if is_cancel(raw) or (len(raw) <= 8 and raw.strip(_STRIP_PUNCT).endswith(("算了", "不要了", "不用了"))):
         return "cancel"
-    if _NEGATIVE_CONFIRM_RE.search(raw):
+    if _NEGATIVE_CONFIRM_RE.search(raw) or _REJECT_MARKER_RE.search(raw):
         return "reject"
     if _INTERROGATIVE_RE.search(raw):
         return None

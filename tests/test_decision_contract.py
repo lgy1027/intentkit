@@ -18,7 +18,7 @@ class Ranked:
     def recognize(self, request, taxonomy):
         return StageResult(
             candidates=[Candidate(n, score, "mock") for n, score in self.scores],
-            decision=GRAY_ZONE, answers={"expand_candidates": ["beta"]},
+            decision=GRAY_ZONE, answers={"expand": {"tail": [{"intent": "beta", "score": 0.5}], "min_score": 0.3}},
         )
 
 

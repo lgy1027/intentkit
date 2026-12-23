@@ -911,7 +911,8 @@ class Engine:
                             keep_review = True
                 if not keep_review:
                     return None, self._step3_and_5_fixed_tool(
-                        req, allowed_cands, top_c.source or "coarse", trace)
+                        req, allowed_cands, top_c.source or "coarse", trace,
+                        trusted_direct=True)
         restrict = None
         if coarse_stage.decision in (DIRECT_HIT, GRAY_ZONE):
             restrict = self._boost_rule_candidates(
@@ -944,6 +945,7 @@ class Engine:
         candidates: list[Candidate],
         source: str,
         trace: list[TraceStep],
+        trusted_direct: bool = False,
     ) -> RecognitionResult:
         cands = self._decision_candidates(req, candidates, trace)
         top = next((c for c in cands if c.intent not in (UNKNOWN, NONE_OF_ABOVE)), None)
@@ -996,7 +998,7 @@ class Engine:
                 if not normalize_value(sl.type, slots[sl.name], now)[1]:
                     trace.append(TraceStep("slots", f"{sl.name}: normalization failed for {slots[sl.name]!r}"))
 
-        return self._step5_gate(req, cands, spec, confidence, slots, raw_slots, sources, missing, source, trace)
+        return self._step5_gate(req, cands, spec, confidence, slots, raw_slots, sources, missing, source, trace, trusted_direct=trusted_direct)
 
     def _step5_gate(
         self,
@@ -1010,11 +1012,41 @@ class Engine:
         missing: list[str],
         source: str,
         trace: list[TraceStep],
+        cap_execute: bool = False,
+        trusted_direct: bool = False,
     ) -> RecognitionResult:
         if spec is not None and not req.allows(spec.name):
             spec = None
         labels = {s.name: s.label for s in self.taxonomy.all()}
+        if trusted_direct and spec is not None:
+            # Plugin direct_hit: raw scores are plugin-owned and
+            # incomparable with policy bars (SetFit direct 0.26 <
+            # clarify 0.45), so trust the plugin's three-state
+            # call; only the missing-slot and confirm gates apply.
+            if missing:
+                action, question = Action.CLARIFY, slot_question(spec, missing)
+            elif self.policy.needs_confirm(spec, confidence):
+                action = Action.CONFIRM
+                question = f"确认要执行「{spec.label}」吗?"
+            else:
+                action, question = Action.EXECUTE, None
+            options = None
+            trace.append(TraceStep("step5", f"action={action.value} intent={spec.name} trusted_direct=true"))
+            return build_result(
+                spec=spec, confidence=confidence, action=action,
+                candidates=candidates, slots=slots, missing=missing,
+                question=question, source=source, trace=trace,
+                prior_state=req.state,
+                clarify_text=req.text, clarify_options=options, slots_raw=slots_raw, slot_sources=slot_sources,
+                now_ts=self.now_fn().timestamp(),
+            )
         action, question, _ = self.policy.decide(candidates, spec, missing, labels=labels)
+        if cap_execute and action == Action.EXECUTE and spec is not None:
+            # Backend failure must only downgrade authority: the
+            # fallback candidate may ask, never execute (P0).
+            action = Action.CLARIFY
+            question = f"你是想「{spec.label}」吗?"
+            trace.append(TraceStep("step5", "execute capped to clarify: backend failure"))
         options = None
         if action == Action.CLARIFY and self.policy.is_ambiguous(candidates):
             options = [c.intent for c in candidates if c.intent not in (UNKNOWN, NONE_OF_ABOVE)][:2]
@@ -1040,8 +1072,25 @@ class Engine:
         stage: StageResult,
         source: str,
         trace: list[TraceStep],
+        restrict: Optional[list[str]] = None,
+        cap_execute: bool = False,
     ) -> RecognitionResult:
-        cands = self._decision_candidates(req, stage.candidates, trace)
+        stage_cands = stage.candidates
+        if restrict is not None:
+            # Hard filter (P0): restrict_to is the funnel contract,
+            # not prompt advice -- a backend returning an intent
+            # outside the Top-K subset (e.g. lifted from history)
+            # must not execute it. unknown/none_of_above pass.
+            keep = set(restrict)
+            stage_cands = [
+                c for c in stage_cands
+                if c.intent in (UNKNOWN, NONE_OF_ABOVE) or c.intent in keep
+            ]
+            if len(stage_cands) != len(stage.candidates):
+                trace.append(TraceStep(
+                    "step4",
+                    f"restrict filtered {len(stage.candidates) - len(stage_cands)} out-of-subset candidate(s)"))
+        cands = self._decision_candidates(req, stage_cands, trace)
         top = next((c for c in cands if c.intent not in (UNKNOWN, NONE_OF_ABOVE)), None)
         if top is None:
             return self._step5_gate(req, cands, None, 0.0, {}, {}, {}, [], source, trace)
@@ -1072,7 +1121,46 @@ class Engine:
             if sl.type != "string" and sl.name in slots and isinstance(slots[sl.name], str):
                 if not normalize_value(sl.type, slots[sl.name], now)[1]:
                     trace.append(TraceStep("slots", f"{sl.name}: normalization failed for {slots[sl.name]!r}"))
-        return self._step5_gate(req, cands, spec, top.confidence, slots, raw_slots, sources, missing, source, trace)
+        return self._step5_gate(req, cands, spec, top.confidence, slots, raw_slots, sources, missing, source, trace, cap_execute=cap_execute)
+
+    def _expand_tail(
+        self, req: RecognitionRequest,
+        coarse_stage: Optional[StageResult], trace: list[TraceStep],
+    ) -> list[str]:
+        """Plugin expand contract: answers["expand"] =
+        {"tail": [{"intent", "score"}, ...], "min_score": bar}.
+        Expansion spends its one extra call only when Rank K+1
+        (tail[0]) clears the plugin-owned min_score bar."""
+        if coarse_stage is None or not isinstance(coarse_stage.answers, dict):
+            return []
+        expand = coarse_stage.answers.get("expand")
+        if not isinstance(expand, dict):
+            return []
+        tail = expand.get("tail") or []
+        if not tail:
+            return []
+        first = tail[0]
+        first_score = first.get("score") if isinstance(first, dict) else None
+        min_score = expand.get("min_score")
+        if isinstance(first_score, (int, float)) and isinstance(min_score, (int, float)) \
+                and float(first_score) < float(min_score):
+            trace.append(TraceStep(
+                "expand",
+                f"expanded=false expand_skip_reason=below_min_score score={float(first_score):.3f} min={float(min_score):.3f}"))
+            return []
+        names: list[str] = []
+        for item in tail:
+            name = item.get("intent") if isinstance(item, dict) else item
+            if isinstance(name, str) and name not in (UNKNOWN, NONE_OF_ABOVE) \
+                    and name not in names and req.allows(name) \
+                    and self.taxonomy.get(name) is not None:
+                names.append(name)
+        return names
+
+    @staticmethod
+    def _stage_source(stage: StageResult, default: str) -> str:
+        top = stage.top()
+        return (top.source if top and top.source else None) or default
 
     def _scoped_taxonomy(self, req: RecognitionRequest, restrict: Optional[list[str]]) -> Taxonomy:
         if restrict is None and req.allowed_intents is None:
@@ -1125,10 +1213,12 @@ class Engine:
         coarse_stage: Optional[StageResult],
         source: str,
         trace: list[TraceStep],
+        restrict: Optional[list[str]] = None,
     ) -> RecognitionResult:
         merged: list[Candidate] = [
             c for c in llm_stage.candidates
             if c.intent not in (UNKNOWN, NONE_OF_ABOVE) and req.allows(c.intent)
+            and (restrict is None or c.intent in restrict)
         ]
         if coarse_stage is not None:
             merged.extend(
@@ -1203,24 +1293,29 @@ class Engine:
         except Exception as exc:
             trace.append(TraceStep("llm", f"error ({type(exc).__name__}) -> fallback", (time.perf_counter() - t0) * 1000))
             best_stage = coarse_stage if (coarse_stage and coarse_stage.candidates) else (fast_stage or StageResult())
-            return self._finalize_backend_stage(req, best_stage, "rule", trace)
+            return self._finalize_backend_stage(
+                req, best_stage, self._stage_source(best_stage, "rule"), trace,
+                cap_execute=True)
         ms = (time.perf_counter() - t0) * 1000
         if llm_stage.trace:
             trace.extend(llm_stage.trace)
         if not llm_stage.candidates and ((coarse_stage and coarse_stage.candidates) or (fast_stage and fast_stage.candidates)):
             best_stage = coarse_stage if (coarse_stage and coarse_stage.candidates) else fast_stage
-            return self._finalize_backend_stage(req, best_stage, "rule", trace)
+            return self._finalize_backend_stage(
+                req, best_stage, self._stage_source(best_stage, "rule"), trace,
+                cap_execute=True)
         top_l = llm_stage.top()
         trace.append(TraceStep("llm", f"top={top_l.intent if top_l else None} conf={top_l.confidence if top_l else 0:.3f}", ms))
 
         # Optional 1-shot none_of_above tail expansion
         if (top_l is not None and top_l.intent == NONE_OF_ABOVE
                 and coarse_stage is not None and isinstance(coarse_stage.answers, dict)):
-            tail = coarse_stage.answers.get("expand_candidates") or []
+            tail = self._expand_tail(req, coarse_stage, trace)
             if tail:
                 trace.append(TraceStep("expand", f"expanded=true tail={len(tail)}"))
                 try:
                     llm_stage = self._call_recognizer(req, list(tail))
+                    restrict = list(tail)
                 except Exception as exc:
                     trace.append(TraceStep("expand", f"error ({type(exc).__name__}) -> fallback"))
                     return self._finalize_backend_stage(req, StageResult(), "llm", trace)
@@ -1234,8 +1329,8 @@ class Engine:
         final_top = llm_stage.top()
         backend_src = (final_top.source if final_top and final_top.source else None) or getattr(self.recognizer, "name", "llm")
         if self.escalate_multi and llm_stage.multi:
-            return self._build_escalate_result(req, llm_stage, coarse_stage, backend_src, trace)
-        return self._finalize_backend_stage(req, llm_stage, backend_src, trace)
+            return self._build_escalate_result(req, llm_stage, coarse_stage, backend_src, trace, restrict=restrict)
+        return self._finalize_backend_stage(req, llm_stage, backend_src, trace, restrict=restrict)
 
     async def _run_pipeline_async(
         self,
@@ -1276,26 +1371,31 @@ class Engine:
             reason = "timeout" if isinstance(exc, asyncio.TimeoutError) else f"error ({type(exc).__name__})"
             trace.append(TraceStep("llm", f"{reason} -> fallback", (time.perf_counter() - t0) * 1000))
             best_stage = coarse_stage if (coarse_stage and coarse_stage.candidates) else (fast_stage or StageResult())
-            return self._finalize_backend_stage(req, best_stage, "rule", trace)
+            return self._finalize_backend_stage(
+                req, best_stage, self._stage_source(best_stage, "rule"), trace,
+                cap_execute=True)
 
         ms = (time.perf_counter() - t0) * 1000
         if llm_stage.trace:
             trace.extend(llm_stage.trace)
         if not llm_stage.candidates and ((coarse_stage and coarse_stage.candidates) or (fast_stage and fast_stage.candidates)):
             best_stage = coarse_stage if (coarse_stage and coarse_stage.candidates) else fast_stage
-            return self._finalize_backend_stage(req, best_stage, "rule", trace)
+            return self._finalize_backend_stage(
+                req, best_stage, self._stage_source(best_stage, "rule"), trace,
+                cap_execute=True)
         top_l = llm_stage.top()
         trace.append(TraceStep("llm", f"top={top_l.intent if top_l else None} conf={top_l.confidence if top_l else 0:.3f}", ms))
 
         # Optional 1-shot none_of_above tail expansion
         if (top_l is not None and top_l.intent == NONE_OF_ABOVE
                 and coarse_stage is not None and isinstance(coarse_stage.answers, dict)):
-            tail = coarse_stage.answers.get("expand_candidates") or []
+            tail = self._expand_tail(req, coarse_stage, trace)
             if tail:
                 trace.append(TraceStep("expand", f"expanded=true tail={len(tail)}"))
                 try:
                     exp_coro = self._call_recognizer_async(req, list(tail))
                     llm_stage = await (asyncio.wait_for(exp_coro, timeout=timeout) if timeout else exp_coro)
+                    restrict = list(tail)
                 except Exception as exc:
                     reason = "timeout" if isinstance(exc, asyncio.TimeoutError) else f"error ({type(exc).__name__})"
                     trace.append(TraceStep("expand", f"{reason} -> fallback"))
@@ -1310,5 +1410,5 @@ class Engine:
         final_top = llm_stage.top()
         backend_src = (final_top.source if final_top and final_top.source else None) or getattr(self.recognizer, "name", "llm")
         if self.escalate_multi and llm_stage.multi:
-            return self._build_escalate_result(req, llm_stage, coarse_stage, backend_src, trace)
-        return self._finalize_backend_stage(req, llm_stage, backend_src, trace)
+            return self._build_escalate_result(req, llm_stage, coarse_stage, backend_src, trace, restrict=restrict)
+        return self._finalize_backend_stage(req, llm_stage, backend_src, trace, restrict=restrict)

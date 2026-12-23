@@ -97,6 +97,23 @@ class TestUnknownShortCircuit(unittest.TestCase):
         self.assertEqual(stage.decision, DIRECT_HIT)
         self.assertEqual(stage.candidates[0].intent, "unknown")
 
+    def test_bm25_anchor_guard_rescues_short_commands(self):
+        # Entity-heavy short commands lose every bigram when the
+        # entity is in no example, but a declared anchor character
+        # (display name / keyword) survives: the unknown verdict
+        # must downgrade to low_confidence, never short-circuit.
+        from intentkit.recognizers.base import LOW_CONFIDENCE
+        for text in ("放青花瓷", "杭州天汽咋样"):
+            stage = BM25Recognizer().recognize(
+                RecognitionRequest(text=text), taxonomy())
+            self.assertEqual(stage.decision, LOW_CONFIDENCE, text)
+            self.assertTrue(stage.answers["unknown_anchor_guard"])
+        # Pure chitchat with no anchor character still short-circuits.
+        stage = BM25Recognizer().recognize(
+            RecognitionRequest(text="你好呀"), taxonomy())
+        self.assertEqual(stage.decision, DIRECT_HIT)
+        self.assertEqual(stage.candidates[0].intent, "unknown")
+
 
 class TestSchemaConflictGuard(unittest.TestCase):
     def room_spec(self):

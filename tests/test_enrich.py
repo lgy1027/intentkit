@@ -59,6 +59,9 @@ def fake_chat(system, user):
 class EnrichNewToolsTest(unittest.TestCase):
     def test_rule_fast_path_dead_before_alive_after(self):
         tax = import_tools([INVOICE_TOOL, INVENTORY_TOOL], name="new")
+        # Imported tools default risk="high"; host review downgrades.
+        for spec in tax.all():
+            spec.risk = "low"
         engine = Engine(tax)
         self.assertIsNone(engine.recognize("帮我开张三百块的发票").intent)
         self.assertIsNone(engine.recognize("查一下 SKU123 的库存").intent)

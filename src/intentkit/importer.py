@@ -298,14 +298,21 @@ def tool_to_intent(tool: dict) -> IntentSpec:
 
     # Hard-required slots first: they drive the clarify order.
     slots.sort(key=lambda s: (not s.blocking, not s.required))
+    # Safe default (P0): an imported tool's risk is unknown, and
+    # payment/delete/send tools must not reach execute without a
+    # confirm gate just because nobody enriched the draft yet.
+    # Default high (always confirm) and warn in metadata; the
+    # host downgrades explicitly per tool after review.
+    warnings.append(
+        "risk defaulted to 'high' (always confirm); "
+        "review and downgrade low-risk tools explicitly")
     metadata: dict[str, Any] = {META_IMPORTED_FROM_TOOL: name}
-    if warnings:
-        metadata[META_IMPORT_WARNINGS] = warnings
+    metadata[META_IMPORT_WARNINGS] = warnings
     return IntentSpec(
         name=normalize_intent_name(name),
         description=description,
         slots=slots,
-        risk="low",  # draft default; hand-enrich risky tools to high
+        risk="high",  # safe draft default; see warning above
         tool=name,
         group=group.strip() if isinstance(group, str) else None,
         metadata=metadata,

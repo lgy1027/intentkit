@@ -230,7 +230,7 @@ class TestAsyncProbeAndAdapter(unittest.IsolatedAsyncioTestCase):
                 return StageResult(
                     candidates=[Candidate("t0", 0.6, "coarse")],
                     decision=GRAY_ZONE,
-                    answers={"expand_candidates": ["t8", "t9"]},
+                    answers={"expand": {"tail": [{"intent": "t8", "score": 0.5}, {"intent": "t9", "score": 0.4}], "min_score": 0.3}},
                 )
 
         calls = []

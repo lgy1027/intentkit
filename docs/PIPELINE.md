@@ -34,7 +34,11 @@ UUID/标准日期/邮箱等格式特征缓存，Step 3 定完工具后复用。
   （词法不判语义），但词面零重叠时返回 UNKNOWN+DIRECT_HIT，
   引擎短路 fallback 跳过 Step 4 分类 LLM（闲聊门控；活跃
   确认/澄清上下文、规则候选、数字证据存在时无条件跳过
-  短路；`unknown_direct_max_score=None` 可关）。
+  短路；`unknown_direct_max_score=None` 可关）。锚点守卫：
+  查询中只要有一个宿主声明锚点字（display_name / keywords /
+  枚举别名），零重叠结论降级 low_confidence 交 LLM——实体
+  不在示例里的短指令（新城市/歌名）会丢光所有 bigram，
+  锚点字是仅存的工具证据，不许当闲聊误杀。
   插件契约：截断 Top-K 前按 allowed_intents 裁剪（引擎后置
   过滤防呆+warning）；三态结论归插件、阈值自带（分数跨插件
   不可比），引擎只按三态分流且只许单向降级（高风险 direct

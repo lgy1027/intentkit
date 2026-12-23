@@ -7,7 +7,12 @@ so by contract this plugin NEVER direct-hits a tool. It narrows
 the scope to a gray_zone Top-K for the LLM, admits low_confidence
 (LLM sees full scope), or -- when lexical overlap is exactly zero --
 direct-hits UNKNOWN so pure chitchat skips the classification LLM
-(``unknown_direct_max_score=None`` disables that gate). (No RRF hybrid in phase one:
+(``unknown_direct_max_score=None`` disables that gate) -- unless a
+query character hits a host-declared anchor (display name / keyword /
+enum alias): entity-heavy short commands (novel city / song names)
+destroy every bigram around the entity, so bigram-zero alone is not
+evidence of chitchat; one anchor character downgrades the verdict to
+low_confidence and the LLM decides. (No RRF hybrid in phase one:
 single-plugin baselines first, fusion only if data demands it.)
 
 Tokenization: ASCII words + CJK character 2-grams (a lone CJK char
@@ -59,11 +64,13 @@ class BM25Recognizer:
         # only; raising it trades chitchat savings for false rejects
         # and must be calibrated on real logs, not guessed.
         self.unknown_direct_max_score = unknown_direct_max_score
-        # (fingerprint, docs, idf, avgdl) atomic-swap like embedding.
+        # (fingerprint, docs, idf, avgdl, anchors) atomic-swap
+        # like embedding.
         self._index: Optional[tuple] = None
 
     def _index_for(self, taxonomy: Taxonomy) -> tuple:
         pairs: list[tuple[str, str]] = []
+        anchor_pairs: list[tuple[str, str]] = []
         for spec in taxonomy.all():
             doc = " ".join(p for p in (
                 spec.name, spec.display_name or "",
@@ -71,7 +78,22 @@ class BM25Recognizer:
                 " ".join(spec.keywords), " ".join(spec.examples),
             ) if p)
             pairs.append((spec.name, doc))
-        fingerprint = seed_fingerprint(pairs)
+            # Anchor vocabulary: host-declared surface forms only
+            # (display name / keywords / enum aliases). Description
+            # and examples are prose -- their common characters
+            # would make almost any chitchat "anchored"; slot
+            # labels/units likewise carry function characters.
+            anchor = " ".join(p for p in (
+                spec.display_name or "",
+                " ".join(spec.keywords),
+                " ".join(
+                    alias
+                    for slot in spec.slots
+                    for aliases in (slot.choice_aliases or {}).values()
+                    for alias in aliases),
+            ) if p)
+            anchor_pairs.append((spec.name, anchor))
+        fingerprint = seed_fingerprint(pairs + anchor_pairs)
         current = self._index
         if current is not None and current[0] == fingerprint:
             return current
@@ -84,13 +106,17 @@ class BM25Recognizer:
                for t, c in df.items()}
         avgdl = (sum(sum(c.values()) for c in docs.values()) / n
                  if docs else 0.0)
-        index = (fingerprint, docs, idf, avgdl)
+        anchors = {
+            name: {ch for ch in anchor if "一" <= ch <= "鿿"}
+            for name, anchor in anchor_pairs
+        }
+        index = (fingerprint, docs, idf, avgdl, anchors)
         self._index = index  # atomic swap
         return index
 
     def recognize(self, request: RecognitionRequest,
                   taxonomy: Taxonomy) -> StageResult:
-        _fp, docs, idf, avgdl = self._index_for(taxonomy)
+        _fp, docs, idf, avgdl, anchors = self._index_for(taxonomy)
         allowed = {s.name for s in scoped_specs(request, taxonomy)}
         query = Counter(tokenize(request.text))
         if not query or not allowed:
@@ -125,10 +151,25 @@ class BM25Recognizer:
         ]
         if (self.unknown_direct_max_score is not None
                 and top_score <= self.unknown_direct_max_score):
+            # Anchor guard: one query character from a declared
+            # anchor (see _index_for) is enough to distrust the
+            # zero-bigram verdict -- short commands whose entity
+            # is not in any example lose every bigram, but the
+            # verb/noun anchor character survives. Downgrade to
+            # low_confidence (LLM sees full scope); never direct.
+            query_chars = {ch for ch in request.text
+                           if "一" <= ch <= "鿿"}
+            anchored = any(
+                query_chars & anchors.get(name, set())
+                for name in allowed)
+            if not anchored:
+                return StageResult(
+                    candidates=[Candidate(UNKNOWN, 0.9, self.name,
+                                          f"bm25={top_score:.3f}")],
+                    decision=DIRECT_HIT)
             return StageResult(
-                candidates=[Candidate(UNKNOWN, 0.9, self.name,
-                                      f"bm25={top_score:.3f}")],
-                decision=DIRECT_HIT)
+                decision=LOW_CONFIDENCE,
+                answers={"unknown_anchor_guard": True})
         decision = GRAY_ZONE if top_score >= self.gray_min_score \
             else LOW_CONFIDENCE
         return StageResult(

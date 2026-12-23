@@ -97,7 +97,7 @@ while True:
 未命中时由宿主把 `FALLBACK` 交给主对话模型。若配置了 `LLMRecognizer`，
 未被规则或上下文处理的消息通常还会产生一次分类调用。
 
-同步和异步识别在主后端异常时均对已有候选重新决策。若后端已返回 `none_of_above`，扩展调用异常或超时会直接回退，避免执行已被排除的候选。
+同步和异步识别在主后端异常/空候选时对已有候选重新决策，但权限上限为 clarify，失败绝不升权执行。若后端已返回 `none_of_above`，扩展调用异常或超时会直接回退，避免执行已被排除的候选。`restrict_to` 子集在引擎 finalize 时硬过滤，子集外 intent 不执行；粗筛 `direct_hit` 信任插件判定，只过缺槽与高危确认门。
 
 ---
 
@@ -118,7 +118,7 @@ taxonomy.get("play_music"); taxonomy.names(); len(taxonomy)
 
 导入映射：工具名归一化为意图名（`music.play` → `music_play`），
 `required` 参数 → 必填槽，枚举/类型/约束透传，`tool` 保留原名。
-产物是骨架：危险工具人工把 `risk` 改 `"high"`，再补示例/关键词
+产物是骨架：`risk` 默认 `"high"`（一律 confirm，`import_warnings` 有提示），人工审核后把低危工具降级，再补示例/关键词
 （原地改后调 `taxonomy.touch()`）。畸形 schema 逐项修复并记入
 `spec.metadata["import_warnings"]`，不静默。
 
