@@ -225,8 +225,26 @@ def resolve_relative_slots(
         if len(targets) != 1:
             return slots, sources
     slot = targets[0]
-    base = _ledger_base(spec, slot.name, prior_state)
     out_slots, out_sources = dict(slots), dict(sources)
+    # Semantic matrix: an explicit total ("一共五个人") is the
+    # absolute value and wins over delta arithmetic -- resolving
+    # base+delta over it double-counts (4 + 2 != stated 5).
+    total_m = re.search(
+        r"(?:一共|总共|合计|共计)\s*"
+        r"(\d+(?:\.\d+)?[万亿]?|[零〇一二两三四五六七八九十百千万亿点]+)",
+        text or "")
+    if total_m:
+        from .normalize import parse_chinese_number
+        total = parse_chinese_number(total_m.group(1))
+        if total is not None and math.isfinite(total):
+            if slot.type == "integer" or float(total).is_integer():
+                total = int(total)
+            out_slots[slot.name] = total
+            out_sources[slot.name] = {
+                "source": "explicit_total",
+                "raw_span": total_m.group(0), "resolved": total}
+            return out_slots, out_sources
+    base = _ledger_base(spec, slot.name, prior_state)
     if base is None:
         if isinstance(out_slots.get(slot.name), (int, float)) \
                 and float(out_slots[slot.name]) == abs(delta):
@@ -234,7 +252,8 @@ def resolve_relative_slots(
             out_sources.pop(slot.name, None)
         return out_slots, out_sources
     resolved = float(base) + delta
-    if not math.isfinite(resolved) or abs(resolved) > 1e15:
+    if not math.isfinite(resolved) or abs(resolved) > 1e15 \
+            or (resolved < 0 and slot.type in ("integer", "number")):
         # Precision-destroying magnitude: drop back to missing
         # and clarify instead of filling an unrepresentable value.
         out_slots.pop(slot.name, None)

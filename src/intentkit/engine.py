@@ -69,6 +69,8 @@ from .recognizers.base import (
     StageResult,
     _install_turn_async,
     _reset_turn_async,
+    copy_candidates,
+    copy_stage,
     current_cancel_event,
     normalize_candidates,
     offload_sync,
@@ -1089,7 +1091,7 @@ class Engine:
         """accepts() is plugin code too: an exception or junk
         verdict means not decisive, never a crashed turn."""
         try:
-            return bool(self.fast_path.accepts(stage))
+            return bool(self.fast_path.accepts(copy_stage(stage)))
         except Exception:
             return False
 
@@ -1254,7 +1256,12 @@ class Engine:
         # else voids the calibrator output and downgrades authority
         # to nominate_only; never crash, never direct.
         try:
-            out = validate_calibrated_candidates(cands, fn(cands))
+            # Snapshot first, hand the plugin copies: in-place
+            # mutation must not rewrite the veto/authority
+            # the same-set gate compares against.
+            snapshot = copy_candidates(cands)
+            out = validate_calibrated_candidates(
+                snapshot, fn(copy_candidates(snapshot)))
         except Exception:
             out = None
         if out is None:
@@ -1332,6 +1339,13 @@ class Engine:
                         if k not in slots or has_correction(req.text):
                             slots[k] = v
                             sources[k] = {"source": "llm", "raw_span": _g_raw.get(k, req.text)}
+                    # Re-resolve after fill: the first resolve ran
+                    # before fill, so a fill rebinding the delta
+                    # as an absolute ("再加两个人" -> party=2, no
+                    # baseline) must be dropped again here --
+                    # order matters, classify path resolves last.
+                    slots, sources = resolve_relative_slots(
+                        spec, req.text, slots, sources, req.state)
                     slots = validate_slots(spec, apply_defaults(spec, slots))
                     missing = missing_required(spec, slots)
             except Exception as exc:

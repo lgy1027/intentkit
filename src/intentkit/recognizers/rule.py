@@ -259,7 +259,16 @@ class _SpecIndex:
         self.spec = spec
         self.exact = frozenset(spec.examples)
         self.substring_examples = [e for e in spec.examples if len(e) >= 2]
-        self.keywords = [(k, k.lower()) for k in spec.keywords]
+        # Dedup exact repeats and drop empty keywords: ["退款",
+        # "退款"] must not count as multi-keyword evidence, and
+        # "" matches every utterance (guard-bypass audit).
+        seen_kw: set[str] = set()
+        self.keywords = []
+        for k in spec.keywords:
+            if not k or not k.strip() or k.lower() in seen_kw:
+                continue
+            seen_kw.add(k.lower())
+            self.keywords.append((k, k.lower()))
         if keyword_df is None:
             # Standalone construction: same definition, one spec.
             keyword_df = {}
@@ -380,11 +389,24 @@ class RuleRecognizer:
                     score = GUARDED_CAP if level == "guarded" else 0.98
                     hits.append((score, f"pattern: {pattern}", m.start()))
             if True:
-                keyword_hits = []
+                raw_hits = []
                 for keyword, keyword_lower in entry.keywords:
                     idx = lowered.find(keyword_lower)
                     if idx >= 0:
-                        keyword_hits.append((keyword, idx))
+                        raw_hits.append((keyword, idx))
+                # Nested/overlapping hits are one piece of
+                # evidence: ["退款", "退"] on "退款" is a single
+                # keyword mention, not multi (longest span wins).
+                keyword_hits = []
+                for keyword, idx in sorted(
+                        raw_hits, key=lambda h: -len(h[0])):
+                    span = (idx, idx + len(keyword))
+                    if any(span[0] < k_idx + len(k)
+                           and k_idx < span[1]
+                           for k, k_idx in keyword_hits):
+                        continue
+                    keyword_hits.append((keyword, idx))
+                keyword_hits.sort(key=lambda h: h[1])
                 if keyword_hits:
                     if level in ("full", "exact"):
                         # One keyword hit is a hint, hard-capped

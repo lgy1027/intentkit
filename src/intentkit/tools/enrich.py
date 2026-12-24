@@ -186,11 +186,37 @@ def _norm(text: str) -> str:
     return _PUNCT.sub("", text.lower())
 
 
+_CONTROL_SUFFIXES = ("吧", "啦", "嘛", "呢", "啊", "呀", "哦",
+                     "哟", "呗", "的", "了", "么", "吗")
+_CONTROL_PREFIXES = ("嗯", "啊", "哦", "那个", "就")
+
+
+def _normalize_control(text: str) -> str:
+    """Strip closed-class particles around a control phrase:
+    "好的吧"/"确认吧"/"行吧"/"可以的" normalize to the bare
+    control word. Without this, suffixing bypassed the filter
+    and an exact example "好的吧" direct-executed on a
+    confirmation reply (guard-bypass audit)."""
+    rest = _norm(text)
+    changed = True
+    while changed and rest:
+        changed = False
+        for suffix in _CONTROL_SUFFIXES:
+            if rest.endswith(suffix) and len(rest) > len(suffix):
+                rest = rest[:-len(suffix)]
+                changed = True
+        for prefix in _CONTROL_PREFIXES:
+            if rest.startswith(prefix) and len(rest) > len(prefix):
+                rest = rest[len(prefix):]
+                changed = True
+    return rest
+
+
 def _is_control_only(text: str) -> bool:
     """True when the string is nothing but control words (and
     generic filler): "确认", "好的", "确认取消", "确认一下".
     Any surviving content word ("确认订单" -> 订单) keeps it."""
-    rest = _norm(text)
+    rest = _normalize_control(text)
     if not rest:
         return True
     for word in sorted(_CONTROL_WORDS | _GENERIC_KEYWORDS,
@@ -452,7 +478,9 @@ def _filter_examples(
             report.dropped.append(f"example:{ex!r} (length {len(ex)})")
             continue
         if _is_control_only(ex):
-            report.dropped.append(f"example:{ex!r} (control word)")
+            report.dropped.append(
+                f"example:{ex!r} (control word, "
+                f"normalized {_normalize_control(ex)!r})")
             continue
         if _norm(ex) in {_norm(e) for e in (*spec.examples, *kept)}:
             report.dropped.append(f"example:{ex!r} (duplicate)")
@@ -502,7 +530,9 @@ def _filter_keywords(
             report.dropped.append(f"keyword:{kw!r} (generic filler)")
             continue
         if _is_control_only(kw):
-            report.dropped.append(f"keyword:{kw!r} (control word)")
+            report.dropped.append(
+                f"keyword:{kw!r} (control word, "
+                f"normalized {_normalize_control(kw)!r})")
             continue
         if kw in spec.keywords or kw in kept:
             report.dropped.append(f"keyword:{kw!r} (duplicate)")
@@ -628,7 +658,8 @@ def _apply_choice_aliases(
                     # affirmation reply (高8).
                     report.dropped.append(
                         f"choice_alias:{name}.{code}={surface!r} "
-                        f"(control word)")
+                        f"(control word, normalized "
+                        f"{_normalize_control(surface)!r})")
                     continue
                 owner = taken.get(surface.lower())
                 if owner is not None and owner != code:

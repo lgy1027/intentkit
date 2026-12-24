@@ -46,6 +46,36 @@ def _mention_negated(text: str, idx: int, *, tight: bool = True) -> bool:
     return is_negated_before(text, idx, tight=tight)
 
 
+_NEG_SCOPE_RE = re.compile(r"(不要|不想|不用|不许|不准|别再|别|勿|禁止|不是|不|没)")
+_REASSERT_RE = re.compile(
+    r"(改成|换成|改为|换到|纠正|更正|就要|(?<![想不])要|(?<![想不没])选|(?<!不)是)")
+
+
+def _enum_mention_negated(text: str, idx: int) -> bool:
+    """Negation scope for choice mentions: a negation governs
+    coordinated mentions in its clause ("不要经济舱和商务舱"
+    negates both), until a reassertion marker re-opens it
+    ("不要经济舱要商务舱" / "不是经济舱是商务舱"). Tight scope
+    alone let the second coordinated choice bind."""
+    if _mention_negated(text, idx):
+        return True
+    clause_start = 0
+    for m in re.finditer(r"[，。；;！？!?、\n]", text[:idx]):
+        clause_start = m.end()
+    prefix = text[clause_start:idx]
+    negs = list(_NEG_SCOPE_RE.finditer(prefix))
+    if not negs:
+        return False
+    between = prefix[negs[-1].end():]
+    # Reassertion after the negation (and after at least the
+    # first coordinated item) ends the scope for this mention.
+    if _REASSERT_RE.search(between):
+        return False
+    # Only coordinated scope: 和/或/、/及 joining, or the mention
+    # directly follows the negated phrase.
+    return bool(re.search(r"(和|或|及|、)", between)) or len(between) <= 2
+
+
 # Catastrophic backtracking (ReDoS): Python's re has no timeout, so
 # dangerous shapes are rejected at load time instead of being
 # discovered as a production DoS. A single regex over the pattern
@@ -625,7 +655,7 @@ def extract_slots_detailed(
                     idx = lowered.find(surface.lower(), start)
                     if idx < 0:
                         break
-                    if not _mention_negated(text, idx):
+                    if not _enum_mention_negated(text, idx):
                         hits.append((idx, code, surface))
                     start = idx + len(surface)
             # Overlapping surfaces at one position: longest wins.
@@ -947,9 +977,19 @@ def ground_backend_slots(
         code = slot.canonical_choice(value)
         if code is None:
             return False
-        if raw is not None and in_text(raw) \
-                and slot.canonical_choice(raw) == code:
-            return True
+        if raw is not None and slot.canonical_choice(raw) == code:
+            # Raw shortcut must check negation scope too: raw
+            # "经济舱" inside "不要经济舱" is rejected evidence,
+            # not grounding (guard-bypass audit).
+            frag = str(raw).strip().lower()
+            start = 0
+            while frag:
+                idx = text.lower().find(frag, start)
+                if idx < 0:
+                    break
+                if not _enum_mention_negated(text, idx):
+                    return True
+                start = idx + len(frag)
         surfaces = [code, *(slot.choice_aliases or {}).get(code, [])]
         lowered = text.lower()
         for surface in surfaces:
@@ -958,7 +998,7 @@ def ground_backend_slots(
                 idx = lowered.find(str(surface).lower(), start)
                 if idx < 0:
                     break
-                if not _mention_negated(text, idx):
+                if not _enum_mention_negated(text, idx):
                     return True
                 start = idx + len(str(surface))
         return False
@@ -976,8 +1016,19 @@ def ground_backend_slots(
             value = parsed
         if raw is not None and in_text(raw):
             parsed, ok = normalize_value("boolean", raw, now)
-            if ok and parsed == value:
-                return True
+            if ok:
+                # Raw "需要" inside "不需要餐食" is evidence for
+                # False, not True: negation flips raw polarity.
+                frag = str(raw).strip()
+                start = 0
+                while frag:
+                    idx = text.find(frag, start)
+                    if idx < 0:
+                        break
+                    negated = _mention_negated(text, idx, tight=False)
+                    if (parsed != negated) == value:
+                        return True
+                    start = idx + len(frag)
         for words, polarity in (
                 (("开启", "打开", "启用", "允许"), True),
                 (("关闭", "关掉", "关上", "禁用", "禁止"), False)):

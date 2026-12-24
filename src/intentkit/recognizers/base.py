@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import asyncio
 import contextvars
+import copy
 import math
 import threading
 from dataclasses import dataclass, field
@@ -88,6 +89,40 @@ async def offload_sync(fn, *args):
         _SYNC_EXECUTOR.get(), ctx.run, guarded)
 
 
+def _copy_slots(slots: Any) -> dict:
+    if not isinstance(slots, dict):
+        return {}
+    try:
+        return copy.deepcopy(slots)
+    except Exception:
+        return dict(slots)
+
+
+def copy_candidate(cand: Candidate) -> Candidate:
+    """Independent copy handed to plugin code: mutating it (veto ->
+    direct, confidence, slots) cannot rewrite the engine's own
+    candidate -- the guard-bypass audit's mutate hole."""
+    return Candidate(
+        intent=cand.intent, confidence=cand.confidence,
+        source=cand.source, evidence=cand.evidence,
+        slots=_copy_slots(cand.slots), authority=cand.authority,
+        authority_reason=cand.authority_reason)
+
+
+def copy_candidates(candidates: list[Candidate]) -> list[Candidate]:
+    return [copy_candidate(c) for c in candidates]
+
+
+def copy_stage(stage: StageResult) -> StageResult:
+    return StageResult(
+        candidates=copy_candidates(stage.candidates),
+        decision=stage.decision,
+        answers=_copy_slots(stage.answers),
+        slots=_copy_slots(stage.slots),
+        slots_raw=_copy_slots(stage.slots_raw),
+        trace=list(stage.trace), multi=stage.multi)
+
+
 def normalize_candidates(candidates: Any) -> list[Candidate]:
     """Defensive normalization for backend output (audit #13): backends
     are not trusted to return sorted, deduplicated, finite scores.
@@ -113,7 +148,7 @@ def normalize_candidates(candidates: Any) -> list[Candidate]:
             confidence=float(conf),
             source=cand.source if isinstance(cand.source, str) else "",
             evidence=cand.evidence if isinstance(cand.evidence, str) else "",
-            slots=cand.slots if isinstance(cand.slots, dict) else {},
+            slots=_copy_slots(cand.slots),
             # Unspecified (None) stays unspecified for the engine
             # grant decision; an invalid value is explicit junk and
             # caps at nominate_only, never upgrades (P0-A).
@@ -209,10 +244,9 @@ def validate_stage_result(
     return StageResult(
         candidates=normalize_candidates(stage.candidates)[:cap],
         decision=stage.decision,
-        answers=dict(stage.answers) if isinstance(stage.answers, dict) else {},
-        slots=dict(stage.slots) if isinstance(stage.slots, dict) else {},
-        slots_raw=(dict(stage.slots_raw)
-                   if isinstance(stage.slots_raw, dict) else {}),
+        answers=_copy_slots(stage.answers),
+        slots=_copy_slots(stage.slots),
+        slots_raw=_copy_slots(stage.slots_raw),
         trace=list(stage.trace) if isinstance(stage.trace, list) else [],
         multi=bool(stage.multi),
     )
@@ -318,7 +352,7 @@ def validate_calibrated_candidates(
         result.append(Candidate(
             intent=orig.intent, confidence=float(conf),
             source=orig.source, evidence=orig.evidence,
-            slots=dict(orig.slots), authority=authority,
+            slots=_copy_slots(orig.slots), authority=authority,
             authority_reason=reason))
     return result
 

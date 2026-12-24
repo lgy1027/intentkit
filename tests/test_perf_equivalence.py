@@ -111,10 +111,12 @@ class TestRuleDfEquivalence(unittest.TestCase):
         rec = RuleRecognizer()
         stage = rec.recognize(
             RecognitionRequest(text="查订单"), tax)
+        # Nested keywords （订单 inside 查订单） count as one
+        # mention since the guard-bypass batch -- not multi.
         self.assertEqual(
             [(c.intent, c.confidence, c.evidence)
              for c in stage.candidates],
-            [("query_order", 0.91, "exact keywords: 订单,查订单"),
+            [("query_order", 0.74, "exact keywords: 查订单"),
              ("cancel_order", 0.74, "exact keywords: 订单")])
 
 
