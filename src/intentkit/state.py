@@ -18,6 +18,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import math
 import secrets
 import threading
 import time
@@ -38,6 +39,116 @@ _PLACEHOLDER_SECRETS = frozenset({
     "secret", "changeme", "change-me", "default", "dev", "test",
     "password", "123456", "intentkit", "your-secret-here",
 })
+
+# State round-trips through untrusted channels, so parse validates
+# the full nested shape, not just the top level (audit 2026-12-24:
+# nested junk crashed consumers, exp=NaN never expired, negative
+# attempts clarified forever). Anything malformed resets the
+# session; nothing is coerced. Only keys build_result produces are
+# known -- unknown context keys are rejected like unknown
+# top-level keys already were.
+_CONTEXT_KEYS = frozenset({
+    "active_intent", "awaiting_slot", "clarify_kind",
+    "clarify_options", "clarify_option_authorities", "confidence",
+    "attempts", "lineage_id", "missing_slots", "origin_text",
+    "slots", "slot_sources", "slot_ledger", "pending_confirm",
+    "last_intent", "inheritable_slots", "inheritable_ts",
+})
+# Mirrors models.AUTHORITY_LEVELS (kept local: state stays
+# importable without the model layer).
+_AUTHORITY_LEVELS = frozenset({
+    "direct", "nominate_only", "needs_review", "veto",
+})
+_SOURCE_KEYS = frozenset({"source", "raw_span", "base", "delta", "resolved"})
+_LEDGER_ENTRY_KEYS = frozenset({
+    "value", "evidence", "source", "status", "base", "delta", "resolved",
+})
+_LEDGER_STATUSES = frozenset({"filled", "pending_confirm", "pending"})
+_PENDING_KEYS = frozenset({
+    "confirm_id", "lineage_id", "intent", "slots", "confidence",
+    "slot_sources", "origin_text", "expires_at",
+})
+
+
+def _is_finite_number(value: Any) -> bool:
+    return isinstance(value, (int, float)) \
+        and not isinstance(value, bool) and math.isfinite(value)
+
+
+def _is_scalar(value: Any) -> bool:
+    """Slot values are plain JSON scalars; NaN/inf are not values."""
+    return value is None or isinstance(value, (str, bool)) \
+        or _is_finite_number(value)
+
+
+def _valid_slot_dict(value: Any) -> bool:
+    return isinstance(value, dict) and all(
+        isinstance(k, str) and _is_scalar(v) for k, v in value.items())
+
+
+def _valid_slot_sources(value: Any) -> bool:
+    if not isinstance(value, dict):
+        return False
+    for name, source in value.items():
+        if not isinstance(name, str) or not isinstance(source, dict) \
+                or set(source) - _SOURCE_KEYS:
+            return False
+        if "source" in source and not isinstance(source["source"], str):
+            return False
+        if "raw_span" in source and not _is_scalar(source["raw_span"]):
+            return False
+        if any(k in source and not _is_finite_number(source[k])
+               for k in ("base", "delta", "resolved")):
+            return False
+    return True
+
+
+def _valid_slot_ledger(value: Any) -> bool:
+    if not isinstance(value, dict) or set(value) - {"intent", "slots"}:
+        return False
+    if not isinstance(value.get("intent"), str) or not value["intent"] \
+            or not isinstance(value.get("slots"), dict):
+        return False
+    for name, entry in value["slots"].items():
+        if not isinstance(name, str) or not isinstance(entry, dict) \
+                or set(entry) - _LEDGER_ENTRY_KEYS:
+            return False
+        if "value" in entry and not _is_scalar(entry["value"]):
+            return False
+        if "evidence" in entry and not _is_scalar(entry["evidence"]):
+            return False
+        if "source" in entry and not isinstance(entry["source"], str):
+            return False
+        if "status" in entry and entry["status"] not in _LEDGER_STATUSES:
+            return False
+        if any(k in entry and not _is_finite_number(entry[k])
+               for k in ("base", "delta", "resolved")):
+            return False
+    return True
+
+
+def _valid_pending_confirm(value: Any) -> bool:
+    if not isinstance(value, dict) or not value \
+            or set(value) - _PENDING_KEYS:
+        return False
+    if not isinstance(value.get("intent"), str) or not value["intent"]:
+        return False
+    for key in ("confirm_id", "lineage_id", "origin_text"):
+        if key in value and not isinstance(value[key], str):
+            return False
+    if "slots" in value and not _valid_slot_dict(value["slots"]):
+        return False
+    if "slot_sources" in value \
+            and not _valid_slot_sources(value["slot_sources"]):
+        return False
+    if "confidence" in value and not (
+            _is_finite_number(value["confidence"])
+            and 0.0 <= value["confidence"] <= 1.0):
+        return False
+    # NaN/inf expiry would never expire: malformed, not immortal.
+    if "expires_at" in value and not _is_finite_number(value["expires_at"]):
+        return False
+    return True
 
 
 @dataclass
@@ -70,32 +181,76 @@ class SessionState:
         if not raw:
             return cls(), None
         version = raw.get("v")
-        if version != STATE_VERSION:
+        if type(version) is not int or version != STATE_VERSION:
             return cls(), f"unsupported state version {version!r}"
         unknown = set(raw) - _RESERVED_KEYS
         if unknown:
-            return cls(), f"unknown state keys {sorted(unknown)}"
+            return cls(), f"unknown state keys {sorted(unknown, key=repr)}"
+        # Envelope: string ids, finite expiry. exp=NaN/inf or a
+        # string used to slip past the engine's expiry comparison
+        # and live forever.
+        for key in ("ns", "schema_hash", "nonce", "snapshot_id"):
+            if key in raw and (not isinstance(raw[key], str)
+                               or not raw[key]):
+                return cls(), f"malformed envelope {key}"
+        if "exp" in raw and not _is_finite_number(raw["exp"]):
+            return cls(), "malformed envelope exp"
         context = raw.get("context", {})
         if not isinstance(context, dict) or (set(context) & _RESERVED_KEYS):
             return cls(), "malformed context namespace"
+        unknown_context = set(context) - _CONTEXT_KEYS
+        if unknown_context:
+            return cls(), (
+                f"unknown context keys {sorted(unknown_context, key=repr)}")
 
-        _str_keys = ("active_intent", "awaiting_slot", "origin_text", "clarify_question", "last_intent")
-        _dict_keys = ("slots", "pending_confirm", "slot_sources", "inheritable_slots", "slot_ledger")
-        _list_keys = ("missing_slots",)
-        _num_keys = ("attempts", "confidence", "inheritable_ts")
-        for key in _str_keys:
-            if key in context and context[key] is not None and not isinstance(context[key], str):
-                return cls(), f"malformed context {key}"
-        for key in _dict_keys:
-            if key in context and context[key] is not None and not isinstance(context[key], dict):
-                return cls(), f"malformed context {key}"
-        for key in _list_keys:
-            if key in context and context[key] is not None and not isinstance(context[key], list):
-                return cls(), f"malformed context {key}"
-        for key in _num_keys:
-            v = context.get(key)
-            if v is not None and (isinstance(v, bool) or not isinstance(v, (int, float))):
-                return cls(), f"malformed context {key}"
+        def malformed(key: str):
+            return cls(), f"malformed context {key}"
+
+        for key in ("active_intent", "last_intent", "lineage_id"):
+            if key in context and (not isinstance(context[key], str)
+                                   or not context[key]):
+                return malformed(key)
+        if "awaiting_slot" in context and context["awaiting_slot"] is not None \
+                and (not isinstance(context["awaiting_slot"], str)
+                     or not context["awaiting_slot"]):
+            return malformed("awaiting_slot")
+        if "origin_text" in context \
+                and not isinstance(context["origin_text"], str):
+            return malformed("origin_text")
+        if "attempts" in context and (type(context["attempts"]) is not int
+                                      or context["attempts"] < 0):
+            return malformed("attempts")
+        if "confidence" in context and not (
+                _is_finite_number(context["confidence"])
+                and 0.0 <= context["confidence"] <= 1.0):
+            return malformed("confidence")
+        if "inheritable_ts" in context and not (
+                _is_finite_number(context["inheritable_ts"])
+                and context["inheritable_ts"] >= 0):
+            return malformed("inheritable_ts")
+        if "missing_slots" in context and (
+                not isinstance(context["missing_slots"], list)
+                or not all(isinstance(s, str) and s
+                           for s in context["missing_slots"])):
+            return malformed("missing_slots")
+        for key in ("slots", "inheritable_slots"):
+            if key in context and not _valid_slot_dict(context[key]):
+                return malformed(key)
+        if "slot_sources" in context \
+                and not _valid_slot_sources(context["slot_sources"]):
+            return malformed("slot_sources")
+        if "slot_ledger" in context \
+                and not _valid_slot_ledger(context["slot_ledger"]):
+            return malformed("slot_ledger")
+        if "pending_confirm" in context \
+                and not _valid_pending_confirm(context["pending_confirm"]):
+            return malformed("pending_confirm")
+        if "clarify_option_authorities" in context:
+            authorities = context["clarify_option_authorities"]
+            if not isinstance(authorities, dict) or not all(
+                    isinstance(k, str) and v in _AUTHORITY_LEVELS
+                    for k, v in authorities.items()):
+                return malformed("clarify_option_authorities")
 
         if any(k in context for k in ("active_intent", "clarify_kind", "clarify_options", "awaiting_slot")):
             kind = context.get("clarify_kind")

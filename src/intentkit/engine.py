@@ -13,7 +13,9 @@ from __future__ import annotations
 import asyncio
 import contextvars
 import copy
+import hashlib
 import inspect
+import json
 import math
 import threading
 import time
@@ -65,6 +67,7 @@ from .recognizers.base import (
     Recognizer,
     StageResult,
     normalize_candidates,
+    validate_calibrated_candidates,
 )
 from .recognizers.llm import llm_call_budget
 from .recognizers.rule import RuleRecognizer
@@ -574,7 +577,24 @@ class Engine:
         allowed_tuple: Optional[tuple[str, ...]] = None
         raw_allowed = allowed_intents if allowed_intents is not None else metadata.get("allowed_intents")
         if raw_allowed is not None:
-            allowed_tuple = tuple(str(x) for x in raw_allowed)
+            # Whitelist is list/tuple/set of intent names only. A
+            # bare string used to split into a character set
+            # ("pay" -> ('p', 'a', 'y')), silently rewriting the
+            # whitelist -- and metadata can arrive from untrusted
+            # adapter payloads. Anything malformed fails closed to
+            # an empty whitelist (nothing reachable), never to a
+            # coerced or unrestricted one.
+            if isinstance(raw_allowed, (list, tuple, set, frozenset)) \
+                    and all(isinstance(x, str) for x in raw_allowed):
+                allowed_tuple = tuple(
+                    sorted(raw_allowed)
+                    if isinstance(raw_allowed, (set, frozenset))
+                    else raw_allowed)
+            else:
+                allowed_tuple = ()
+                notes.append(TraceStep(
+                    "input_guard",
+                    "malformed allowed_intents -> empty whitelist"))
 
         raw_state = state if isinstance(state, dict) else {}
         envelope_info: dict[str, Any] = {}
@@ -724,14 +744,32 @@ class Engine:
         elif reset_reason:
             result.metadata["state_reset_reason"] = reset_reason
 
-        # Single-consumption confirm: one logical pending_confirm
-        # (stable confirm_id across re-asks/forked copies) executes
-        # at most once, at any risk level.
+        # Single-consumption pending chain (高3): one logical
+        # clarify/confirm chain executes at most once, at any risk
+        # level. Confirm consumes its stable confirm_id; a
+        # chain-intent execute out of a clarify state (low-risk
+        # slot-fill / disambiguation picks included) consumes the
+        # lineage, so forked copies cannot double-execute.
+        pending = prior_flat.get("pending_confirm")
+        pending = pending if isinstance(pending, dict) else {}
+        in_confirm = bool(result.intent) and \
+            result.intent in pending_confirm_intents(prior_flat)
+        # Only a chain-intent execute consumes the lineage; an
+        # escape to an unrelated intent leaves the pending chain
+        # answerable, same as confirm's unrelated-turn rule.
+        chain_intents = {prior_flat.get("active_intent"),
+                         pending.get("intent")}
+        options = prior_flat.get("clarify_options")
+        if isinstance(options, list):
+            chain_intents.update(o for o in options if isinstance(o, str))
+        in_clarify = bool(prior_flat.get("clarify_kind")
+                          or prior_flat.get("active_intent")) \
+            and result.intent in chain_intents
+        lineage = prior_flat.get("lineage_id") or pending.get("lineage_id")
         if (result.action == Action.EXECUTE and result.intent
-                and result.intent in pending_confirm_intents(prior_flat)):
+                and (in_confirm or in_clarify)):
             spec = self.taxonomy.get(result.intent)
             if spec is not None and self._replay_guard is not None:
-                pending = prior_flat.get("pending_confirm") or {}
                 nonce = pending.get("confirm_id") or prior_env.get("nonce")
                 if self._state_codec.secret_set and not isinstance(
                         prior_env.get("nonce"), str):
@@ -741,10 +779,27 @@ class Engine:
                     self._pending_confirm_ttl_seconds or 300.0
                 )
                 blocked = False
-                if self._state_codec.secret_set and not isinstance(nonce, str):
-                    blocked = True
-                elif isinstance(nonce, str) and not self._replay_guard.consume(f"{self._namespace}:confirm:{nonce}", ttl):
-                    blocked = True
+                if in_confirm:
+                    if self._state_codec.secret_set and not isinstance(nonce, str):
+                        blocked = True
+                    elif isinstance(nonce, str) and not self._replay_guard.consume(f"{self._namespace}:confirm:{nonce}", ttl):
+                        blocked = True
+                if isinstance(lineage, str) and lineage:
+                    if not self._replay_guard.consume(
+                            f"{self._namespace}:lineage:{lineage}", ttl):
+                        blocked = True
+                elif in_clarify:
+                    # Legacy clarify state (pre-lineage) executes
+                    # once: derive the lineage from the state
+                    # content, so forked copies share it and the
+                    # second copy is blocked. Signed state cannot
+                    # be tweaked to mint a fresh derivation.
+                    derived = hashlib.sha256(json.dumps(
+                        prior_flat, sort_keys=True, default=str,
+                    ).encode()).hexdigest()
+                    if not self._replay_guard.consume(
+                            f"{self._namespace}:lineage:legacy:{derived}", ttl):
+                        blocked = True
                 if blocked:
                     result.trace.append(TraceStep("replay_guard", "nonce replay blocked -> fallback"))
                     result = build_result(
@@ -1041,24 +1096,20 @@ class Engine:
         fn = getattr(self.calibrator, "apply", None) or getattr(self.calibrator, "calibrate", None)
         if fn is None:
             return cands
-        # Plugin boundary fail-closed (boundary 1): calibrator
-        # output must be candidates with finite numeric scores.
-        # Anything else voids the calibrator output and downgrades
-        # authority to nominate_only; never crash, never direct.
+        # Plugin boundary fail-closed (boundary 1, 高2): calibrator
+        # output must keep the same intent set with finite scores
+        # and may only weaken authority (veto -> direct or veto ->
+        # unspecified-then-granted are both upgrades). Anything
+        # else voids the calibrator output and downgrades authority
+        # to nominate_only; never crash, never direct.
         try:
-            out = fn(cands)
-            valid = isinstance(out, list) and all(
-                isinstance(c, Candidate)
-                and isinstance(c.confidence, (int, float))
-                and not isinstance(c.confidence, bool)
-                and math.isfinite(float(c.confidence))
-                for c in out)
+            out = validate_calibrated_candidates(cands, fn(cands))
         except Exception:
-            valid = False
-        if not valid:
+            out = None
+        if out is None:
             trace.append(TraceStep(
                 "calibration",
-                "calibrator output invalid (non-finite/non-numeric score) "
+                "calibrator output invalid (score/set/authority) "
                 "-> voided, authority capped nominate_only"))
             return [Candidate(c.intent, c.confidence, c.source, c.evidence,
                               dict(c.slots),

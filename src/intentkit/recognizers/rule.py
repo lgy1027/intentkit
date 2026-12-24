@@ -26,6 +26,7 @@ are not hurt -- only a negation *before* the match negates it.
 """
 from __future__ import annotations
 
+import hashlib
 import re
 import threading
 
@@ -190,22 +191,41 @@ class RuleRecognizer:
         # restore it with keyword_direct=True (Engine:
         # rule_keyword_direct=True).
         self.keyword_direct = keyword_direct
-        # Single-entry index cache keyed on taxonomy identity +
-        # version_counter (register() invalidates). Lock-guarded;
-        # the index itself is immutable once built.
-        self._index_key: tuple | None = None
+        # Single-entry index cache keyed on a content fingerprint
+        # of the rule material (高7: id(taxonomy) is reused after a
+        # taxonomy is released, so an identity key can false-hit a
+        # stale index for a different taxonomy; in-place mutation
+        # without touch() was the same hole). Lock-guarded; the
+        # index itself is immutable once built.
+        self._index_key: str | None = None
         self._index: list[_SpecIndex] = []
         self._index_lock = threading.Lock()
 
+    @staticmethod
+    def _fingerprint(all_specs: list[IntentSpec]) -> str:
+        """Content fingerprint of everything recognize() reads from
+        a spec (name/level/risk/examples/keywords/patterns), same
+        shape as plugins.common.seed_fingerprint."""
+        parts = []
+        for spec in all_specs:
+            parts.append("\0".join((
+                spec.name, spec.fast_path_level, spec.risk,
+                "\x01".join(spec.examples),
+                "\x01".join(spec.keywords),
+                "\x01".join(spec.patterns),
+            )))
+        return hashlib.sha256(
+            "\x02".join(parts).encode("utf-8")).hexdigest()
+
     def _indexed(self, taxonomy: Taxonomy) -> list[_SpecIndex]:
-        key = (id(taxonomy), getattr(taxonomy, "version_counter", None))
+        all_specs = taxonomy.all()
+        key = self._fingerprint(all_specs)
         with self._index_lock:
             if self._index_key == key:
                 return self._index
         # "off" intents route through the main backend only; their
         # weak rules must not misfire. Guarded/exact intents stay
         # in the index with restricted scoring (see recognize()).
-        all_specs = taxonomy.all()
         index = [
             _SpecIndex(spec, all_specs) for spec in all_specs
             if spec.fast_path_level != "off"

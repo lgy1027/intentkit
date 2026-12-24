@@ -44,10 +44,17 @@ class DecisionContract(unittest.TestCase):
         unclear = engine.recognize("随便", state=state)
         self.assertEqual(unclear.action, Action.CLARIFY)
         dispatcher.dispatch_all(unclear)
+        # Each answer form gets a fresh clarify chain: replaying
+        # one clarify state executes at most once (高3 lineage).
         for answer in ("第二个", "beta", "second one"):
-            dispatcher.dispatch_all(engine.recognize(answer, state=unclear.next_state))
+            fresh_engine, fresh_state = self.ambiguous()
+            fresh_unclear = fresh_engine.recognize("随便", state=fresh_state)
+            dispatcher.dispatch_all(
+                fresh_engine.recognize(answer, state=fresh_unclear.next_state))
         self.assertEqual(calls, ["beta"] * 3)
+        engine, state = self.ambiguous()
         self.assertEqual(engine.recognize("第一个", state=state).intent, "alpha")
+        engine, state = self.ambiguous()
         denied = engine.recognize("第二个", state=state, allowed_intents=["alpha"])
         self.assertEqual(denied.action, Action.FALLBACK)
 

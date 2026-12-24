@@ -121,7 +121,7 @@ class StateEnvelopeTest(unittest.TestCase):
         r2 = engine_a.recognize("确认", state=state)
         self.assertEqual(r2.action, Action.EXECUTE)
 
-    def test_high_risk_replay_blocked_low_risk_unaffected(self):
+    def test_high_risk_and_low_risk_clarify_replay_blocked(self):
         clock = Clock()
         engine = self.engine(clock=clock)
         state = self.confirm_state(engine)
@@ -141,15 +141,16 @@ class StateEnvelopeTest(unittest.TestCase):
         self.assertEqual((sub.action, sub.intent, sub.slots), (Action.FALLBACK, None, {}))
         self.assertEqual(outcome, "blocked")
         self.assertEqual(calls, [{"order_id": "AB123456"}])
-        # Low-risk flow: no pending confirm, replaying its state is
-        # not a confirm->execute transition and is unaffected.
+        # Low-risk clarify flow (高3): clarify->execute consumes
+        # the lineage, so a forked copy of the clarify state
+        # cannot execute a second time either.
         low = engine.recognize("播放音乐")
         self.assertEqual(low.action, Action.CLARIFY)
         a = engine.recognize("晴天", state=low.next_state)
         b = engine.recognize("晴天", state=low.next_state)
         self.assertEqual(a.action, Action.EXECUTE)
-        self.assertEqual(b.action, Action.EXECUTE)
-        self.assertNotIn("replay_blocked", b.metadata)
+        self.assertEqual(b.action, Action.FALLBACK)
+        self.assertTrue(b.metadata.get("replay_blocked"))
 
     def test_unrelated_turn_does_not_consume_nonce(self):
         clock = Clock()

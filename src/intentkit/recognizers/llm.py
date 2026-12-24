@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import asyncio
 import contextvars
+import hashlib
 import json
 import math
 import re
@@ -197,12 +198,17 @@ _MAX_EXAMPLE = 100
 _MAX_HISTORY_TURN = 500
 _MAX_HISTORY_TOTAL = 2000  # chars across all kept history turns
 _MAX_HISTORY_TURNS = 6
-_DELIMITER = re.compile(r"<<<[^>]*>>>")
+_DELIMITER = re.compile(r"<<<[^>]*>>>|<<+|>>+")
 
 
 def _clean(text: object, limit: int) -> str:
     """Flatten untrusted text for prompt embedding: no newlines (so it
-    cannot forge prompt structure), no delimiter tokens, bounded."""
+    cannot forge prompt structure), no delimiter tokens (complete
+    <<<...>>> fences and bare << / >> runs alike -- a half fence
+    still reads as structure to the model), bounded. Applied to
+    EVERY taxonomy/state field embedded in a prompt (高9: intent /
+    slot names, choice codes+aliases, labels, known_slots), not
+    just descriptions."""
     flat = " ".join(str(text).split())
     flat = _DELIMITER.sub("", flat)
     return flat[:limit]
@@ -232,10 +238,10 @@ class LLMRecognizer:
         self.max_candidates = max_candidates
         # Cache for static prompt blocks (audit #15): rebuilding the
         # intent list per request is O(intents) string work. Keyed
-        # on taxonomy identity + version_counter + subset, so
-        # register() invalidates it and narrowed subsets reuse
-        # their block. Bounded, lock-guarded for concurrent
-        # recognize() calls.
+        # on a content fingerprint of the rendered specs + subset
+        # (高7: id(taxonomy) reuse / in-place mutation without
+        # touch() must not serve a stale block). Bounded,
+        # lock-guarded for concurrent recognize() calls.
         self._prompt_cache: dict[tuple, str] = {}
         self._prompt_cache_lock = threading.Lock()
 
@@ -267,16 +273,37 @@ class LLMRecognizer:
         taxonomy: Taxonomy,
         restrict_to: Optional[list[str]] = None,
     ) -> str:
+        restrict_set = set(restrict_to) if restrict_to else None
+        specs = [s for s in taxonomy.all()
+                 if not restrict_set or s.name in restrict_set]
+        # Fingerprint of everything rendered below, same shape as
+        # plugins.common.seed_fingerprint.
+        parts = []
+        for spec in specs:
+            slot_parts = []
+            for s in spec.slots:
+                aliases = s.choice_aliases or {}
+                slot_parts.append("\0".join((
+                    s.name, s.type, s.description or "",
+                    "\x01".join(s.choices or []),
+                    "\x01".join(
+                        f"{code}={'/'.join(surfaces)}"
+                        for code, surfaces in aliases.items()),
+                )))
+            parts.append("\0".join((
+                spec.name, spec.description or "",
+                "\x01".join(spec.examples[:3]),
+                "\x01".join(slot_parts),
+            )))
         key = (
-            id(taxonomy),
-            getattr(taxonomy, "version_counter", None),
+            hashlib.sha256(
+                "\x02".join(parts).encode("utf-8")).hexdigest(),
             tuple(restrict_to) if restrict_to else None,
         )
         with self._prompt_cache_lock:
             cached = self._prompt_cache.get(key)
             if cached is not None:
                 return cached
-        restrict_set = set(restrict_to) if restrict_to else None
         # A narrowed subset must not read as the whole world: without
         # this note the model force-fits near-domain / adversarial
         # unknown traffic onto the closest subset member instead of
@@ -288,10 +315,8 @@ class LLMRecognizer:
                  "none_of_above;闲聊/知识问答/子集外也无对应动作"
                  "时填 unknown):" if restrict_set
                  else "意图列表:"]
-        for spec in taxonomy.all():
-            if restrict_set and spec.name not in restrict_set:
-                continue
-            lines.append(f"- {spec.name}: {_clean(spec.description, _MAX_DESCRIPTION)}")
+        for spec in specs:
+            lines.append(f"- {_clean(spec.name, 80)}: {_clean(spec.description, _MAX_DESCRIPTION)}")
             if spec.examples:
                 examples = " / ".join(
                     _clean(e, _MAX_EXAMPLE) for e in spec.examples[:3]
@@ -301,13 +326,15 @@ class LLMRecognizer:
                 def slot_label(s) -> str:
                     bits = []
                     if s.type != "string":
-                        bits.append(f"类型:{s.type}")
+                        bits.append(f"类型:{_clean(s.type, 20)}")
                     if s.description:
                         bits.append(_clean(s.description, 100))
                     if s.choices:
                         bits.append("可选:" + "/".join(
-                            s.choice_label(c) for c in s.choices[:10]))
-                    return f"{s.name}({', '.join(bits)})" if bits else s.name
+                            _clean(s.choice_label(c), 60)
+                            for c in s.choices[:10]))
+                    name = _clean(s.name, 40)
+                    return f"{name}({', '.join(bits)})" if bits else name
                 lines.append(
                     "  槽位: " + ", ".join(slot_label(s) for s in spec.slots))
         block = "\n".join(lines)
@@ -623,27 +650,41 @@ class LLMRecognizer:
         lines = []
         if spec is not None:
             lines.append(
-                f"pending_intent: {spec.name}({spec.label}) "
+                f"pending_intent: {_clean(spec.name, 80)}"
+                f"({_clean(spec.label, 80)}) "
                 f"{_clean(spec.description, 160)}")
             if spec.slots:
                 def slot_label(s):
                     bits = []
                     if s.type != "string":
-                        bits.append(f"类型:{s.type}")
+                        bits.append(f"类型:{_clean(s.type, 20)}")
                     if s.description:
                         bits.append(_clean(s.description, 80))
                     if s.choices:
                         bits.append("可选:" + "/".join(
-                            s.choice_label(c) for c in s.choices[:10]))
+                            _clean(s.choice_label(c), 60)
+                            for c in s.choices[:10]))
                     if s.blocking:
                         bits.append("必填")
-                    return f"{s.name}({', '.join(bits)})" if bits else s.name
+                    name = _clean(s.name, 40)
+                    return f"{name}({', '.join(bits)})" if bits else name
                 lines.append("pending_slots: " + ", ".join(
                     slot_label(s) for s in spec.slots))
-        lines.append("known_slots: " + json.dumps(
-            pending.get("slots") or {}, ensure_ascii=False)[:400])
+        # known_slots is caller/state data: clean key and value like
+        # _context_block does -- raw json.dumps let a value forge
+        # the <<<END_PENDING>>> fence (高9).
+        known = pending.get("slots")
+        pairs = [
+            f"{_clean(k, 40)}={_clean(v, 60)}"
+            for k, v in list(known.items())[:8]
+            if isinstance(k, str)
+        ] if isinstance(known, dict) else []
+        lines.append("known_slots: " + (", ".join(pairs) or "{}"))
+        missing = pending.get("missing_slots")
         lines.append("missing_slots: " + ", ".join(
-            pending.get("missing_slots") or []))
+            _clean(m, 40) for m in missing[:8]
+            if isinstance(m, str)) if isinstance(missing, list)
+            else "missing_slots: ")
         if pending.get("origin_text"):
             lines.append("origin_text: " + _clean(
                 pending["origin_text"], 300))
@@ -652,7 +693,7 @@ class LLMRecognizer:
             if not request.allows(cand.name):
                 continue
             roster.append(
-                f"- {cand.name}({cand.label}): "
+                f"- {_clean(cand.name, 80)}({_clean(cand.label, 80)}): "
                 f"{_clean(cand.description, 60)}")
         context_block = self._context_block(request)
         parts = ["可切换意图列表:\n" + "\n".join(roster),
@@ -740,17 +781,18 @@ class LLMRecognizer:
         """Only the ONE fixed tool's schema + the original text
         (Step C 定稿): no intent list, no history, no reselection."""
         declared = {s.name: s for s in spec.slots}
-        lines = [f"工具: {spec.name}: "
+        lines = [f"工具: {_clean(spec.name, 80)}: "
                  f"{_clean(spec.description, _MAX_DESCRIPTION)}"]
         if request.state.get("clarify_kind") == "slot_fill":
             awaiting = request.state.get("awaiting_slot")
             if awaiting in missing:
-                lines.append(f"本轮追问: {awaiting}")
+                lines.append(f"本轮追问: {_clean(awaiting, 40)}")
             lines.append("这是补充回复。提取本轮明确提供的所有待抽槽位，分别取最短完整原文片段。"
                          "不把整句话当成单个参数，不从新任务或取消请求中取值。")
             known = [name for name in declared if name not in missing]
             if known:
-                lines.append("已填槽位（无需重复提取）: " + ", ".join(known))
+                lines.append("已填槽位（无需重复提取）: " + ", ".join(
+                    _clean(name, 40) for name in known))
         lines.append("待抽槽位:")
         for name in missing:
             slot = declared.get(name)
@@ -758,16 +800,19 @@ class LLMRecognizer:
                 continue
             bits = []
             if slot.type != "string":
-                bits.append(f"类型:{slot.type}")
+                bits.append(f"类型:{_clean(slot.type, 20)}")
             if slot.description:
                 bits.append(_clean(slot.description, 100))
             if slot.choices:
                 bits.append("可选:" + "/".join(
-                    slot.choice_label(c) for c in slot.choices[:10]))
+                    _clean(slot.choice_label(c), 60)
+                    for c in slot.choices[:10]))
             if slot.pattern:
                 bits.append(f"格式:{_clean(slot.pattern, 80)}")
+            clean_name = _clean(name, 40)
             lines.append(
-                f"- {name}({', '.join(bits)})" if bits else f"- {name}")
+                f"- {clean_name}({', '.join(bits)})"
+                if bits else f"- {clean_name}")
         user_text = _DELIMITER.sub("", request.text)
         lines.append(f"\n<<<USER_INPUT>>>\n{user_text}\n<<<END_USER_INPUT>>>")
         return "\n".join(lines)

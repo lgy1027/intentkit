@@ -24,6 +24,7 @@ from ..models import (
     Candidate,
     RecognitionRequest,
     TraceStep,
+    downgrade_authority,
 )
 from ..taxonomy import Taxonomy
 
@@ -179,6 +180,59 @@ class FastPathRecognizer(Protocol):
         ...
 
 
+def validate_calibrated_candidates(
+    original: list[Candidate], out: Any,
+) -> Optional[list[Candidate]]:
+    """Same-set + authority-monotonic gate for calibrator output.
+
+    A calibrator may only rewrite confidences: the intent set must
+    be identical (no swaps, additions, drops, or duplicates), scores
+    finite in [0, 1], and authority may only stay or weaken --
+    including veto -> unspecified, which the host grant would
+    otherwise re-stamp direct. Source/evidence/slots are taken from
+    the original candidate, never from calibrator output. Returns
+    None on any violation; the caller voids the calibration and
+    caps authority (fail-closed)."""
+    if not isinstance(out, (list, tuple)) or len(out) != len(original):
+        return None
+    by_intent: dict[str, Candidate] = {}
+    for cand in original:
+        if cand.intent in by_intent:
+            return None
+        by_intent[cand.intent] = cand
+    seen: set[str] = set()
+    result: list[Candidate] = []
+    for cand in out:
+        if not isinstance(cand, Candidate) or cand.intent in seen:
+            return None
+        orig = by_intent.get(cand.intent)
+        if orig is None:
+            return None
+        seen.add(cand.intent)
+        conf = cand.confidence
+        if isinstance(conf, bool) or not isinstance(conf, (int, float)) \
+                or not math.isfinite(float(conf)) \
+                or not 0.0 <= float(conf) <= 1.0:
+            return None
+        if orig.authority is None and cand.authority is None:
+            authority = None
+            reason = orig.authority_reason
+        else:
+            authority = downgrade_authority(cand.authority, orig.authority)
+            reason = (orig.authority_reason
+                      if authority == orig.authority
+                      else "calibrator_authority_capped"
+                      if authority != cand.authority
+                      else cand.authority_reason
+                      if isinstance(cand.authority_reason, str) else "")
+        result.append(Candidate(
+            intent=orig.intent, confidence=float(conf),
+            source=orig.source, evidence=orig.evidence,
+            slots=dict(orig.slots), authority=authority,
+            authority_reason=reason))
+    return result
+
+
 @runtime_checkable
 class Calibrator(Protocol):
     """Confidence calibration applied before the policy decides.
@@ -186,7 +240,9 @@ class Calibrator(Protocol):
     PlattCalibrator (intentkit.tools.calibration) is the default
     implementation; isotonic / temperature variants only need this
     shape. ``describe`` is optional -- when present it feeds the
-    calibration trace step verbatim.
+    calibration trace step verbatim. Output must keep the same
+    intent set and may only weaken authority; anything else is
+    voided by validate_calibrated_candidates (fail-closed).
     """
 
     def apply(self, candidates: list[Candidate]) -> list[Candidate]:

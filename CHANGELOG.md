@@ -29,6 +29,7 @@
 
 ### Fixed
 
+- **整体审视 P0 堵洞（第一批）**：ReDoS 检测补交替重叠/嵌套量词形状；calibrator 输出同集校验 + authority 单调过滤（不能换意图/升权/删候选提拔）；clarify→execute 消费 lineage（低风险分叉不双执行，legacy 无 lineage 状态按内容派生单次消费），lineage/attempts 仅同 spec 继承；`allowed_intents` 传字符串直接拒绝不再拆字符集；state 嵌套全量类型校验，`exp=NaN/inf` 视为畸形过期、负 attempts 拒绝；rule/LLM 缓存键改内容指纹消灭 `id()` 复用串话；enrich 过滤纯控制词 examples/keywords/别名与指令形 boundary；prompt 意图名/槽位名/choice/known_slots 全清洗，裸围栏段剥离。
 - **三边界（思思复检）**：clarify 状态带 `lineage_id`，`confirm_id` 由 lineage 确定性派生，clarify 分叉副本无法铸造不同 confirm id 双执行（同一 lineage 至多一个 active confirm，单次消费）；`pending_confirm` 期间用户修正不再被忽略——抽到的槽位修正采纳进账本、撤销当前确认并重新确认（缺槽转 clarify），意图修正回路由，解析不了显式重问，plain denial 仍走拒绝；calibrator 插件输出边界校验有限数值分数，非数值/NaN/inf/异常一律作废该输出、authority 封顶 `nominate_only` 并记 trace，不崩 engine、不直判。
 - **6 高危堵死 + 单一最终授权点**：所有路径（context/规则/粗筛/LLM/补槽/消歧）封存前过同一授权校验，authority 单调不增——非 `direct` 的 EXECUTE 一律降级（veto→fallback、needs_review→confirm、nominate→clarify），无效分数/缺必填/无接地 enum·bool 同样 fail-closed。消歧选项携带每选项 authority，veto 不进选项、needs_review 选中仍须确认；粗筛 `direct_hit` 只属于插件实际 top，被 `allowed_intents` 排除时次选降级后端评审、不继承直判；`pending_confirm` 带稳定 `confirm_id` 单次消费（重问/状态分叉只执行一次，覆盖所有风险）；插件 NaN/inf/越界分数丢弃不钳制（decision/embedding/候选归一化/`three_state`）；用户纠正赢旧值（否定提及不绑槽、「不是明天是后天」取后值、多轮补槽纠正替换冻结值、接地后端值覆盖规则旧值）；enum/bool 槽位必须有原文极性/表面形接地，幻觉值不再满足必填；rule boost 有界（LLM 候选池 ≤16，与 taxonomy 规模无关）。
 - **cascade 三态透传**：`CascadeRecognizer` 此前重建结果时丢弃 `decision`/`answers`/`slots_raw`/`multi`，引擎拿不到 restrict/direct/短路信号、退化为全量送 LLM；现逐阶段透传，`direct_hit` 立即停、`gray_zone`/`low_confidence` 继续下一阶段并透传最终结论。

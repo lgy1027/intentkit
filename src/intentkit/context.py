@@ -10,6 +10,7 @@ topic-suspend stacks) is deliberately left to the host agent.
 from __future__ import annotations
 
 import hashlib
+import math
 import re
 import secrets
 from collections import Counter
@@ -60,12 +61,20 @@ DEFAULT_STATE_CONFIDENCE = 0.85
 
 
 def _safe_int(value: Any, default: int = 0) -> int:
-    if isinstance(value, bool):
+    # Defense in depth behind SessionState.parse: NaN/inf/negative
+    # attempts must neither crash (int(inf) OverflowError) nor
+    # clarify forever.
+    if isinstance(value, bool) or not isinstance(value, (int, float)) \
+            or not math.isfinite(value):
         return default
-    try:
-        return int(value)
-    except (TypeError, ValueError):
-        return default
+    return max(0, int(value))
+
+
+def _finite_ts(value: Any) -> Optional[float]:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) \
+            or not math.isfinite(value):
+        return None
+    return float(value)
 
 
 def _safe_confidence(value: Any) -> float:
@@ -90,8 +99,8 @@ def collect_inheritable(
     if (isinstance(prior_state, dict)
             and prior_state.get("last_intent") == spec.name
             and isinstance(prior_state.get("inheritable_slots"), dict)):
-        ts = prior_state.get("inheritable_ts")
-        if now_ts is None or (isinstance(ts, (int, float)) and 0.0 <= (now_ts - float(ts)) <= INHERITABLE_TTL_SECONDS):
+        ts = _finite_ts(prior_state.get("inheritable_ts"))
+        if now_ts is None or (ts is not None and 0.0 <= (now_ts - ts) <= INHERITABLE_TTL_SECONDS):
             out.update(prior_state["inheritable_slots"])
     for sl in spec.slots:
         if sl.inheritable and sl.name in slots and slots[sl.name] is not None:
@@ -109,10 +118,10 @@ def apply_inheritable(
         return slots, []
     if prior_state.get("last_intent") != spec.name:
         return slots, []
-    ts = prior_state.get("inheritable_ts")
-    if not isinstance(ts, (int, float)) or now_ts is None:
+    ts = _finite_ts(prior_state.get("inheritable_ts"))
+    if ts is None or now_ts is None:
         return slots, []
-    age = now_ts - float(ts)
+    age = now_ts - ts
     if age < 0.0 or age > INHERITABLE_TTL_SECONDS:
         return slots, []
     inh = prior_state.get("inheritable_slots")
@@ -289,12 +298,24 @@ def build_result(
     # by follow-up replies; pending_confirm carries an absolute
     # expiry that re-asking does not slide.
     prior = prior_state if isinstance(prior_state, dict) else {}
+    prior_pending = prior.get("pending_confirm")
+    prior_pending = prior_pending if isinstance(prior_pending, dict) else {}
     same_pending = bool(spec) and (
         prior.get("active_intent") == spec.name
-        or (prior.get("pending_confirm") or {}).get("intent") == spec.name)
-    prior_origin = prior.get("origin_text") or (
-        prior.get("pending_confirm") or {}).get("origin_text", "")
-    origin_text = (prior_origin if same_pending and prior_origin
+        or prior_pending.get("intent") == spec.name)
+    # Same chain (高4): lineage/attempts carry only within one
+    # pending chain -- same spec, or a disambiguation option of
+    # that clarify (forked picks must still share one lineage).
+    # A new intent starts a fresh chain: inheriting the old
+    # lineage would derive an already-consumed confirm_id and
+    # block a legitimate confirm; inheriting attempts would
+    # exhaust a fresh clarify.
+    prior_options = prior.get("clarify_options")
+    same_chain = same_pending or bool(spec) and isinstance(
+        prior_options, list) and spec.name in prior_options
+    prior_origin = prior.get("origin_text") or prior_pending.get(
+        "origin_text", "")
+    origin_text = (prior_origin if same_chain and prior_origin
                    else clarify_text or prior_origin)
     ledger_status = {
         Action.EXECUTE: "filled",
@@ -307,19 +328,20 @@ def build_result(
     # confirm_id is derived from it deterministically, so forks
     # cannot mint distinct confirm ids and double-execute; the
     # replay guard consumes the shared id once (boundary 2).
-    lineage_id = (prior.get("lineage_id")
-                  or (prior.get("pending_confirm") or {}).get("lineage_id"))
+    lineage_id = ((prior.get("lineage_id")
+                   or prior_pending.get("lineage_id"))
+                  if same_chain else None)
     if not isinstance(lineage_id, str) or not lineage_id:
         lineage_id = None
     next_state: dict[str, Any] = {}
     if action == Action.CONFIRM and spec:
-        prior_pending = prior.get("pending_confirm") or {}
         lineage_id = lineage_id or secrets.token_hex(16)
         confirm_id = (prior_pending.get("confirm_id")
                       if same_pending else None) or hashlib.sha256(
                           f"confirm:{lineage_id}".encode()).hexdigest()[:32]
-        expires_at = prior_pending.get("expires_at") if same_pending else None
-        if not isinstance(expires_at, (int, float)) and now_ts is not None:
+        expires_at = _finite_ts(prior_pending.get("expires_at")) \
+            if same_pending else None
+        if expires_at is None and now_ts is not None:
             expires_at = float(now_ts) + PENDING_CONFIRM_TTL_SECONDS
         next_state = {
             "pending_confirm": {
@@ -331,7 +353,7 @@ def build_result(
                 "slot_sources": merged_sources,
                 "origin_text": origin_text,
                 **({"expires_at": float(expires_at)}
-                   if isinstance(expires_at, (int, float)) else {}),
+                   if expires_at is not None else {}),
             },
             "slot_sources": merged_sources,
         }
@@ -339,14 +361,15 @@ def build_result(
         next_state = {"last_intent": spec.name}
     elif action == Action.CLARIFY and spec:
         kind = "disambiguation" if clarify_options else ("slot_fill" if missing else "intent_confirmation")
-        prior_attempts = _safe_int(prior_state.get("attempts"), 0) if prior_state else 0
+        prior_attempts = (_safe_int(prior_state.get("attempts"), 0)
+                          if prior_state and same_chain else 0)
         option_authorities = {
             c.intent: c.authority for c in candidates
             if c.authority is not None
         }
         # Carry authority from prior clarify state when this turn
         # re-asks without fresh candidates.
-        if not option_authorities and isinstance(
+        if not option_authorities and same_chain and isinstance(
                 prior.get("clarify_option_authorities"), dict):
             option_authorities = dict(prior["clarify_option_authorities"])
         next_state = {
@@ -487,7 +510,7 @@ class ContextHandler:
         if isinstance(state.get("pending_confirm"), dict) and state["pending_confirm"]:
             return self._handle_confirm(request, state)
         if isinstance(state.get("active_intent"), str) and state["active_intent"]:
-            if state["clarify_kind"] == "slot_fill":
+            if state.get("clarify_kind") == "slot_fill":
                 return self._prepare_slot_fill(request, state)
             return self._handle_choice(request, state)
         return None
@@ -504,9 +527,13 @@ class ContextHandler:
                 prior_state=state, clarify_text=request.text,
             )
 
-        expires_at = pending.get("expires_at")
-        if isinstance(expires_at, (int, float)) \
-                and self.now_fn().timestamp() > float(expires_at):
+        # Present-but-non-finite expiry (NaN/inf/junk) is expired,
+        # never immortal; absent expiry is the legacy hand-built
+        # shape and stays governed by the envelope TTL.
+        expires_at = _finite_ts(pending.get("expires_at"))
+        if ("expires_at" in pending and expires_at is None) or (
+                expires_at is not None
+                and self.now_fn().timestamp() > expires_at):
             # Absolute expiry: a stale confirm must not execute,
             # however explicit the late "确认" is.
             return build_result(
