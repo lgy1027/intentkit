@@ -28,17 +28,22 @@ CORRECTION_RE = re.compile(r"(不要|不是|别|改成|改为|换成|换到|纠�
 def has_correction(text: str) -> bool:
     return bool(CORRECTION_RE.search(text or ""))
 
-def _mention_negated(text: str, idx: int) -> bool:
+def _mention_negated(text: str, idx: int, *, tight: bool = True) -> bool:
     """Negated mention, with correction exception: in
     "不是明天是后天" 后天 is the replacement, not negated,
-    even though 不是 sits in the same clause."""
+    even though 不是 sits in the same clause.
+
+    Slot mentions use tight scope by default (see
+    ``is_negated_before``); boolean switch words pass
+    ``tight=False`` because "不要把灯打开" negates 打开 across
+    the object phrase."""
     if idx > 1 and text[idx - 1] == "是" and text[idx - 2] != "不" \
             and "不是" in text[max(0, idx - 10):idx - 1]:
         return False
     prefix = text[max(0, idx - 4):idx]
     if any(w in prefix for w in ("改成", "换成", "改为", "换到")):
         return False
-    return is_negated_before(text, idx)
+    return is_negated_before(text, idx, tight=tight)
 
 
 # Catastrophic backtracking (ReDoS): Python's re has no timeout, so
@@ -578,7 +583,7 @@ def extract_slots_detailed(
                         idx = text.find(word, start)
                         if idx < 0:
                             break
-                        negated = _mention_negated(text, idx)
+                        negated = _mention_negated(text, idx, tight=False)
                         occurrences.append(
                             (idx, polarity != negated, word, negated))
                         start = idx + len(word)
@@ -982,7 +987,7 @@ def ground_backend_slots(
                     idx = text.find(word, start)
                     if idx < 0:
                         break
-                    if (polarity != _mention_negated(text, idx)) == value:
+                    if (polarity != _mention_negated(text, idx, tight=False)) == value:
                         return True
                     start = idx + len(word)
         if awaiting == name:

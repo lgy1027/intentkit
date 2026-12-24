@@ -318,5 +318,33 @@ class TestShadowMasking(unittest.TestCase):
             self.assertEqual(report.skipped, 2)
 
 
+class TestMentionNegationScope(unittest.TestCase):
+    """Tight scope: control-stop verbs and distant negations must
+    not kill slot mentions (voice eval slot regression)."""
+
+    def test_control_stop_object_binds(self):
+        from intentkit.slots import _mention_negated
+        self.assertFalse(_mention_negated("取消订单AB123456", 4))
+        self.assertFalse(_mention_negated("撤销工单WO9900", 4))
+
+    def test_distant_negation_does_not_bind(self):
+        from intentkit.slots import _mention_negated
+        self.assertFalse(
+            _mention_negated("这个订单不想要了帮我退掉CD998877", 12))
+        self.assertFalse(_mention_negated("不对不对是去深圳", 6))
+
+    def test_tight_negation_still_binds(self):
+        from intentkit.slots import _mention_negated
+        self.assertTrue(_mention_negated("不要去北京", 3))
+        self.assertTrue(_mention_negated("不要查AB123456，查CD654321", 3))
+        self.assertFalse(_mention_negated("不要查AB123456，查CD654321", 13))
+        self.assertTrue(_mention_negated("别订经济舱", 2))
+
+    def test_boolean_wide_scope_kept(self):
+        from intentkit.slots import _mention_negated
+        self.assertTrue(
+            _mention_negated("不要把灯打开", 5, tight=False))
+
+
 if __name__ == "__main__":
     unittest.main()

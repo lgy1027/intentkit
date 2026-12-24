@@ -46,14 +46,27 @@ _REJECT_MARKER_RE = re.compile(r"(不要|不用|(?<!特)(?<!分)别|错了|不�
 _STRIP_PUNCT = " \t\r\n，,。！？!?~～·…:：;；"
 
 
-def is_negated_before(text: str, match_start: int) -> bool:
-    """True if a negation/control-stop marker precedes ``match_start`` in the same clause."""
+def is_negated_before(text: str, match_start: int, *, tight: bool = False) -> bool:
+    """True if a negation/control-stop marker precedes ``match_start`` in the same clause.
+
+    ``tight`` is for slot mentions: only a semantic negation ending
+    within two characters of the mention binds it ("不要去北京",
+    "不要查AB123"). Control-stop verbs （取消/撤销/停止） are the
+    action itself, not a negation of their object ("取消订单AB123"
+    must still bind order_id), and a distant negation belongs to
+    another phrase ("不想要了帮我退掉CD998877", "不对不对是去深圳").
+    """
     clause_start = 0
     for m in _CLAUSE_SPLIT.finditer(text, 0, match_start):
         clause_start = m.end()
     prefix = text[clause_start:match_start][-8:]
     for word in PSEUDO_NEGATION_WORDS:
         prefix = prefix.replace(word, "")
+    if tight:
+        return any(
+            len(prefix) - m.end() <= 2
+            for m in SEMANTIC_NEGATION_RE.finditer(prefix)
+        )
     return bool(SEMANTIC_NEGATION_RE.search(prefix) or CONTROL_STOP_RE.search(prefix))
 
 
