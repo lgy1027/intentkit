@@ -28,6 +28,45 @@ CORRECTION_RE = re.compile(r"(不要|不是|别|改成|改为|换成|换到|纠�
 def has_correction(text: str) -> bool:
     return bool(CORRECTION_RE.search(text or ""))
 
+
+# Replacement markers: X改成Y -- Y is the value, X is discarded.
+# Negation-only markers (不要/不是) already exclude X by negation
+# scope, so they need no pick logic here.
+_REPLACE_RE = re.compile(r"(改成|改为|换成|换到|纠正|更正)")
+
+
+def _correction_pick(candidates, text: str, span_of):
+    """Pick among same-slot mentions in one utterance.
+
+    Default first-wins. When a replacement marker sits between
+    mentions ("明天改成后天", "3个人改成5个人"), the first mention
+    after the last such marker wins -- typed/pattern/number
+    extraction used to bind X and execute the stale value
+    (audit 18b9d7e high 4). A marker with no mention before it
+    ("改成后天") replaces a prior-turn value, not a mention here,
+    so it does not change the pick."""
+    if len(candidates) < 2:
+        return candidates[0] if candidates else None
+    picked = None
+    for m in _REPLACE_RE.finditer(text):
+        before = [c for c in candidates if span_of(c)[1] <= m.start()]
+        after = [c for c in candidates if span_of(c)[0] >= m.end()]
+        if before and after:
+            picked = after[0]
+    return picked if picked is not None else candidates[0]
+
+
+def slot_source(text: str, raw: Any, span: tuple[int, int]) -> dict:
+    """Ledger source for a rule-extracted mention: a value stated
+    after a replacement marker is a user correction, recorded as
+    such instead of plain rule extraction."""
+    for m in _REPLACE_RE.finditer(text or ""):
+        if m.start() > 0 and m.end() <= span[0] \
+                and not re.search(r"[，。；;！？!?\n]", text[m.end():span[0]]):
+            return {"source": "user_correction", "raw_span": raw}
+    return {"source": "rule", "raw_span": raw}
+
+
 def _mention_negated(text: str, idx: int, *, tight: bool = True) -> bool:
     """Negated mention, with correction exception: in
     "不是明天是后天" 后天 is the replacement, not negated,
@@ -562,7 +601,9 @@ def extract_slots_detailed(
             pattern = pattern.replace(r"\b", "")
             # Scan every match position: a negated/protected first
             # match ("不要查AB123456，查CD654321") must not hide a
-            # later valid one.
+            # later valid one; a correction ("AB123456改成CD654321")
+            # binds the replacement, not the first mention.
+            pattern_candidates = []
             for m in compile_pattern(pattern).finditer(text):
                 named = m.groupdict().get(slot.name)
                 if named:
@@ -586,8 +627,10 @@ def extract_slots_detailed(
                         and not _bare_number_ok(slot, text, cand_span, awaiting_slot, spec)):
                     # A pattern matching only digits gives no binding evidence.
                     continue
-                raw, span = cand_raw, cand_span
-                break
+                pattern_candidates.append((cand_raw, cand_span))
+            if pattern_candidates:
+                raw, span = _correction_pick(
+                    pattern_candidates, text, lambda c: c[1])
         if raw is None and slot.pattern:
             # A reply may use a relative date while the tool expects ISO text.
             # Only accept the normalized form if it satisfies the declared pattern.
@@ -726,28 +769,34 @@ def _typed_masked(slot, text, masked, now, awaiting_slot=None, spec=None):
         else text
     if slot.type in ("number", "integer", "money"):
         # Scan every number token: with same-type siblings the
-        # anchored one (unit/label) may not be the first number.
+        # anchored one (unit/label) may not be the first number;
+        # a correction ("3个人改成5个人") binds the replacement.
+        candidates = []
         for m in _NUMBER_TOKEN.finditer(source):
             if _mention_negated(text, m.start()):
                 continue
             value, ok = normalize_value(slot.type, m.group(), now)
             if ok and _bare_number_ok(slot, text, m.span(),
                                       awaiting_slot, spec):
-                return value, m.group(), m.span()
-        return None
-    # Date/time/datetime: skip negated mentions and take the
-    # next surviving one ("不是明天是后天" -> 后天).
+                candidates.append((value, m.group(), m.span()))
+        return _correction_pick(candidates, text, lambda c: c[2])
+    # Date/time/datetime: skip negated mentions ("不是明天是后天"
+    # -> 后天); a correction ("明天改成后天") binds the replacement
+    # instead of the first surviving mention.
+    candidates = []
     offset = 0
     while offset < len(source):
         typed = extract_typed(slot.type, source[offset:], now)
         if typed is None:
-            return None
+            break
         value, raw, span = typed
         span = (span[0] + offset, span[1] + offset)
+        if span[1] <= offset:
+            break
         if not _mention_negated(text, span[0]):
-            return value, raw, span
+            candidates.append((value, raw, span))
         offset = span[1]
-    return None
+    return _correction_pick(candidates, text, lambda c: c[2])
 
 
 def _constraint_ok(slot, value: Any) -> bool:

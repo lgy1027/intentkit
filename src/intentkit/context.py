@@ -38,6 +38,7 @@ from .slots import (
     ground_backend_slots,
     has_correction,
     missing_required,
+    slot_source,
     validate_slots,
 )
 
@@ -472,10 +473,10 @@ class PendingFill:
     detailed: dict[str, tuple[Any, Any, tuple[int, int]]]
     targets: list[str]
     reply: Optional[str]
-    # Filler-marked reply (去深圳/就晴天/客厅的): the whole reply
-    # must not bind as the value. Only a grounded backend extract
-    # binds; backend failure/empty clarifies. No backend at all
-    # degrades to binding the closed-stripped reply.
+    # Non-pure-value reply (去深圳/回深圳/我想去深圳玩): the whole
+    # reply must not bind as the value. Only a grounded backend
+    # extract binds; backend failure/empty/no-backend clarifies
+    # instead of binding the dirty whole (fail-open audit group).
     reply_needs_backend: bool = False
 
 
@@ -497,20 +498,41 @@ def _strip_closed_fillers(value: str) -> str:
                 value = value[len(prefix):].strip()
                 changed = True
                 break
-    return re.sub(r"(?<=.)[吧啊呀呢哦]$", "", value).strip()
+    # Trailing particle strips only off a >=2-char remainder:
+    # "晴天吧" -> 晴天, but "酒吧" is a value, not 酒 + 吧.
+    return re.sub(r"(?<=..)[吧啊呀呢哦]$", "", value).strip()
 
 
-def _filler_marked(value: str) -> bool:
-    """Open-class residue still attached to a short plain reply:
-    leading preposition/verb remnant or possessive suffix. This
-    only routes to LLM fill; it never edits the value."""
-    return bool(re.match(r"^(?:去|到|就|在|从)(?=.)", value)
-                or re.search(r"(?<=.)的$", value))
+# Whitelist for direct binding a focused free-text reply without a
+# backend call. Inverted from the old filler-marker blacklist
+# (audit 18b9d7e high 5/6): a reply direct-binds only when shaped
+# like a pure value -- an ASCII phrase, or a Han noun phrase with
+# no sentence-function character (particle/pronoun/directional
+# residue) and no possessive trailing 的. Long noun phrases
+# (内蒙古自治区/上海科技有限公司/周杰伦的晴天) are values; sentences
+# (回深圳/深圳了/我想去深圳玩) route to grounded LLM fill and
+# clarify when the backend returns nothing. A false route costs
+# one call; a false direct bind is a mis-execution.
+_SENTENCE_CHARS = frozenset("了哈吧啊哦嗯呢吗么着过地得那这我你他她想请帮"
+                            "去到从在就回往飞向朝换打开放关听看查订买吃喝"
+                            "玩走唱说写读")
+
+
+def _pure_value_reply(value: str) -> bool:
+    if re.fullmatch(r"[A-Za-z0-9_-]+(?: [A-Za-z0-9_-]+)*", value):
+        return len(value) <= 32
+    if not re.fullmatch(r"[\u4e00-\u9fff]{1,16}", value):
+        return False
+    if value.endswith("的"):
+        return False
+    return not any(ch in _SENTENCE_CHARS for ch in value)
 
 
 def _plain_reply(text: str) -> Optional[str]:
     """Conservative whole-value fallback for an explicitly requested free-text field."""
     value = _strip_closed_fillers(text.strip().rstrip("。！!"))
+    if value in _CLOSED_FILLER_PREFIX:
+        return None  # A bare interjection is not a value.
     if not re.fullmatch(r"[\w .'-]{1,32}", value):
         return None
     if not value.startswith(("就选", "就用", "选")) and classify_confirm_reply(value, strict=False):
@@ -777,7 +799,8 @@ class ContextHandler:
         else:
             detailed = extract_slots_detailed(selected, state.get("origin_text") or "", now)
             slots = {k: v for k, (v, _, _) in detailed.items()}
-            sources = {k: {"source": "rule", "raw_span": raw} for k, (_, raw, _) in detailed.items()}
+            origin = state.get("origin_text") or ""
+            sources = {k: slot_source(origin, raw, span) for k, (_, raw, span) in detailed.items()}
         slots = validate_slots(selected, apply_defaults(selected, slots))
         missing = missing_required(selected, slots)
         # Authority is monotonic: picking from a menu is new
@@ -875,15 +898,22 @@ class ContextHandler:
                 if spans and min(a for a, _ in spans) == 0 and \
                         max(b for _, b in spans) >= len(core):
                     reply = None
-            if reply and re.fullmatch(r"[\u4e00-\u9fff]{1,4}|[A-Za-z0-9_-]{1,24}", reply) \
-                    and not _filler_marked(reply):
-                # Clean short reply binds directly, no backend call.
-                # A filler-marked one keeps its targets so LLM fill
-                # extracts the grounded value instead.
+            # An explicit selection prefix ("就选算了") declares the
+            # remainder is the value, even when it is shaped like
+            # a control word or sentence fragment.
+            explicit = bool(reply and re.match(
+                r"^(?:就选|就用|选)", request.text.strip()))
+            if reply and (explicit or _pure_value_reply(reply)):
+                # Whitelist pure value binds directly, no backend
+                # call. Anything else keeps its targets so LLM
+                # fill extracts the grounded value instead.
                 targets = []
+            reply_needs_backend = bool(
+                reply and not explicit and not _pure_value_reply(reply))
+        else:
+            reply_needs_backend = False
         return PendingFill(spec, now, detailed, targets, reply,
-                           reply_needs_backend=bool(
-                               reply and _filler_marked(reply)))
+                           reply_needs_backend=reply_needs_backend)
 
     def finish_slot_fill(
         self, request: RecognitionRequest, fill: PendingFill,
@@ -897,8 +927,8 @@ class ContextHandler:
         new_slots = {k: v for k, (v, _r, _s) in detailed.items()}
         new_raw = slot_raw_strings(detailed)
         new_sources = {
-            k: {"source": "rule", "raw_span": raw}
-            for k, (_v, raw, _span) in detailed.items()
+            k: slot_source(request.text, raw, span)
+            for k, (_v, raw, span) in detailed.items()
         }
 
         if backend is not None:
@@ -917,14 +947,12 @@ class ContextHandler:
                 new_sources[name] = {"source": "llm", "raw_span": fragment}
                 if fragment != value:
                     new_raw[name] = fragment
-        # Whole-reply fallback binds only a clean reply. A
-        # filler-marked reply whose backend extract failed or
-        # came back ungrounded clarifies -- binding the dirty
-        # whole is the voice mis-execution this guards. Backend
-        # None means no fill capability at all: degrade to the
-        # closed-stripped reply instead of clarify-looping.
-        if not new_slots and fill.reply and (
-                not fill.reply_needs_backend or backend is None):
+        # Whole-reply fallback binds only a whitelist pure value.
+        # A non-pure reply whose backend extract failed, came back
+        # empty/ungrounded, or has no backend at all clarifies --
+        # binding the dirty whole ("我想去深圳玩" as destination)
+        # is the fail-open this guards.
+        if not new_slots and fill.reply and not fill.reply_needs_backend:
             new_slots[awaiting] = fill.reply
             new_raw[awaiting] = request.text.strip()
             new_sources[awaiting] = {

@@ -96,7 +96,9 @@ class MultiTurnFill(unittest.IsolatedAsyncioTestCase):
         for answer in ("内蒙古自治区", "上海虹桥火车站"):
             result = engine.recognize(answer, state=pending())
             self.assertEqual(result.slots, {"origin": answer})
-        self.assertEqual(len(calls), 2)
+        # Whitelist pure noun phrases bind directly; the empty/
+        # failing model is never consulted (fail-open group).
+        self.assertEqual(len(calls), 0)
 
     def test_rule_only_preserves_simple_answers(self):
         engine = make_engine()

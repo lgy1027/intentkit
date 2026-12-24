@@ -30,6 +30,7 @@
 
 ### Fixed
 
+- **补槽 fail-open 组（全面审核高 4/5/6，思思顺序 3→1→2）**：长脏回复（「我想去深圳玩」）backend 空回/失败/无后端一律 clarify，不再整句绑槽执行；同句修正 X改成Y 绑 Y（typed/pattern/number 此前 first-wins 绑旧值执行），账本 source 记 `user_correction`；free_text 聚焦补槽改白名单直绑——只有纯值形状（ASCII 短语/无句子功能字的名词短语/就选显式选择）零调用直绑，标记表外脏回复（回深圳/深圳了/深圳哈/换一首夜曲）与长句一律走接地 LLM fill 或 clarify，不扩填充标记表；裸语气词（啊/哦/那个）不再绑槽，「酒吧」不再误剥成「酒」。
 - **守卫绕过组（全面审核高 1/2/3/7/8，思思确认）**：插件只拿到候选/StageResult 的不可变副本，calibrator/fast_path `accepts` 原地 mutate 不能把 veto 洗成 direct（快照比对、veto 复检）；enum/bool grounding raw 快捷路径查否定辖域（「不要经济舱」raw 不接地、并列否定「不要经济舱和商务舱」两值都拒、纠正重申放行，bool raw「需要」在「不需要」里是 False 证据）；相对量 fixed-tool 路径 fill 后复检（无基线 delta 不再被 fill 绑回绝对值执行），显式总数「一共五个人」赢 delta 算术，负 resolved 丢弃 clarify；enrich 控制词归一化匹配（好的吧/确认吧/行吧/可以的 等后缀形一律过滤，dropped 记归一化 trace）；keyword 去重计数（重复/嵌套 keyword 只算一处证据、空 keyword 不命中，嵌套词不再冒充 multi 直达）。
 - **voice 填充词补槽（思思定 B 为主 A 封闭类）**：聚焦补槽 free_text 短回复带开放类填充残留（去深圳/嗯就晴天/客厅的/嗯从天津走）不再整句绑定脏值直达执行——改走 LLM fill，只绑原文子串接地的值，抽不出/未接地/LLM 失败一律 clarify 不绑脏值；干净短回复仍直绑零调用；封闭类语气词（嗯/啊/哦/呃/那个）确定性剥离，无 LLM 后端时降级绑剥离后回复；槽位账本 evidence 存原始回复、value 存归一化值。voice dev 误执行 9/223→1/223（剩可选槽口径例），槽位 148→156/184。
 - **残余四项（思思确认）**：`enrich_candidates` 查 `_shadow`/`_feedback` provenance，无条件拒绝 locked_candidate / locked / new_locked 与未标完 shadow 行回灌 taxonomy 示例（此前 merge 侧守、enrich 侧漏，locked 行可污染教材），不变量测试锁定；MCP stdio 单行上限默认 1Mi 字符可配置（`serve_stdio(max_line_chars=...)` / `--max-line-chars`），超限不解析不截断、回 -32600 后继续下一行，防单行内存 DoS；async 同步段改有界线程池（`Engine(async_max_workers=8)`，namespace 共享，同步 `chat_fn` 同池）+ 协作式取消（`cancel_requested()`）+ 超时结果过期作废 + 排队任务跳过，Python 线程不强杀、迟到结果永不执行。

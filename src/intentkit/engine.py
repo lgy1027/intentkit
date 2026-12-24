@@ -84,6 +84,7 @@ from .slots import (
     ground_backend_slots,
     has_correction,
     missing_required,
+    slot_source,
     validate_slots,
 )
 from .snapshot import (
@@ -1306,7 +1307,7 @@ class Engine:
         detailed = extract_slots_detailed(spec, req.text, self.now_fn())
         slots = {k: v for k, (v, _r, _s) in detailed.items()}
         raw_slots = slot_raw_strings(detailed)
-        sources = {k: {"source": "rule", "raw_span": r} for k, (_v, r, _s) in detailed.items()}
+        sources = {k: slot_source(req.text, r, s) for k, (_v, r, s) in detailed.items()}
         now = self.now_fn()
         slots, inherited_names = apply_inheritable(spec, slots, req.state, now_ts=now.timestamp())
         for k in inherited_names:
@@ -1475,7 +1476,7 @@ class Engine:
         detailed = extract_slots_detailed(spec, req.text, self.now_fn())
         slots = {k: v for k, (v, _r, _s) in detailed.items()}
         raw_slots = slot_raw_strings(detailed)
-        sources = {k: {"source": "rule", "raw_span": r} for k, (_v, r, _s) in detailed.items()}
+        sources = {k: slot_source(req.text, r, s) for k, (_v, r, s) in detailed.items()}
         original_top = stage.top()
         if stage.slots and original_top and original_top.intent == spec.name:
             grounded, _g_raw, _dropped = ground_backend_slots(
