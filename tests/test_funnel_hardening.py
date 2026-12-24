@@ -59,7 +59,7 @@ class FakeCoarse:
 
 def _engine(chat, coarse, tax=None, **kw):
     return Engine(tax or _tax(), recognizer=LLMRecognizer(
-        chat, routing="off"), coarse_retriever=coarse,
+        chat), coarse_retriever=coarse,
         retrieval_min_tools=1, **kw)
 
 

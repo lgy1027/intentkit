@@ -477,7 +477,7 @@ class TestEscalateMulti(unittest.TestCase):
 
         eng = Engine(
             tax,
-            recognizer=LLMRecognizer(chat=chat, async_chat=async_chat, routing="off"),
+            recognizer=LLMRecognizer(chat=chat, async_chat=async_chat),
             coarse_retriever=GrayCoarse(),
             escalate_multi=escalate_multi,
         )

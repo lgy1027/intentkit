@@ -243,7 +243,7 @@ class TestAsyncProbeAndAdapter(unittest.IsolatedAsyncioTestCase):
 
         engine = Engine(
             tax,
-            recognizer=LLMRecognizer(async_chat=async_chat, routing="off"),
+            recognizer=LLMRecognizer(async_chat=async_chat),
             coarse_retriever=GrayCoarse(),
         )
         res = await engine.recognize_async("帮我做第九件事")

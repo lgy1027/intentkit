@@ -69,7 +69,6 @@ class TestSchemaBinding(unittest.TestCase):
                 "invoice_title": {"type": "string"},
             },
         }}])
-        tax.get("invoice").risk = "low"  # host-reviewed downgrade
         slots = extract_slots(tax.get("invoice"), "帮我开发票，订单 AB123456")
         self.assertEqual(slots, {"order_id": "AB123456"})
         engine = Engine(tax)

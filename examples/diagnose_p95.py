@@ -2,10 +2,10 @@
 
 Reproduces the benchmark latency subset (8 scenarios x 2 regular +
 1 high-risk + 1 unknown = 32 single-turn requests, same seed/strata
-as benchmark_fc.py) on ik_routed and ik_full, plus 6 compound
-requests on ik_routed (benchmark excluded compounds; production
-P95 does not). Every LLM call is instrumented: kind (routing /
-classify / pending), latency, prompt/completion/cache tokens, and a
+as benchmark_fc.py) on ik_full, plus 6 compound
+requests (benchmark excluded compounds; production
+P95 does not). Every LLM call is instrumented: kind (classify /
+pending), latency, prompt/completion/cache tokens, and a
 prefix fingerprint (system + first 512 chars of user prompt) so
 prefix-cache stability can be audited per request.
 
@@ -33,9 +33,8 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from intentkit import Engine, LLMRecognizer, Taxonomy  # noqa: E402
 from intentkit.recognizers.llm import (  # noqa: E402
+    COMPACT_SYSTEM_PROMPT,
     PENDING_SYSTEM_PROMPT,
-    ROUTING_SYSTEM_PROMPT,
-    SYSTEM_PROMPT,
 )
 
 HELPER = Path(os.environ.get("INTENTKIT_CHAT_HELPER", ""))
@@ -48,11 +47,9 @@ CALLS: list[dict] = []
 
 
 def _kind(system: str) -> str:
-    if system == ROUTING_SYSTEM_PROMPT:
-        return "routing"
     if system == PENDING_SYSTEM_PROMPT:
         return "pending"
-    if system == SYSTEM_PROMPT:
+    if system == COMPACT_SYSTEM_PROMPT:
         return "classify"
     return "other"
 
@@ -152,7 +149,6 @@ def run_request(engine, scenario, row, arm):
     calls = CALLS[mark:]
     trace = [{"stage": t.stage, "detail": t.detail,
               "latency_ms": t.latency_ms} for t in result.trace]
-    details = " | ".join(t["detail"] for t in trace)
     return {
         "arm": arm,
         "scenario": scenario,
@@ -166,9 +162,6 @@ def run_request(engine, scenario, row, arm):
         "calls": calls,
         "trace": trace,
         "flags": {
-            "routing_fallback_full": "full prompt" in details,
-            "stage2_doubt": "stage2 doubt" in details,
-            "residual_probe": "residual" in details,
             "json_parse_fail": any(
                 not c.get("json_ok", True) for c in calls),
             "call_error": any("error" in c for c in calls),
@@ -194,10 +187,10 @@ def main():
     for name in SCENARIOS:
         taxonomy, rows = load_scenario(name)
         subset = latency_sample(name, taxonomy, rows)
-        for arm, routing in (("ik_routed", "auto"), ("ik_full", "off")):
+        for arm in ("ik_full",):
             engine = Engine(
                 taxonomy,
-                recognizer=LLMRecognizer(chat, routing=routing),
+                recognizer=LLMRecognizer(chat),
                 now_fn=FIXED_NOW)
             for row in subset:
                 bill = run_request(engine, name, row, arm)
@@ -205,8 +198,7 @@ def main():
                 print(f"{arm} {name} {bill['stratum']} "
                       f"{bill['total_s']}s calls={bill['llm_calls']} "
                       f"{row['text'][:30]}", flush=True)
-    # Compound requests (routed only): production tail the
-    # benchmark excluded.
+    # Compound requests: production tail the benchmark excluded.
     compound_rows = []
     for name in SCENARIOS:
         taxonomy, rows = load_scenario(name)
@@ -218,9 +210,9 @@ def main():
     for name, taxonomy, row in compound_rows[:6]:
         engine = Engine(
             taxonomy,
-            recognizer=LLMRecognizer(chat, routing="auto"),
+            recognizer=LLMRecognizer(chat),
             now_fn=FIXED_NOW)
-        bill = run_request(engine, name, row, "ik_routed_compound")
+        bill = run_request(engine, name, row, "ik_compound")
         bills.append(bill)
         print(f"compound {name} {bill['total_s']}s "
               f"calls={bill['llm_calls']} {row['text'][:30]}",
@@ -229,7 +221,7 @@ def main():
     Path(args.out).write_text(
         json.dumps(bills, ensure_ascii=False, indent=1),
         encoding="utf-8")
-    for arm in ("ik_routed", "ik_full", "ik_routed_compound"):
+    for arm in ("ik_full", "ik_compound"):
         rows = [b for b in bills if b["arm"] == arm]
         lat = [b["total_s"] for b in rows]
         print(f"\n{arm}: n={len(rows)} P50={percentile(lat, .5):.2f}s "

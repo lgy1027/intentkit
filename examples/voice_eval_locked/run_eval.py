@@ -56,7 +56,7 @@ def state_ok(exp_action, exp_intent, st):
 def run_case(case):
     _local.calls = 0
     _local.tokens = 0
-    engine = Engine(taxonomy(), recognizer=LLMRecognizer(chat_fn, routing="off"),
+    engine = Engine(taxonomy(), recognizer=LLMRecognizer(chat_fn),
                     coarse_retriever=BM25Recognizer())
     state, history, rows = None, [], []
     for turn in case["turns"]:

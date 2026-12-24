@@ -55,7 +55,7 @@ class FillLLM:
 def engine(tax, llm, margin=0.0):
     coarse = EmbeddingRecognizer(
         char_embed, direct_threshold=0.5, direct_margin=margin)
-    return Engine(tax, recognizer=LLMRecognizer(llm, routing="off"),
+    return Engine(tax, recognizer=LLMRecognizer(llm),
                   coarse_retriever=coarse)
 
 

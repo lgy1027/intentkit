@@ -109,7 +109,7 @@ class TestSecureDefaults(unittest.TestCase):
 class TestPublicApi(unittest.TestCase):
     def test_internal_names_not_exported(self):
         for name in ("NamespaceSnapshot", "SessionState",
-                     "schema_hash", "resolve_groups",
+                     "schema_hash", "IntentGroup",
                      "enrich_cache_key", "ENRICH_PROMPT_VERSION",
                      "RULE_FAST_PATH_LEVELS", "META_ENRICHED_BY"):
             self.assertNotIn(name, intentkit.__all__)

@@ -292,7 +292,6 @@ def build_log_entry(
                     "confidence": s.confidence,
                     "slots": _mask_value(_json_safe(s.slots), mask_fn),
                     "missing_slots": list(s.missing_slots),
-                    "depends_on": s.depends_on,
                 }
                 for s in result.intents
             ],

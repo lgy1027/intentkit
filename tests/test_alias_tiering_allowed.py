@@ -137,7 +137,7 @@ class TestEnumAliases(unittest.TestCase):
                 "slots": {"leave_type": "年假"}})
 
         engine = Engine(leave_taxonomy(),
-                        recognizer=LLMRecognizer(chat, routing="off"),
+                        recognizer=LLMRecognizer(chat),
                         fast_path=None)
         r = engine.recognize("我想休年假")
         self.assertIn("annual(年假)", seen["user"])

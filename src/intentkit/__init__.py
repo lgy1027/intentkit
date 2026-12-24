@@ -3,7 +3,7 @@
 Top level exports only the runtime contract: Engine, Taxonomy,
 models, recognizer backends/protocols, policy, importer, state.
 Internal helpers (snapshot internals, enrich metadata keys,
-schema_hash, resolve_groups, SessionState) are deliberately NOT
+schema_hash, SessionState) are deliberately NOT
 re-exported here; import them from their submodules if needed.
 Offline tools (enrich / evaluate / calibration) live in
 ``intentkit.tools`` and are NOT loaded by ``import intentkit``.
@@ -15,9 +15,13 @@ ones (v0.3.0 removed every backward-compatibility layer).
 """
 from .engine import Engine, NamespaceNotFoundError
 from .feedback import AsyncJsonlLogSink, LogSink, MaskFn, Outcome
-from .groups import IntentGroup
 from .importer import import_tools, normalize_intent_name, tools_to_taxonomy_dict
 from .models import (
+    AUTHORITY_DIRECT,
+    AUTHORITY_LEVELS,
+    AUTHORITY_NEEDS_REVIEW,
+    AUTHORITY_NOMINATE_ONLY,
+    AUTHORITY_VETO,
     META_IMPORT_WARNINGS,
     Action,
     Candidate,
@@ -50,6 +54,11 @@ from .taxonomy import NONE_OF_ABOVE, UNKNOWN, Taxonomy
 __version__ = "0.7.0"
 
 __all__ = [
+    "AUTHORITY_DIRECT",
+    "AUTHORITY_LEVELS",
+    "AUTHORITY_NEEDS_REVIEW",
+    "AUTHORITY_NOMINATE_ONLY",
+    "AUTHORITY_VETO",
     "Action",
     "AsyncJsonlLogSink",
     "AsyncRecognizer",
@@ -58,7 +67,6 @@ __all__ = [
     "DecisionPolicy",
     "Engine",
     "FastPathRecognizer",
-    "IntentGroup",
     "IntentMetadata",
     "InMemoryReplayGuard",
     "IntentSpec",

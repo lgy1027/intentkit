@@ -51,7 +51,7 @@ class UnknownCoarse:
 class TestUnknownShortCircuit(unittest.TestCase):
     def engine(self, llm, tax=None):
         return Engine(tax or taxonomy(),
-                      recognizer=LLMRecognizer(llm, routing="off"),
+                      recognizer=LLMRecognizer(llm),
                       coarse_retriever=UnknownCoarse())
 
     def test_chitchat_skips_llm(self):
@@ -75,8 +75,7 @@ class TestUnknownShortCircuit(unittest.TestCase):
         # Force a clarify state, then a short reply must not be
         # swallowed as chitchat even if coarse says unknown.
         eng2 = Engine(taxonomy(),
-                      recognizer=LLMRecognizer(CountingLLM("play_music"),
-                                               routing="off"),
+                      recognizer=LLMRecognizer(CountingLLM("play_music")),
                       coarse_retriever=BM25Recognizer())
         r1 = eng2.recognize("我想听歌")
         self.assertEqual(r1.action, Action.CLARIFY)
@@ -205,7 +204,7 @@ class TestUndeclaredUnitDegradation(unittest.TestCase):
             IntentSpec(name=f"tool_{i}", description=f"功能{i}",
                        examples=[f"办理第{i}号业务"]) for i in range(10)]
         eng = Engine(Taxonomy(specs),
-                     recognizer=LLMRecognizer(llm, routing="off"))
+                     recognizer=LLMRecognizer(llm))
         r1 = eng.recognize("订包间")
         self.assertEqual(r1.action, Action.CLARIFY)
         r2 = eng.recognize("2小时，8个人", state=r1.next_state)

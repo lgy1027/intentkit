@@ -50,7 +50,7 @@ def make_engine(taxonomy, args, coarse=None):
     # rebuilding the index per dialogue).
     return Engine(
         taxonomy, now_fn=rv.FIXED_NOW,
-        recognizer=LLMRecognizer(rv.chat, routing="off"),
+        recognizer=LLMRecognizer(rv.chat),
         coarse_retriever=coarse if coarse is not None
         else make_coarse(args.coarse, args))
 

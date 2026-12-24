@@ -1,5 +1,5 @@
 """Run voice eval set against current tree. Same host config as p0_eval:
-BM25 coarse + DeepSeek LLM fallback (connector helper), routing off.
+BM25 coarse + DeepSeek LLM fallback (connector helper).
 Usage: PYTHONPATH=src python3 examples/voice_eval/run_eval.py [--out results.json]
 """
 from __future__ import annotations
@@ -28,7 +28,7 @@ _local, chat_fn, taxonomy = _p0._local, _p0.chat_fn, _p0.taxonomy
 def run_case(case):
     _local.calls = 0
     _local.tokens = 0
-    engine = Engine(taxonomy(), recognizer=LLMRecognizer(chat_fn, routing="off"),
+    engine = Engine(taxonomy(), recognizer=LLMRecognizer(chat_fn),
                     coarse_retriever=BM25Recognizer())
     state, history, rows = None, [], []
     for turn in case["turns"]:

@@ -132,7 +132,7 @@ class BackendParity(unittest.IsolatedAsyncioTestCase):
 
         engine = Engine(taxonomy(), retrieval_min_tools=1,
                         coarse_retriever=Ranked(("alpha", .89)),
-                        recognizer=LLMRecognizer(chat=chat, async_chat=async_chat, routing="off"))
+                        recognizer=LLMRecognizer(chat=chat, async_chat=async_chat))
         for result in (engine.recognize("request"), await engine.recognize_async("request")):
             self.assertEqual(result.action, Action.FALLBACK)
             self.assertTrue(any(t.stage == "expand" and "empty" in t.detail for t in result.trace))

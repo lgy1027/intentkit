@@ -3,7 +3,7 @@
 A :class:`NamespaceSnapshot` is everything one namespace needs to
 serve a request, frozen at build time: the final taxonomy
 (registry), the pre-merge base taxonomy, compiled rule patterns,
-the routing-group index, enrich artifacts, log-feedback examples,
+enrich artifacts, log-feedback examples,
 the structural ``schema_hash`` and a monotonically increasing
 ``registry_version``.
 
@@ -42,7 +42,6 @@ from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 from typing import Any, Mapping, Optional
 
-from .groups import IntentGroup, resolve_groups
 from .models import IntentSpec, SlotSpec
 from .state import schema_hash
 from .taxonomy import Taxonomy
@@ -189,10 +188,9 @@ class NamespaceSnapshot:
     ``taxonomy`` is the merged, frozen registry requests are
     served from; ``base_taxonomy`` is the pre-merge schema kept
     so the next reload can re-merge cleanly (base -> enrich ->
-    feedback) instead of stacking merges. ``context`` / ``queue``
-    / ``residual`` are the per-snapshot handlers bound to
-    ``taxonomy`` (attached by the Engine, which owns their
-    construction knobs); they are stateless across requests.
+    feedback) instead of stacking merges. ``context`` is the
+    handler bound to ``taxonomy`` (attached by the Engine, which
+    owns its construction knobs); it is stateless across requests.
     """
 
     namespace: str
@@ -200,7 +198,6 @@ class NamespaceSnapshot:
     schema_hash: str
     taxonomy: Taxonomy
     base_taxonomy: Taxonomy
-    groups: tuple[IntentGroup, ...] = ()
     # intent name -> compiled intent patterns (validation + warm
     # cache; the rule recognizer keeps its own index keyed on the
     # taxonomy identity, which is stable for the snapshot's life).
@@ -243,7 +240,6 @@ class NamespaceSnapshot:
             "new_intents": list(self.new_intents),
             "schema_hash": self.schema_hash,
             "intents": len(self.taxonomy),
-            "groups": len(self.groups),
             "feedback_examples": sum(
                 len(v) for v in self.feedback_examples.values()),
         }
@@ -264,7 +260,7 @@ def build_snapshot(
     published until this returns, so a bad candidate can never
     disturb the live snapshot. Validation: full taxonomy
     re-registration (types, duplicates, regex safety via
-    Taxonomy.register), pattern compilation, group resolution.
+    Taxonomy.register) and pattern compilation.
     """
     try:
         # Re-register every spec into a fresh taxonomy: the same
@@ -281,7 +277,6 @@ def build_snapshot(
             for slot in spec.slots:
                 if slot.pattern:
                     re.compile(slot.pattern)
-        groups = tuple(resolve_groups(checked))
     except Exception as exc:
         raise ReloadError(
             f"candidate registry for namespace {namespace!r} "
@@ -299,7 +294,6 @@ def build_snapshot(
         schema_hash=schema_hash(frozen),
         taxonomy=frozen,
         base_taxonomy=_freeze_taxonomy(base_taxonomy),
-        groups=groups,
         compiled_patterns=MappingProxyType(compiled),
         enrich_artifacts=MappingProxyType(artifacts),
         tool_schemas=MappingProxyType(
