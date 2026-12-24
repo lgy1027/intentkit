@@ -48,6 +48,7 @@ from ..recognizers import LLMRecognizer
 from ..taxonomy import Taxonomy
 
 PROTOCOL_VERSION = "2024-11-05"
+DEFAULT_MAX_LINE_CHARS = 1024 * 1024
 
 TOOLS = [
     {
@@ -208,10 +209,60 @@ class _ToolError(Exception):
     pass
 
 
-def serve_stdio(server: MCPServer, stdin: TextIO, stdout: TextIO) -> None:
-    """Newline-delimited JSON-RPC loop. Logs must never go to stdout."""
-    for line in stdin:
-        line = line.strip()
+def _read_bounded_line(
+    stdin: TextIO, max_line_chars: Optional[int],
+) -> tuple[Optional[str], bool]:
+    """(line, too_large); line None at EOF.
+
+    Reads with an explicit size so one unbounded line cannot
+    exhaust memory before any check runs. An oversized line is
+    drained in bounded chunks to its newline (never parsed --
+    silent truncation would corrupt the JSON), and the caller
+    answers with an explicit error instead."""
+    if max_line_chars is None:
+        line = stdin.readline()
+        return (line, False) if line else (None, False)
+    chunk = stdin.readline(max_line_chars + 2)
+    if not chunk:
+        return None, False
+    content_len = len(chunk) - (1 if chunk.endswith("\n") else 0)
+    if content_len <= max_line_chars:
+        return chunk, False
+    # Over the cap: drain the rest of this line in bounded reads.
+    while not chunk.endswith("\n"):
+        chunk = stdin.readline(max_line_chars + 2)
+        if not chunk:
+            break
+    return None, True
+
+
+def serve_stdio(
+    server: MCPServer, stdin: TextIO, stdout: TextIO,
+    max_line_chars: Optional[int] = DEFAULT_MAX_LINE_CHARS,
+) -> None:
+    """Newline-delimited JSON-RPC loop. Logs must never go to stdout.
+
+    ``max_line_chars`` caps one request line (default 1 Mi chars,
+    matching the WSGI body cap); an oversized line gets a
+    -32600 error with id null and the loop continues with the
+    next line. Pass a larger value for hosts with legitimately
+    huge tool schemas, or None to disable (trusted transport
+    only)."""
+    if max_line_chars is not None and int(max_line_chars) < 1:
+        raise ValueError("max_line_chars must be >= 1 or None")
+    while True:
+        raw, too_large = _read_bounded_line(stdin, max_line_chars)
+        if too_large:
+            stdout.write(json.dumps(
+                MCPServer._error(
+                    None, -32600,
+                    f"request line exceeds {max_line_chars} chars"),
+                ensure_ascii=False) + "\n")
+            stdout.flush()
+            continue
+        if raw is None:
+            return
+        line = raw.strip()
         if not line:
             continue
         try:
@@ -263,13 +314,17 @@ def _llm_recognizer_from_env() -> Optional[LLMRecognizer]:
 def main(argv: Optional[list[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="intentkit MCP server (stdio)")
     parser.add_argument("--taxonomy", required=True, help="path to intents.json")
+    parser.add_argument("--max-line-chars", type=int,
+                        default=DEFAULT_MAX_LINE_CHARS,
+                        help="cap on one request line (chars)")
     args = parser.parse_args(argv)
     engine = Engine(
         Taxonomy.load(args.taxonomy),
         recognizer=_llm_recognizer_from_env(),
         state_secret=os.environ.get("INTENTKIT_STATE_SECRET") or None,
     )
-    serve_stdio(MCPServer(engine), sys.stdin, sys.stdout)
+    serve_stdio(MCPServer(engine), sys.stdin, sys.stdout,
+                max_line_chars=args.max_line_chars)
     return 0
 
 

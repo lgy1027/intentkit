@@ -66,6 +66,10 @@ Hermes、OpenClaw 等 MCP 客户端的配置字段名随版本变化,按你装�
 
 - 工具执行、回复生成、多步规划都在宿主那边,框架只出决策;
 - 换场景 = 换 `--taxonomy` 文件,不改代码;
+- 单行请求上限默认 1Mi 字符（`--max-line-chars` 可调，
+  Python 侧 `serve_stdio(..., max_line_chars=...)`，`None`
+  关闭仅限可信传输）；超限行不解析、不截断，回
+  `-32600` 错误（id null）后继续下一行，防单行内存 DoS；
 - 还没在真实 Hermes / OpenClaw 上跑过:协议层(initialize / tools/list /
   tools/call / 多轮 state)有单元测试覆盖,宿主侧配置字段需按版本核对。
 

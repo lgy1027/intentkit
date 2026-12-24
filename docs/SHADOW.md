@@ -210,7 +210,11 @@ merge_into_dataset(rows, "dev.jsonl")   # 去重，剥 _shadow
 
 - **dev**：标完校验过的行默认进 dev，可调参、可回灌
   enrich 示例。`merge_into_dataset` 自动跳过未标完与
-  locked_candidate 行并计数（`report.skipped`）。
+  locked_candidate 行并计数（`report.skipped`）；
+  `enrich_candidates` 同样无条件拒绝 locked provenance
+  （locked_candidate / locked / new_locked）与未标完的
+  shadow 行——locked 行回灌 taxonomy 示例等于把考题写进
+  教材，之后所有 locked 数字作废。
 - **new locked**：只有采样时就以 `locked_fraction>0`
   确定性留出、`split="locked_candidate"`、且**从未进过
   dev/未被调参看过**的行才有资格；冻结时记 manifest +

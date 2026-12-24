@@ -63,6 +63,8 @@ _OUTCOME_REASONS = {
     Outcome.TOPIC_SWITCHED.value: REASON_TOPIC_SWITCHED,
 }
 
+_LOCKED_SPLITS = ("locked_candidate", "locked", "new_locked")
+
 _PUNCT = re.compile(r"[\s，。；;！？!?、,.·…—\-_~～:：\"'“”‘’()（）\[\]【】]+")
 
 
@@ -425,8 +427,7 @@ def merge_into_dataset(
         if not isinstance(shadow, dict):
             shadow = {}
         if shadow.get("needs_review") \
-                or shadow.get("split") in (
-                    "locked_candidate", "locked", "new_locked"):
+                or shadow.get("split") in _LOCKED_SPLITS:
             report.skipped += 1
             continue
         clean = _clean_example(row)
@@ -747,12 +748,26 @@ def reflux_errors(
 # Enrich candidates from confirmed rows
 # ----------------------------------------------------------------------
 
+def _locked_provenance(row: dict) -> bool:
+    for key in ("_shadow", "_feedback"):
+        prov = row.get(key)
+        if isinstance(prov, dict) \
+                and prov.get("split") in _LOCKED_SPLITS:
+            return True
+    return False
+
+
 def enrich_candidates(rows: Iterable[dict]) -> dict[str, list[str]]:
     """{gold_intent: [utterances]} from labeled rows. Only rows
     with a gold intent contribute; unreviewed annotation rows
     (``_feedback.needs_review`` with no correct_intent and gold ==
     prediction) are skipped -- feeding the model's own guess back
-    as an example teaches it nothing."""
+    as an example teaches it nothing. Locked provenance
+    (``_shadow``/``_feedback`` split locked_candidate / locked /
+    new_locked) and still-unlabeled shadow rows are refused
+    unconditionally: enriching taxonomy examples from a locked
+    row writes the exam into the textbook and voids every later
+    locked number (same guard as merge_into_dataset)."""
     candidates: dict[str, list[str]] = {}
     for row in rows:
         if not isinstance(row, dict):
@@ -760,6 +775,11 @@ def enrich_candidates(rows: Iterable[dict]) -> dict[str, list[str]]:
         gold = row.get("intent")
         text = (row.get("text") or "").strip()
         if not gold or not text:
+            continue
+        if _locked_provenance(row):
+            continue
+        shadow = row.get("_shadow")
+        if isinstance(shadow, dict) and shadow.get("needs_review"):
             continue
         feedback = row.get("_feedback") or {}
         if feedback.get("needs_review") \
