@@ -16,7 +16,7 @@ from typing import Any, Optional
 
 from datetime import datetime
 
-from .language import is_negated_before
+from .language import negation_scopes_mention, replacement_marker_negated
 from .models import IntentSpec
 from .normalize import _NUMBER_TOKEN, extract_typed, find_date, find_time, normalize_value
 
@@ -35,25 +35,52 @@ def has_correction(text: str) -> bool:
 _REPLACE_RE = re.compile(r"(改成|改为|换成|换到|纠正|更正)")
 
 
+_CLAUSE_BOUNDARY_RE = re.compile(r"[，。；;！？!?\n]")
+# Gap allowed between a replacement marker and its target value:
+# function words only. A content gap ("改成商务舱后天") means the
+# marker is correcting some other slot, not this one.
+_CORRECTION_GAP_RE = re.compile(
+    r"^(?:的|了|到|为|是|就|嗯|啊|吧|新|一共|总共|合计|共计)*$")
+
+
 def _correction_pick(candidates, text: str, span_of):
     """Pick among same-slot mentions in one utterance.
 
-    Default first-wins. When a replacement marker sits between
-    mentions ("明天改成后天", "3个人改成5个人"), the first mention
-    after the last such marker wins -- typed/pattern/number
-    extraction used to bind X and execute the stale value
-    (audit 18b9d7e high 4). A marker with no mention before it
-    ("改成后天") replaces a prior-turn value, not a mention here,
-    so it does not change the pick."""
+    Default first-wins. X改成Y binds Y only when Y紧随 the marker
+    in the marker's clause ("明天改成后天", "订票明天出发，改成
+    后天") -- a marker correcting another slot in another clause
+    must not hijack this slot's later mention ("订票明天出发，
+    改成商务舱，后天回程" keeps date=明天; 72f724a audit H2).
+    A negated marker ("不要改成5个人") never triggers. When a
+    marker sits in the same clause as both mentions but Y does
+    not紧随 it, which slot it corrects is uncertain: return
+    None so the slot drops back to clarify instead of guessing.
+    A marker with no mention before it ("改成后天") replaces a
+    prior-turn value, not a mention here."""
     if len(candidates) < 2:
         return candidates[0] if candidates else None
     picked = None
+    uncertain = False
     for m in _REPLACE_RE.finditer(text):
+        if replacement_marker_negated(text, m.start()):
+            continue
         before = [c for c in candidates if span_of(c)[1] <= m.start()]
         after = [c for c in candidates if span_of(c)[0] >= m.end()]
-        if before and after:
-            picked = after[0]
-    return picked if picked is not None else candidates[0]
+        if not before or not after:
+            continue
+        target = after[0]
+        gap = text[m.end():span_of(target)[0]]
+        if _CLAUSE_BOUNDARY_RE.search(gap):
+            continue  # Y in another clause: marker is not for Y
+        if _CORRECTION_GAP_RE.match(gap):
+            picked = target
+            uncertain = False
+        elif not _CLAUSE_BOUNDARY_RE.search(
+                text[span_of(before[-1])[1]:m.start()]):
+            uncertain = True
+    if picked is not None:
+        return picked
+    return None if uncertain else candidates[0]
 
 
 def slot_source(text: str, raw: Any, span: tuple[int, int]) -> dict:
@@ -62,57 +89,25 @@ def slot_source(text: str, raw: Any, span: tuple[int, int]) -> dict:
     such instead of plain rule extraction."""
     for m in _REPLACE_RE.finditer(text or ""):
         if m.start() > 0 and m.end() <= span[0] \
-                and not re.search(r"[，。；;！？!?\n]", text[m.end():span[0]]):
+                and not replacement_marker_negated(text, m.start()) \
+                and _CORRECTION_GAP_RE.match(text[m.end():span[0]]):
             return {"source": "user_correction", "raw_span": raw}
     return {"source": "rule", "raw_span": raw}
 
 
 def _mention_negated(text: str, idx: int, *, tight: bool = True) -> bool:
-    """Negated mention, with correction exception: in
-    "不是明天是后天" 后天 is the replacement, not negated,
-    even though 不是 sits in the same clause.
-
-    Slot mentions use tight scope by default (see
-    ``is_negated_before``); boolean switch words pass
-    ``tight=False`` because "不要把灯打开" negates 打开 across
-    the object phrase."""
-    if idx > 1 and text[idx - 1] == "是" and text[idx - 2] != "不" \
-            and "不是" in text[max(0, idx - 10):idx - 1]:
-        return False
-    prefix = text[max(0, idx - 4):idx]
-    if any(w in prefix for w in ("改成", "换成", "改为", "换到")):
-        return False
-    return is_negated_before(text, idx, tight=tight)
+    """Negated mention via the unified negation scope in
+    ``language.negation_scopes_mention`` -- coordinated scope
+    ("不要明天和后天") and reassertion ("不是明天是后天") are
+    shared by every slot type, not just enum (72f724a audit H1).
+    Boolean switch words pass ``tight=False`` (wide) because
+    "不要把灯打开" negates 打开 across the object phrase."""
+    return negation_scopes_mention(text, idx, wide=not tight)
 
 
-_NEG_SCOPE_RE = re.compile(r"(不要|不想|不用|不许|不准|别再|别|勿|禁止|不是|不|没)")
-_REASSERT_RE = re.compile(
-    r"(改成|换成|改为|换到|纠正|更正|就要|(?<![想不])要|(?<![想不没])选|(?<!不)是)")
-
-
-def _enum_mention_negated(text: str, idx: int) -> bool:
-    """Negation scope for choice mentions: a negation governs
-    coordinated mentions in its clause ("不要经济舱和商务舱"
-    negates both), until a reassertion marker re-opens it
-    ("不要经济舱要商务舱" / "不是经济舱是商务舱"). Tight scope
-    alone let the second coordinated choice bind."""
-    if _mention_negated(text, idx):
-        return True
-    clause_start = 0
-    for m in re.finditer(r"[，。；;！？!?、\n]", text[:idx]):
-        clause_start = m.end()
-    prefix = text[clause_start:idx]
-    negs = list(_NEG_SCOPE_RE.finditer(prefix))
-    if not negs:
-        return False
-    between = prefix[negs[-1].end():]
-    # Reassertion after the negation (and after at least the
-    # first coordinated item) ends the scope for this mention.
-    if _REASSERT_RE.search(between):
-        return False
-    # Only coordinated scope: 和/或/、/及 joining, or the mention
-    # directly follows the negated phrase.
-    return bool(re.search(r"(和|或|及|、)", between)) or len(between) <= 2
+# Enum mentions use the same unified scope; kept as a named
+# alias so choice call sites read as before.
+_enum_mention_negated = _mention_negated
 
 
 # Catastrophic backtracking (ReDoS): Python's re has no timeout, so
@@ -671,8 +666,10 @@ def extract_slots_detailed(
                     continue
                 pattern_candidates.append((cand_raw, cand_span))
             if pattern_candidates:
-                raw, span = _correction_pick(
+                picked = _correction_pick(
                     pattern_candidates, text, lambda c: c[1])
+                if picked is not None:
+                    raw, span = picked
         if raw is None and slot.pattern:
             # A reply may use a relative date while the tool expects ISO text.
             # Only accept the normalized form if it satisfies the declared pattern.

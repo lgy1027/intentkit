@@ -18,7 +18,13 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Callable, Optional
 
-from .language import classify_confirm_reply, is_cancel, parse_relative_delta
+from .language import (
+    classify_confirm_reply,
+    is_cancel,
+    negation_scopes_mention,
+    parse_relative_delta,
+    replacement_marker_negated,
+)
 from .models import (
     AUTHORITY_DIRECT,
     AUTHORITY_NEEDS_REVIEW,
@@ -195,6 +201,81 @@ def _ledger_base(spec: IntentSpec, name: str,
     return None
 
 
+_TOTAL_RE = re.compile(
+    r"(?:一共|总共|合计|共计)\s*"
+    r"(\d+(?:\.\d+)?[万亿]?|[零〇一二两三四五六七八九十百千万亿点]+)")
+_MONEY_UNITS = ("美元", "欧元", "日元", "港币", "元", "块", "¥", "￥", "$")
+_CORRECTED_TOTAL_RE = re.compile(
+    r"(改成|换成|改为|换到)\s*"
+    r"(\d+(?:\.\d+)?[万亿]?|[零〇一二两三四五六七八九十百千万亿点]+)")
+
+
+def _total_anchored(spec: IntentSpec, slot, text: str,
+                    start: int, end: int) -> bool:
+    """kind=total anchor check: the total must belong to this
+    slot -- declared unit right after the number, a money suffix
+    only for money slots, or the slot label next to it. An
+    unanchored total ("一共五百元" for a party-size slot) never
+    wins over delta arithmetic (72f724a audit H3)."""
+    suffix = text[end:end + 4]
+    if slot.unit and slot.unit in suffix[:3]:
+        return True
+    siblings = [s.unit for s in spec.slots
+                if s.name != slot.name and s.unit]
+    if any(suffix.startswith(u) for u in siblings):
+        return False
+    if suffix.startswith(_MONEY_UNITS):
+        return slot.type == "money"
+    if slot.type == "money":
+        return False
+    labels = [x for x in (slot.description, slot.display_name) if x]
+    head = text[max(0, start - 8):start]
+    if any(head.endswith(x) or suffix.startswith(x) for x in labels):
+        return True
+    # No declared unit: a unit-like suffix （个人/小时/位） anchors
+    # it to a quantity; a bare number with no suffix is unanchored.
+    return bool(re.match(r"[个位名人次件份张台辆小时分钟秒天日周月年"
+                         r"公里千米米公斤斤克%％]", suffix))
+
+
+def _explicit_total(spec: IntentSpec, slot, text: str):
+    """Last valid explicit total for ``slot`` as (value, fragment)
+    or None. Negated totals ("不要一共五个人") and superseded
+    totals ("一共五个人改成三个人" -> corrected 3) are validated
+    through the same negation/correction semantics as slots."""
+    from .normalize import parse_chinese_number
+
+    text = text or ""
+    valid = None
+    for m in _TOTAL_RE.finditer(text):
+        if negation_scopes_mention(text, m.start()):
+            continue
+        if not _total_anchored(spec, slot, text, m.start(), m.end()):
+            continue
+        # Corrected total: X改成Y right after the total -- Y is
+        # the total now, X must not win.
+        cm = _CORRECTED_TOTAL_RE.match(text, m.end())
+        # Allow a unit between total number and marker
+        # ("一共五个人改成三个人").
+        if cm is None:
+            unit_gap = re.match(r"[个位名人次件份张台辆]{0,2}", text[m.end():])
+            cm = _CORRECTED_TOTAL_RE.match(
+                text, m.end() + (unit_gap.end() if unit_gap else 0))
+        if cm is not None and not replacement_marker_negated(
+                text, cm.start()):
+            corrected = parse_chinese_number(cm.group(2))
+            if corrected is not None and math.isfinite(corrected) \
+                    and _total_anchored(spec, slot, text,
+                                        cm.start(), cm.end()):
+                valid = (corrected, text[m.start():cm.end()])
+                continue
+            continue  # superseded, Y unanchored: total is dead
+        total = parse_chinese_number(m.group(1))
+        if total is not None and math.isfinite(total):
+            valid = (total, m.group(0))
+    return valid
+
+
 def resolve_relative_slots(
     spec: IntentSpec,
     text: str,
@@ -227,24 +308,21 @@ def resolve_relative_slots(
             return slots, sources
     slot = targets[0]
     out_slots, out_sources = dict(slots), dict(sources)
-    # Semantic matrix: an explicit total ("一共五个人") is the
-    # absolute value and wins over delta arithmetic -- resolving
-    # base+delta over it double-counts (4 + 2 != stated 5).
-    total_m = re.search(
-        r"(?:一共|总共|合计|共计)\s*"
-        r"(\d+(?:\.\d+)?[万亿]?|[零〇一二两三四五六七八九十百千万亿点]+)",
-        text or "")
-    if total_m:
-        from .normalize import parse_chinese_number
-        total = parse_chinese_number(total_m.group(1))
-        if total is not None and math.isfinite(total):
-            if slot.type == "integer" or float(total).is_integer():
-                total = int(total)
-            out_slots[slot.name] = total
-            out_sources[slot.name] = {
-                "source": "explicit_total",
-                "raw_span": total_m.group(0), "resolved": total}
-            return out_slots, out_sources
+    # Semantic matrix: a validated explicit total ("一共五个人",
+    # kind=total) is the absolute value and wins over delta
+    # arithmetic -- resolving base+delta over it double-counts
+    # (4 + 2 != stated 5). Unanchored/negated/superseded totals
+    # do not (see _explicit_total).
+    explicit = _explicit_total(spec, slot, text or "")
+    if explicit is not None:
+        total, fragment_total = explicit
+        if slot.type == "integer" or float(total).is_integer():
+            total = int(total)
+        out_slots[slot.name] = total
+        out_sources[slot.name] = {
+            "source": "explicit_total", "kind": "total",
+            "raw_span": fragment_total, "resolved": total}
+        return out_slots, out_sources
     base = _ledger_base(spec, slot.name, prior_state)
     if base is None:
         if isinstance(out_slots.get(slot.name), (int, float)) \
