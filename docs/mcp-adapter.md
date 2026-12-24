@@ -51,7 +51,7 @@ Hermes、OpenClaw 等 MCP 客户端的配置字段名随版本变化,按你装�
 - `recognize {text, state?, history?}` → 识别结果 JSON:intent(null =
   unknown)、slots、confidence、action(execute / clarify / confirm /
   fallback / human)、clarify_question、missing_slots、candidates、
-  intents(多意图子意图列表,含 depends_on / pending_slots 标记)、
+  intents(单项子意图列表,镜像顶层结果)、
   next_state。字段语义与 Python API 一致,见 [API.md](API.md)。
   调用方每轮把 `next_state` 按会话存下来,下一轮原样传回 `state`——
   框架无状态,多轮补槽("想听歌"→"晴天")靠这个。

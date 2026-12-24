@@ -169,10 +169,10 @@ class GradingTest(unittest.TestCase):
         self.assertEqual(tax.get("apply_invoice").rule_fast_path,
                          "guarded")
         self.assertEqual(decisions["query_invoice"].level, "full")
-        meta = tax.get("apply_invoice").metadata["enrich_self_check"]
-        self.assertEqual(meta["level"], "guarded")
-        self.assertEqual(meta["crossfire"],
-                         decisions["apply_invoice"].crossfire)
+        # Self-check numbers live in the decision/report, not in
+        # exported metadata.
+        self.assertNotIn("enrich_self_check",
+                         tax.get("apply_invoice").metadata)
 
     def test_no_generalization_is_exact_with_pruned_subset(self):
         tax = _invoice_tax()
@@ -263,9 +263,7 @@ class BoundaryTest(unittest.TestCase):
         spec = tax.get("apply_invoice")
         self.assertIn(BOUNDARY_MARKER, spec.description)
         self.assertIn("query_invoice", spec.description)
-        self.assertEqual(
-            spec.metadata["enrich_boundary"]["neighbors"],
-            ["query_invoice"])
+        self.assertNotIn("enrich_boundary", spec.metadata)
         by_intent = {r.intent: r for r in report.intents}
         self.assertTrue(by_intent["apply_invoice"].boundary_added)
         # Prompt carries colloquial requirements + neighbor section.

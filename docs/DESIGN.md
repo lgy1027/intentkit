@@ -56,7 +56,8 @@ intentkit 是一个**通用意图识别框架**：一句话进来，结构化决
    置信度 + 动作（§2）。
 2. **意图定义格式**：名字、描述、示例、槽位、风险等级（§3）。
    意图粒度原则：一个意图 = 一个可路由的动作，互斥，且永远有 unknown。
-3. **上下文机制**：补槽、消歧、意图核实、取消/切换、确认与 300s 同意图槽位继承，状态由调用方持久化（`next_state`），框架本身无状态（§7、ADR-4）。
+3. **上下文机制**：补槽、取消/切换、改口、确认，状态由调用方
+   持久化（`next_state`），框架本身无状态（§7、ADR-4）。
 4. **决策策略**：置信度 / margin / 槽位完整性 / 风险 → 动作（§5.4）。
 5. **评估闭环**：标注集格式、准确率/混淆对/兜底率。没有评估，
    阈值就是拍脑袋；置信度必须靠标注集校准，不能跨后端直接比（§8）。
@@ -121,7 +122,7 @@ result = engine.recognize("晴天", state=result.next_state)
 | `state` | `dict` | | 上一轮返回的 `next_state`，原样传回；首轮传 `{}` 或省略。当作不透明值存取，不要解析、不要改 |
 | `history` | `list[dict]` | | 可选对话历史，元素形如 `{"role": "user", "content": "..."}`，给 LLM 后端做指代理解；后端只取最近几轮且有长度上限 |
 | `metadata` | `dict` | | 可选元数据。框架识别的键：`session_id`（日志回流时关联会话）、`allowed_intents`（白名单的 metadata 入口）；其余键框架不解释，随请求传给后端 |
-| `allowed_intents` | `list[str]` | | 本轮可用意图白名单（RBAC/登录态/流程阶段裁剪）。两级路由与 prompt 拼装前过滤，白名单外意图不可达 |
+| `allowed_intents` | `list[str]` | | 本轮可用意图白名单（RBAC/登录态/流程阶段裁剪）。prompt 拼装前过滤，白名单外意图不可达 |
 | `namespace` | `str` | | 目标 namespace（多租户硬隔离，§6.1）。不传落 `"default"`；未注册抛 `NamespaceNotFoundError`，不静默回退到别的租户注册表 |
 | `timeout` | `float` | | 仅 `recognize_async`：单次主后端调用超时（秒）。`None` 用 `Engine(backend_timeout=...)`，`<=0` 关闭。超时不抛异常，本轮降级为规则候选并写 trace；`CancelledError` 一律向上传播 |
 
@@ -146,13 +147,14 @@ recognizer/`chat_fn` 本身线程安全。
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
-| `intent` | `str \| None` | 识别出的意图名。`None` = unknown/超出范围，**不是错误**。升级时也为 `None` |
+| `intent` | `str \| None` | 识别出的意图名。`None` = unknown/超出范围，**不是错误**。复合请求时是第一个子意图 |
 | `confidence` | `float` | top 候选的置信度（0–1）。未配校准器时是后端原始分数，不是概率，见 §8 |
-| `action` | `Action` | 本轮唯一决策，见下表 |
+| `action` | `Action` | 决策动作，五选一，见下表。复合请求时是队列中第一个需要用户介入的子意图的动作 |
 | `candidates` | `list[Candidate]` | top-k 候选（意图、置信度、`source` 来源、`evidence` 证据、后端抽的槽位），按置信度降序。调用方可以自己做二次决策 |
 | `slots` | `dict` | 槽位值。声明了 `type` 的槽位给规范化值（明天→ISO 日期、三百块→300），工具可直接用 |
 | `slots_raw` | `dict` | 原话片段，只收录被规范化改变的槽位（如 `{"date": "明天"}` 对应 `slots={"date": "2026-12-14"}`）；未声明类型的槽位永不出现 |
 | `missing_slots` | `list[str]` | 还缺的必填槽位名 |
+| `intents` | `list[SubIntentResult]` | 子意图队列：单意图时只有一个元素，复合请求时每段一个、按说话顺序。见 §7.6 |
 | `clarify_question` | `str \| None` | `action` 为 clarify/confirm 时要问用户的话；其余为 `None` |
 | `source` | `str` | 做最终判断的阶段，如 `rule`（规则快通道）、`llm`（主后端）、`state`（上下文层） |
 | `next_state` | `dict` | 下一轮要传回的状态，格式见 §2.3。调用方存下来、原样传回 |
@@ -180,8 +182,12 @@ recognizer/`chat_fn` 本身线程安全。
                   "source": "llm", "evidence": "...", "slots": {}}],
   "slots": {},
   "slots_raw": {},
-  "missing_slots": ["song"],
   "slot_sources": {},
+  "missing_slots": ["song"],
+  "intents": [{"id": "main", "text": "我想听歌", "intent": "play_music",
+               "confidence": 0.93, "action": "clarify", "slots": {},
+               "slots_raw": {}, "missing_slots": ["song"],
+               "clarify_question": "想听什么歌?"}],
   "clarify_question": "想听什么歌?",
   "source": "llm",
   "next_state": {"v": 1,
@@ -195,6 +201,14 @@ recognizer/`chat_fn` 本身线程安全。
 
 每轮只有一个决策。调用方按 `action` 分流，只有 `execute` 能调用工具。
 `escalate` 交给宿主规划，`candidates` 仅提供候选信息。
+子意图 `SubIntentResult` 的字段：`id`（跨轮稳定的幂等键）、
+`text`（原文片段）、`intent`（`None` = 未办成）、`confidence`、
+`action`、`slots`、`slots_raw`、`slot_sources`、`missing_slots`、
+`clarify_question`。`intents` 恰一项，镜像顶层结果；复合请求不
+拆分，`escalate_multi=True` 时以 `Action.ESCALATE` 交宿主编排。
+`intentkit.adapters.Dispatcher.dispatch(result)` 按 action 分发，
+执行前复检 `action == EXECUTE`、intent 非空、slots 为 dict，
+结果在 recognize 后被改过也不把 handler 跑起来。
 
 ### 2.3 状态（next_state）格式
 
@@ -202,21 +216,24 @@ recognizer/`chat_fn` 本身线程安全。
 
 ```json
 {"v": 1, "ns": "default", "schema_hash": "…", "exp": 1765689600,
- "nonce": "…", "context": {...}, "_sig": "..."}
+ "nonce": "…", "context": {...}, "queue": {...}, "_sig": "..."}
 ```
 
 - `v`：格式版本，当前恒为 `1`（`intentkit.STATE_VERSION`）；
 - `ns` / `schema_hash` / `exp` / `nonce`：**state 信封**（§9.1）——
   所属 namespace、结构契约哈希、过期时间戳、本次签发的随机 id，
   全部进 HMAC 签名覆盖；
-- `context`：保存补槽、消歧、确认和可继承的参数。
+- `context`：上下文命名空间，上下文层拥有（待确认、待补槽、待澄清、
+  上一意图、`recent_entities` 结果实体缓冲等键，§7）；
+- `queue`：队列命名空间，仅复合请求进行中时出现，队列管理器拥有，
+  暴露 `remaining`/`in_flight`/`depth`；
 - `_sig`：HMAC 签名，仅配置了 `state_secret` 时出现（§9.1）。
 
 调用方不需要理解内部结构，存下来传回即可。校验顺序固定
 「安全拦截在前、平滑重置在后」：① HMAC 验签 → ② ns 匹配
 （①②失败严格整包拒绝，`metadata.state_rejected_reason`）→
 ③ exp 过期 → ④ schema_hash 漂移（③④失败平滑清空
-对话状态 按全新首轮处理，
+pending/queue/recent_entities 按全新首轮处理，
 `metadata.state_reset_reason`）→ ⑤ 高危 confirm→execute 时
 ReplayGuard 消费 nonce。畸形 context（已知键类型不对）整包丢弃
 重置，永不抛异常。v0.3 无信封 state：未设密钥或同密钥签名时
@@ -285,8 +302,8 @@ ReplayGuard 消费 nonce。畸形 context（已知键类型不对）整包丢弃
 | `risk` | | `"low"` | `low`/`medium`/`high`。`high` 默认一律 confirm（§9.5） |
 | `tool` | | `None` | 指向外部工具名的**引用**，只是引用，不是工具定义（§4） |
 | `rule_fast_path` | | `true` | 规则快通道对该意图能走多远，四级：`true`（full，可跳过主后端）/`"guarded"`（只认强证据、分数封顶 0.89、必经主后端复核）/`"exact"`（只保留精确示例与正则）/`false`（off，只走主后端）。由 enrichment 门禁分级（§4.2）；写进 `metadata` 是加载错误，它是显式字段 |
-| `group` | | `None` | 两级路由的分组名（§5.3）；不写则按名称/描述/关键词/示例确定性自动聚类 |
-| `metadata` | | `{}` | 自由扩展（权限范围、领域标签等）。已知键有常量：`imported_from_tool`、`import_warnings`、`enriched_by`、`enrich_self_check`、`enrich_boundary` |
+| `group` | | `None` | 宿主分组元数据（§5.3）；运行时不消费，导入器透传、序列化往返不变 |
+| `metadata` | | `{}` | 自由扩展（权限范围、领域标签等）。已知键有常量：`import_warnings`、`enriched_by`；生成账本（导入来源、自检数字、边界邻居）不进 metadata，分别由 `tool` 字段、enrich/import 报告、description 边界句承载 |
 
 ### 3.2 槽位字段（SlotSpec）
 
@@ -364,8 +381,10 @@ typed 槽位规范化成工具可直接用的值：三百块→300、3.5万→35
 （归一化）、描述→意图描述、必填参数→槽位、`tool` 字段引用原工具名、
 工具清单的 `group`/`category` 透传为意图 `group`。MCP 风格
 `inputSchema` 与 OpenAI function 风格都吃，槽位类型从 JSON Schema 的
-type/format 推断。导入的工具默认 `risk="high"`，审核后可显式降级。示例和关键词需要
-人工补或走自动 enrichment（§4.2）。导入期做**必填分级**：
+type/format 推断。生成物是草稿：工具自身声明的 `risk` 优先保留，
+未声明时用 `import_tools(..., risk="low")` 的默认值（可改
+`medium` / `high`，CLI 对应 `--risk`），示例/关键词需要人工补或走
+自动 enrichment（§4.2）。导入期做**必填分级**：
 带 `default` 的字段自动降非阻塞（默认值在槽位补全时填入）、
 其余必填字段保留工具 Schema 中的 `required` 声明（§3.2）。枚举的中文标签
 （`x-enum-labels`/`enumDescriptions`/描述配对）解析为
@@ -381,7 +400,8 @@ type/format 推断。导入的工具默认 `risk="high"`，审核后可显式降
 
 分清三层就不慌：
 
-1. **框架语言规则不失效**：否定、取消/确认、槽位规范化跟工具无关（但绑定中文，见 §10.2）；
+1. **框架语言规则不失效**：连接词拆分、否定、取消/确认、槽位规范化、
+   残余探针跟工具无关（但绑定中文，见 §10.2）；
 2. **taxonomy 数据需重生成**：每意图的示例/关键词/槽位正则是工具
    专属的。导入器只生成骨架，没有示例和关键词时规则快通道什么都
    认不出，全部落到 LLM；
@@ -397,17 +417,58 @@ type/format 推断。导入的工具默认 `risk="high"`，审核后可显式降
 （记录→筛疑似错误→人工标注→合并评估集→回灌示例→再评估，
 `intentkit.tools` 的 feedback 模块）。
 
-## 5. 识别流程
+## 5. 识别流程：四步，固定顺序
 
-每轮依次经过上下文处理、规则匹配、粗筛、单工具填参、模型识别和策略决策。
-可以提前做出决策时直接返回。详见 [PIPELINE.md](PIPELINE.md)。
+单意图管线每轮固定四步，顺序不可换。复合拆分、残余探针、队列推进
+是包在单意图管线外面的编排（§7.6），不是第五步：每段子请求都完整
+走这四步。
 
-### 5.1 上下文检查
+```
+1. 上下文检查（不调用主后端）
+   ├─ 待确认？ "好"→execute，"算了"→取消（拒绝只取消该项）
+   ├─ 待澄清？按 clarify_kind 处理选项、意图确认或补槽
+   ├─ 待填槽位？ 先判断是填槽、取消，还是切换新意图
+   ├─ 改口/指代？ 继承上一意图+槽位，只更新变更槽
+   └─ 取消词？ 清空状态走 fallback
+2. 规则快通道（毫秒级，零成本）
+   精确示例/关键词/正则命中且无歧义 → 直接定，不惊动主后端
+3. 主后端识别
+   默认 LLM 结构化输出：一次调用返回意图排名 + 槽位值
+   （后端可换：embedding / 决策模型 / 微调分类器，协议相同）
+4. 决策策略
+   置信度 + top1/top2 margin + 槽位完整性 + 风险 → action
+```
 
-先处理确认、消歧、意图核实和定向补槽。命中明确的新意图时退出原流程，
-交给常规识别管线。跨任务调度由宿主负责。
+### 5.1 第 1 步：上下文检查
 
-### 5.2 规则快通道
+上下文层（`context.py`）在任何识别器之前运行，处理一切需要对话状态
+的事（状态机细节见 §7）。这是"想听歌→晴天"能成立的原因：等待填
+自由文本槽位时，下一句默认是槽位值；但若它明显是新指令（探针识别
+置信度 ≥ `topic_switch_threshold`，默认 0.85，且与当前意图无关）或
+取消词，则切换/取消，不误吞。
+
+话题切换探针默认只用规则快通道，不唤醒主后端——等槽位不该每轮花
+一次模型调用；`Engine(probe_with_backend=True)` 可开启后端探针。
+
+**Pending 四态裁决器**（v0.4，多轮归因后合并「填槽补抽」与
+「吞句防护」）：pending 态的启发式填槽先过快通道门禁——短输入、
+无改口/取消/新动作特征词、确定性抽中缺失槽、抽中值残余覆盖率
+>60%，四条全过才直接填；取消捷径加纯度检查（剥离取消词后残余
+为 0 才短路，「算了不查机票了，帮我订个酒店」不短路）。未过
+快通道的复杂句升级一次 LLM **四态裁决**：
+`FILL_OR_CORRECT`（补齐或覆盖改口）/ `CANCEL`（纯取消）/
+`SWITCH_INTENT`（放弃 pending、整句重入正常路由，pending 挂起）/
+`CANCEL_AND_SWITCH`（明示取消并把新请求送入路由）。无 LLM 后端
+时保守降级：特征句/长句/低覆盖不整句吞为自由文本槽值。简单回答
+仍走快通道，只有复杂 pending 句多一次极简 prompt 调用。
+
+上下文层能直接给出结果时（确认答复、补槽完成、取消等），本轮到此
+结束，不再走第 2–4 步；但补槽完成、改口等"组装出 execute"的路径
+统一回决策策略的 `needs_confirm()` 复查高风险（§9.5），不是无条件
+执行。上下文层给出的置信度是硬编码分数（`source="state"`），不是
+后端分数，校准时被排除（§8.3）。
+
+### 5.2 第 2 步：规则快通道
 
 快通道是协议（`FastPathRecognizer`），默认实现是 `RuleRecognizer`：
 精确示例/关键词/正则打分，含否定检测（"不要退款"不命中退款）。
@@ -421,7 +482,7 @@ type/format 推断。导入的工具默认 `risk="high"`，审核后可显式降
 
 规则只是快通道、不是主力的理由见 ADR-2。
 
-### 5.3 主后端
+### 5.3 第 3 步：主后端
 
 后端协议只有一个方法：读请求 + taxonomy，返回排名候选（顺带抽槽位）。
 后端不决定最终 action，那是策略的事——这个拆分是后端可替换的原因。
@@ -458,19 +519,14 @@ await；只实现同步 `recognize()` 的后端会被卸载到线程，不堵事
 `{"raw": 原话片段, "value": 规范化值}`，引擎校验 raw 逐字出现并用
 自己的解析器重新规范化，不信任模型算术（§9.2）。
 
-**两级路由（大 taxonomy 的 prompt 瘦身）**：40 个意图时，扁平意图
-清单占每次 LLM 调用的大头（验证规模单次约 4000–6000 prompt token）。
-`LLMRecognizer` 默认 `routing="auto"`：taxonomy ≥ 16 个意图
-（`routing_min_intents`）时先用一份瘦身的分组名单选组，再只带组内
-意图的完整描述/示例/槽位选意图；分组来自意图的 `group` 字段，
-没写的意图确定性自动聚类（近义意图同组，第二级能看到边界对照）。
-路由器拿不准时并上第二组；路由器判 unknown/低置信、或第二级 top
-为 unknown/低置信（< 0.55，`routing_fallback_confidence`），一律回退
-全量清单 prompt——路由只可能在难例上多花一次调用，不会静默把答案窄掉。
-小 taxonomy（<16）不路由，走原扁平路径；`routing="off"` 全关，
-`routing="two_stage"` 强制开。契约不变，路由决策写进 trace。
-八场景同素材 A/B：prompt token 合计 -45.1%，准确率差 ≤0.004，
-代价是调用数约翻倍、延迟上升（§10）。
+**单次分类，不选组**：路径是粗筛 Top-K 收窄后单次 LLM
+精选（无粗筛则扁平清单）。分组两级路由已移除——粗筛已压到
+候选集，再先选组只多一次调用与级联选错机会。意图的 `group`
+字段保留为宿主元数据（导入器透传工具清单的
+`group`/`category`），运行时不消费、不自动聚类。历史 A/B
+（八场景同素材）：两级路由 prompt token 合计 -45.1%，准确率
+差 ≤0.004，代价是调用数约翻倍、延迟上升（§10）——瘦身后
+不再提供该档位。
 
 **延迟账本与 P95 优化**（v0.4，诊断见
 [P95-DIAGNOSIS.md](P95-DIAGNOSIS.md)）：尾延迟真凶不是单跳慢，
@@ -480,15 +536,14 @@ await；只实现同步 `recognize()` 的后端会被卸载到线程，不堵事
 2 个信号）、**片段并行**（真拆 2–3 段并发上限 3，同步线程池/
 异步 gather，保序）、**收紧二次兜底**（仅 Stage1 分差过小或
 Stage2 低置信且含明确动作信号才全量复核，明确闲聊/域外短路
-unknown）。另有 `max_llm_calls` 硬上限（全量档 3、两级档 4，
-整句+片段+探针+pending 全计数），超限显式降级并在
+unknown）。另有 `max_llm_calls` 硬上限（分类+pending+fill 全计数），超限显式降级并在
 `metadata["llm_calls"]` 记账，不静默花费。验收：全量档 P95
 5.81s→2.88s、两级 11.16s→3.97s，准确率不降（§10）。
 
 级联（规则→小模型→LLM 长尾）是可选组合方式（插件
 `CascadeRecognizer`），不是默认；只有评估数据显示单后端不够时才上。
 
-### 5.4 决策策略
+### 5.4 第 4 步：决策策略
 
 `DecisionPolicy` 是纯函数：输入候选 + 槽位完整性 + 风险，输出 action。
 与识别器分离，同一套识别栈可以服务语音助手（多澄清）和垂域
@@ -531,7 +586,8 @@ unknown）。另有 `max_llm_calls` 硬上限（全量档 3、两级档 4，
 依赖方向单向：适配器 → Engine → 组件 → 契约；离线工具只依赖运行时
 契约，运行时永不 import 工具（ADR-5）。Engine 只做编排与输入输出
 封印（输入守卫、state 验签/解析、结果签名、日志），具体职责在组件里；
-同步和异步调用共用粗筛分支、参数校验和决策逻辑。
+同步/异步共用同一份生成器编排（复合拆分/残余探针/队列推进只写
+一份，两个 driver 分别用同步/异步单意图管线满足 yield），不会双份漂移。
 
 ```
                     ┌──────────── adapters（可选）────────────┐
@@ -544,7 +600,6 @@ unknown）。另有 `max_llm_calls` 硬上限（全量档 3、两级档 4，
                  ├─ state.py      SessionState v1 + 信封/HMAC/ReplayGuard
                  ├─ slots.py      槽位抽取/校验/grounding
                  ├─ policy.py     决策策略（纯函数）
-                 ├─ groups.py     路由分组（group 字段/自动聚类）
                  ├─ fast_path     FastPathRecognizer 协议
                  │                （默认 RuleRecognizer，可注入/可禁用）
                  ├─ recognizer    Recognizer 协议（默认 LLM，可替换）
@@ -559,21 +614,20 @@ unknown）。另有 `max_llm_calls` 硬上限（全量档 3、两级档 4，
 
 | 模块 | 职责 | 依赖 |
 |---|---|---|
-| `models.py` | 契约：`IntentSpec`/`SlotSpec`/`RecognitionRequest`/`RecognitionResult`/`Candidate`/`Action`，及 metadata 键常量 | 无 |
+| `models.py` | 契约：`IntentSpec`/`SlotSpec`/`RecognitionRequest`/`RecognitionResult`/`Candidate`/`SubIntentResult`/`Action`，及 metadata 键常量 | 无 |
 | `taxonomy.py` | 意图定义加载/校验/导入导出；加载期全量类型与正则校验，配置错误在此失败 | models、slots（正则检查）、normalize（槽位类型） |
 | `engine.py` | 编排六步级联管线、输入守卫、state 封印、异步超时降级、日志发射 | 下列全部组件（组合根） |
 | `context.py` | Step 0：确认/澄清答复、补槽、取消、规则逃生口、300s 同意图继承 | models、policy、slots、normalize |
-| `snapshot.py` | 单 namespace 不可变 `NamespaceSnapshot`（注册表/编译规则/分组索引/enrich 产物/schema_hash/registry_version）与原子替换、回滚历史 | models、taxonomy、state（schema_hash） |
+| `snapshot.py` | 单 namespace 不可变 `NamespaceSnapshot`（注册表/编译规则/enrich 产物/schema_hash/registry_version）与原子替换、回滚历史 | models、taxonomy、state（schema_hash） |
 | `state.py` | `SessionState` 结构/版本 + 信封（ns/schema_hash/exp/nonce）+ `StateCodec` HMAC 签名/验签 + `ReplayGuard` 协议，state 的唯一拥有者 | 无 |
 | `slots.py` | 槽位抽取（pattern/choices/类型）、校验、后端槽位 grounding、ReDoS 检查 | models、normalize |
 | `normalize.py` | 槽位类型规范化/抽取（中文数字/金额/日期时间） | 无 |
 | `policy.py` | 决策策略纯函数 + `needs_confirm()` 高风险规则唯一出处 | models、taxonomy（UNKNOWN） |
-| `groups.py` | 两级路由分组：显式 `group` + 确定性自动聚类 | models、taxonomy |
 | `importer.py` | 工具清单→意图定义草稿（group/category 透传、schema 容错） | models、taxonomy |
 | `feedback.py` | 日志回流契约：`log_sink`/`Outcome`/脱敏（默认关） | models |
 | `recognizers/base.py` | 后端协议：`Recognizer`/`AsyncRecognizer`/`FastPathRecognizer`/`Calibrator`、`StageResult`、候选归一化 | models、taxonomy |
-| `recognizers/rule.py` | 默认快通道：示例/关键词/正则打分、否定检测、分级封顶 | base、groups、slots |
-| `recognizers/llm.py` | 默认主后端：结构化输出、prompt 注入隔离、两级路由 | base、groups、slots |
+| `recognizers/rule.py` | 默认快通道：示例/关键词/正则打分、否定检测、分级封顶 | base、slots |
+| `recognizers/llm.py` | 默认主后端：结构化输出、prompt 注入隔离、单次分类 | base、slots |
 | `recognizers/plugins/` | 可选后端：embedding、决策模型、级联 | base |
 | `tools/` | 离线工具：enrich / evaluate / calibration / feedback（ADR-5） | 运行时契约 |
 | `adapters/` | 可选适配：dispatch、langgraph、wsgi、mcp；不 import 目标框架 | 运行时契约 |
@@ -623,33 +677,87 @@ GC。同 ns 的 reload/rollback 持 per-ns 写锁串行化。
 
 | 状态 | state 标志 | 含义 |
 |---|---|---|
-| 空闲 | `{}` 或只有 `last_*` | 无进行中流程；`last_intent` 标识上次执行的意图 |
+| 空闲 | `{}` 或只有 `last_*` | 无进行中流程；`last_intent`/`last_slots` 是上一已执行意图，供改口/指代继承 |
 | 补槽中 | `clarify_kind=slot_fill` + `active_intent` + `slots` + `awaiting_slot` + `attempts` | 意图已定、缺必填槽位，已追问，等用户补 |
 | 待确认 | `pending_confirm: {intent, slots, confidence}` | 高风险动作已组装，等用户点头 |
 | 待消歧 | `clarify_kind=disambiguation` + `clarify_options` | 等待明确选择，再检查所选意图的必填槽和风险 |
 | 待核实意图 | `clarify_kind=intent_confirmation` | 用户否定则终止，含糊回复继续追问 |
+| 挂起 | `suspended: {...}` | 话题切换时被挂起的补槽/确认流程，可恢复；最多携带两轮，过期丢弃 |
+| 队列中 | `queue: {...}`（独立命名空间） | 复合请求进行中：剩余子意图 + 当前项的单意图流程状态 + 已完成 id |
+
+收集/确认状态里存着起源置信度，流程完成时带回策略复查，而不是
+无条件执行。下面逐个说转移规则。
 
 ### 7.1 补槽
 
-根据已选工具的 Schema 先执行规则提取。简单回答可直接填入当前自由文本字段，
-复杂回复按需调用一次单工具填参。合并后校验必填字段和风险要求。
+意图确定但缺必填槽位 → clarify 问槽位 `prompt`，状态进入补槽中。
+下一轮上下文层先判断这句是什么：
+
+- **是槽位值**：结构化槽位（pattern/choices/typed）从句中抽取；
+  自由文本槽位在明确等待时整句捕获（"想听歌"→"晴天"是歌名）；
+  混合槽一次补齐（"客厅26度"、"成都希尔顿，明天入住" typed+自由
+  文本同句补两个槽）。补齐后回策略：高风险转 confirm，其余 execute，
+  状态转 `last_*`。
+- **是取消**：取消话术优先于自由文本填槽（"不用了，已经交了"是
+  取消，不吞成槽值）；但歌名《算了》这类被明确说成值的仍是值。
+- **是新指令**：探针（默认规则）识别出与当前意图无关的高置信度
+  新意图 → 话题切换（§7.4），原流程挂起。
+- **什么都不是**：重新追问，`attempts` +1；超过
+  `Engine(max_clarify_attempts=2)`（默认）放弃该流程，返回 fallback，
+  `metadata["abandoned_intent"]` 明示放弃了哪个意图，状态清空。
 
 ### 7.2 确认
 
-明确同意后复查参数和权限。高风险操作收到“嗯”“恩”“好”时继续确认。
+高风险意图（默认一律，§9.5）槽位齐全后 → confirm，状态进入
+待确认。下一轮：
+
+- **肯定**（"好"/"确认下单"/"订吧"/"对就这个订"等）→ execute。
+  执行前复查：意图仍在册、必填槽齐全、槽值合法——state 经过调用方
+  手，是不可信输入（§9.1）。
+- **否定/拒绝**（"算了"/"太贵了不订了"/"先别付"等）→ 取消该动作，
+  返回 fallback，`metadata["cancelled_intent"]` 明示。队列中拒绝只
+  取消当前项，其余照常（§7.6）。
+- 肯定/否定判定**针对待确认意图本身**，不是裸子串匹配："好像不要了"
+  /"可以取消吗"永不确认；"确认取消"肯定的是待确认的取消类意图，
+  对待确认的退款则是拒绝。否定标记先于肯定检查——犹豫的答复
+  （"好贵啊算了"）是"不"，不是"是"。
+- **答非所问且是明确新指令** → 话题切换，原确认流程挂起（§7.4）。
 
 ### 7.3 取消
 
-取消当前请求后清除待处理状态，返回策略配置的回退动作。
+取消词（算了/取消/不用了/不要了…）在任何进行中状态下优先：
+补槽中取消清掉补槽状态，待确认中取消即拒绝，队列中整句取消取消
+整个队列。取消的契约形状是 `intent=None` + fallback +
+`metadata["cancelled_intent"]`（被取消的意图名）——取消不是一个
+意图，不硬套。空闲状态下说取消词则按普通话语识别（通常 fallback）。
 
-### 7.4 话题切换
+### 7.4 话题切换与挂起恢复
 
-检测到明确的新意图时交给常规识别流程。需要恢复其他任务时，由宿主管理任务状态。
+进行中流程里来了一句明确的新指令（"先查天气"），不硬吞、也不丢
+原流程：原补槽/确认状态挂起到 `suspended`，新指令正常识别；
+之后用户说"好，提醒定明天9点"可恢复挂起流程，槽位不丢。挂起
+最多携带两轮（答完话题、再恢复），过期丢弃。队列中话题切换则
+放弃整个队列，并在 `metadata["dropped_queue"]` 明示放弃了哪些
+子意图——放弃也要明示，不静默。
 
-### 7.5 参数继承
+### 7.5 改口与指代
 
-同意图可在有效期内使用显式标记为 `inheritable` 的字段，当前输入优先。
-跨工具指代和执行结果的传递由宿主处理。
+已执行（`last_*`）、待确认、待澄清之后用户改口（"改成24度"/
+"换成牛肉面"/"改到后天"）：继承上一意图与槽位，只更新变更槽，
+其余槽位按名继承；高风险改口重新 confirm。指代（"就订第一家"/
+"第二个"/"把它取消"）接歧义追问与上一轮实体：序数答复选候选，
+动词候选优先于位置。LLM 后端同样拿到围栏化的上一轮意图/槽位
+上下文（§9.3），但继承的槽位由系统按名补齐，不让模型抄值。
+
+**结果实体投影**（v0.4）：「第一个」「那件羽绒服」类指代需要
+工具结果实体，但框架绝不解析原始工具返回值——宿主把可指代对象
+投影为极简结构经 `metadata={"context_entities": [{"type", "value",
+"display"}]}` 传入（type 对齐下游槽位名、value 是规范值、display
+供话术），已执行/待确认槽位自动成实体。`recent_entities` 定容
+10 条 FIFO 进签名 state，只是短期指代缓冲、不是记忆系统；
+只读映射不做业务校验（订单能否取消、库存、过期归宿主执行前
+自检）。诊断证实指代短板主要是宿主未投影（填齐 18/46 → 投影后
+38/46），不是框架机制。
 
 ### 7.6 多意图与快慢双通道（0.7.0）
 
@@ -747,10 +855,15 @@ state 要经过不可信通道时（HTTP 请求体、MCP 工具参数、前端�
 在放行瞬间消费 nonce（传剩余有效期，pending 期间无关话不提前
 消费），同一确认 state 重试第二次被拒（fallback +
 `replay_blocked`），堵双执行；低风险轮次不受影响，正常重试
-不被误伤。默认 `InMemoryReplayGuard` 是进程内 LRU，
-**多副本部署必须注入共享存储**（如 Redis `SET NX`），接口只需
-`consume(nonce, ttl) -> bool`；不配 guard 降级为仅 TTL 校验，
-文档明示。校验顺序见 §2.3。
+不被误伤。默认 `InMemoryReplayGuard` 是进程内 LRU，单次消费
+保证只在单进程内成立；**框架不保证跨进程**——多进程/多副本
+各自一份内存可重复消费同一 nonce，进程重启后已消费记录丢失、
+TTL 内的旧 state 可重放。**多副本（或需跨重启）部署必须由宿主
+注入共享存储**（如 Redis `SET NX`），接口只需
+`consume(nonce, ttl) -> bool`；或在 dispatch/工具执行层以
+idempotency key 兜底去重（INTEGRATION.md §3.2），高风险工具
+建议两者都做。不配 guard 降级为仅 TTL 校验，文档明示。
+校验顺序见 §2.3。
 
 ### 9.2 槽位 grounding（防 LLM 幻觉）
 
@@ -786,8 +899,8 @@ LLM 后端的 prompt 里，用户文本、对话历史、上一轮上下文、ta
   示例 100 字、历史每轮 500 字/总计 2000 字/最多 6 轮、上下文
   800 字）；
 - 意图只能从给定列表选，拿不准填 `unknown`，不发明新意图；
-  两级路由的第二级 prompt 明示"仅候选子集、都不匹配填 unknown"，
-  防子集硬套对抗性 unknown。
+  粗筛子集 prompt 明示"仅候选子集、明确请求但子集无匹配填
+  none_of_above"，防子集硬套对抗性 unknown。
 
 注入隔离降低的是"用户文本冒充系统指令"的风险，不保证模型永不
 被说服；真正的兜底是 §9.2 的 grounding、§9.5 的高风险确认和
@@ -811,7 +924,8 @@ execute。理由：置信度量的是"听懂没有"，不是"能不能动手"—
 因为确认问题根本没问出口）；改成默认必确认后，高风险漏确认
 三档（规则/全量 LLM/两级 LLM）均为 0（§10）。
 
-识别、补槽和消歧完成后均检查
+所有能组装出 execute 的路径——策略判定、补槽完成、复合队列、
+残余探针合成项、改口继承、队列依赖填充——统一走
 `DecisionPolicy.needs_confirm()` 这一个出处，开关一致生效，
 不存在某条路径绕过确认。预授权部署（高风险动作已在别处授权）
 可关：`DecisionPolicy(high_risk_always_confirm=False)` 回到旧的
@@ -819,7 +933,8 @@ execute。理由：置信度量的是"听懂没有"，不是"能不能动手"—
 
 其余默认防线：确认答复针对待确认意图判定、否定优先（§7.2）；
 取消优先于自由文本填槽（§7.1）；规则否定检测（"不要退款"不
-命中）；日志默认关，开启即留存用户原文，先定留存策略，可用
+命中）；残余探针强信号校验失败降级为明示追问、绝不静默 execute
+（§7.6）；日志默认关，开启即留存用户原文，先定留存策略，可用
 `mask_fn` 脱敏，掩码函数自身抛错时该字段记 `[mask-error]` 不裸奔。
 
 ## 10. 验证数字与诚实边界
@@ -874,14 +989,18 @@ execute。理由：置信度量的是"听懂没有"，不是"能不能动手"—
 
 ### 10.1 已知边界
 
-- 语言规则以中文为主。任务依赖、编排和幂等执行由宿主负责。
+- 框架语言规则（连接词、取消/确认话术、槽位规范化、残余探针）
+  绑定中文；契约与后端协议语言无关，但换语言要重写这层规则数据。
+- 残余探针只在 execute/歧义 clarify 时触发（§7.6）；条件依赖、
+  依赖解析、并行执行编排、回滚/幂等执行不做，归 Agent 规划层，
+  框架只给子意图 `id`。
 - 默认阈值未校准（§8.1）；没有标注集时，阈值和校准都只是占位。
-- LLM 后端的延迟与成本随 taxonomy 规模涨；两级路由用延迟换
-  token，延迟敏感部署可关路由或只对大 taxonomy 开。
+- LLM 后端的延迟与成本随 taxonomy 规模涨；靠粗筛 Top-K
+  收窄候选集控制 prompt 规模，没有分组路由档位。
 
 ## 11. 架构决策记录（ADR）
 
-### ADR-1（已废止）：多意图走拆分 + 队列，不走多标签分类
+### ADR-1：多意图走拆分 + 队列，不走多标签分类
 
 **决定**：复合请求先按连接词拆段（无连接词靠残余探针），每段走
 现有单意图管线，结果排队列按序推进（§7.6）。
@@ -929,7 +1048,7 @@ enrich 后纯规则单轮准确率合计 **0.515**（逐场景 0.455–0.583）�
 名、兼容别名、state 扁平镜像与旧格式升级、`metadata` 里的运行时
 开关迁移、`EngineConfig` 双通道、taxonomy 旧形状、frozen 插件。
 当前名字与格式就是唯一名字与格式：state 只有
-`{"v": 1, "context": {...}}`，taxonomy 只有
+`{"v": 1, "context": {...}, "queue": {...}?}`，taxonomy 只有
 `{"name", "version", "intents"}`，未知字段一律加载报错，
 Engine 配置只有显式关键字参数一条通道。
 
@@ -979,7 +1098,7 @@ calibration（Platt 校准）、feedback（日志回流分析）放在
 ...`），顶层没有便捷别名——这是 ADR-3 的一部分，便捷别名正是
 兼容层的入口。
 
-### ADR-6（已废止）：多意图队列保留，修队头门控而非砍队列
+### ADR-6：多意图队列保留，修队头门控而非砍队列
 
 **决定**：跨轮多意图队列留在框架内，收紧边界：队头独立门控、
 深度封顶 3、推进信号明确（§7.6）。

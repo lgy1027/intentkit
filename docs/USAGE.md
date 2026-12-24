@@ -260,7 +260,7 @@ len(taxonomy); taxonomy.names(); taxonomy.get("play_music")
 | `risk` | str | 否 | `"low"` | `low` / `medium` / `high`；`high` 默认一律 confirm（见 §4.3） |
 | `tool` | str | 否 | `None` | 指向外部工具名的引用（如 `"music.play"`）；只是指针，工具定义在外面 |
 | `rule_fast_path` | bool / str | 否 | `"exact"` | 规则快通道放行级别：`True`（full）/ `"guarded"` / `"exact"` / `False`（off），见 §9.3；写进 `metadata` 是加载错误 |
-| `group` | str | 否 | `None` | 两级路由分组（见 §4.4）；不写则自动聚类 |
+| `group` | str | 否 | `None` | 宿主分组元数据（见 §4.4）；运行时不消费 |
 | `metadata` | dict | 否 | `{}` | 自由字段（权限域、业务标签等）；框架保留键见 `META_*` 常量 |
 
 ### 4.2 槽位字段与类型
@@ -317,26 +317,13 @@ LLM 后端对 typed 槽位返回 `{"raw": 原话片段, "value": 规范化值}`�
   还是「暂停播放」?」同理。槽位也有 `display_name`，用法相同。
   建议每个意图都设。
 
-### 4.4 group 与两级路由（大 taxonomy）
+### 4.4 group 字段（宿主元数据）
 
-意图多时，扁平意图清单占每次 LLM 调用的大头（40 个意图约
-4000–6000 prompt token）。`LLMRecognizer` 默认 `routing="auto"`：
-taxonomy ≥ 16 个意图时先用一份瘦身的分组名单选组，再只带组内意图
-的完整描述 / 示例 / 槽位选意图，prompt token 约 -45%。
-
-- 分组来自意图的 `group` 字段（工具导入器透传工具清单的
-  `group` / `category`）；没写的意图按名称 / 描述 / 关键词 / 示例
-  确定性自动聚类，近义意图同组，第二级能看到边界对照；
-- 路由器拿不准时并上第二组；存疑且话里有明确动作信号（祈使说法
-  或命中关键词 / 示例）时回退全量清单 prompt；无动作信号的闲聊 /
-  域外判 unknown 直接短路，不为闲聊付全量复查的钱；
-- 对话上下文指向的意图（改口 / 指代）永远进第二级子集；
-- 小 taxonomy（< 16）不路由，走扁平路径；`routing="off"` 全关，
-  `routing="two_stage"` 强制开。路由决策写进 trace。
-
-手工设 `group` 的时机：自动聚类把近义意图拆到了不同组、或业务上
-有天然分组（工具清单自带 category）时。分组粒度以「一组内意图能
-互相做边界对照」为准，不要一组一个意图。
+`group` 字段保留为宿主分组元数据：工具导入器透传工具清单的
+`group` / `category`，taxonomy 序列化往返不变。运行时不消费
+它——没有分组路由跳、不自动聚类；分类路径是粗筛 Top-K 收窄后
+单次 LLM 精选（无粗筛则扁平清单）。宿主可拿它做自己的权限域、
+报表分组或工具清单组织。
 
 ### 4.5 设计规则（写定义时自查）
 
@@ -423,7 +410,7 @@ engine = Engine(Taxonomy.load("intents.json"),
 - 模型返回什么格式由框架的 prompt 约定，接入方不用解析、不用
   做 JSON 修复——原样返回文本即可；
 - `LLMRecognizer` 可选参数：`max_candidates=3`、
-  `routing="auto"`（§4.4）、`routing_min_intents=16`。
+  `prompt_policy_hints=""`（宿主优先级约定，拼进分类提示）。
 
 异步宿主（FastAPI / LangGraph 等事件循环）用 `recognize_async`，
 契约与同步版完全一致，只有主后端调用是真异步：
@@ -611,9 +598,15 @@ engine = Engine(taxonomy, recognizer=LLMRecognizer(chat_fn),
   `pending_confirm_ttl_seconds` 可配，`None` 关闭过期）。
   `schema_hash` 只哈希结构契约（意图名+风险+槽名/类型/必填/枚举），
   不含示例/描述——日志回流追加示例不会重置活跃会话。
-- **ReplayGuard**：默认进程内内存 LRU（`InMemoryReplayGuard`）；
-  多进程部署注入共享存储实现（接口 `consume(nonce, ttl)->bool`，
-  如 Redis SET NX + 过期）。`Engine(replay_guard=None)` 关闭防重放，
+- **ReplayGuard**：默认进程内内存 LRU（`InMemoryReplayGuard`），
+  nonce 单次消费只在**同一进程内**成立——框架不保证跨进程：
+  多进程/多副本各自一份内存，同一 nonce 可在另一副本再次消费；
+  进程重启后已消费记录丢失，重启前捕获的待确认 state 在 TTL 内
+  可重放。多进程/多副本/需跨重启部署时，宿主须注入共享存储实现
+  （接口 `consume(nonce, ttl)->bool`，如 Redis SET NX + 过期），
+  或在 dispatch/工具执行层用 idempotency key 兜底去重
+  （见 INTEGRATION.md §3.2），高风险工具建议两者都做。
+  `Engine(replay_guard=None)` 关闭防重放，
   保护降级为仅 TTL 过期——被捕获的待确认 state 在过期前可重放，
   生产慎用。只拦高危确认放行瞬间，无关话轮不提前消费 nonce。
 - state 被丢弃的排查见 §11。
@@ -650,7 +643,10 @@ taxonomy.save_json("intents.json")
 转换规则：工具名归一化 → 意图名、描述 → 意图描述、必填参数 →
 槽位（从 JSON Schema 的 type / format / enum 推断槽位类型与枚举
 别名，约束与默认值透传）、`tool` 字段引用原工具名、`group` /
-`category` 透传为路由分组。仅带默认值的必填字段自动分级为软必填。
+`category` 透传为路由分组。工具自身声明的 `risk` 优先保留；
+未声明时用 `import_tools(..., risk="low")` 的默认值，可改
+`"medium"` / `"high"`（CLI 对应 `intentkit import --risk ...`）。
+仅带默认值的必填字段自动分级为软必填。
 其余字段保留 Schema 的必填约束。畸形 schema 不
 静默丢弃：`required` 里不在 `properties` 的参数仍生成必填槽位，
 所有修复记录在 `spec.metadata[META_IMPORT_WARNINGS]`；工具名
@@ -998,8 +994,8 @@ state 被前端 / 中间层改过，验签失败整包丢弃。检查所有实�
 （§9.2）、高频意图保持 `rule_fast_path=True`、工具多时开粗筛
 （§10.5）；等槽期间默认不唤醒主后端（`probe_with_backend=False`），
 别轻易打开；`max_llm_calls` 给每轮调用数封顶；
-- 大 taxonomy（≥ 16 意图）两级路由默认开，prompt token 约
--45%；确认没被 `routing="off"` 关掉，`group` 分组合理；
+- 大 taxonomy 先上粗筛 Top-K 收窄候选集，单次 LLM 精选；
+  没有分组路由跳，`group` 只是宿主元数据（§4.4）；
 - 异步宿主用 `recognize_async` + `backend_timeout`，超时降级
 规则候选而不是挂住请求；同步路径在 `chat_fn` 客户端层设超时；
 - 模型选型：识别是结构化分类任务，小模型通常够用；用标注集

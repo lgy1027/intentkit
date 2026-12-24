@@ -9,8 +9,11 @@
 
 ### Breaking Changes
 - **新增 `Action.ESCALATE` 与 `Engine(escalate_multi=False)`**：当宿主具备慢通道规划器并显式开启 `escalate_multi=True` 时，Step 4 检测到多意图不再静默丢弃另一半，而是返回 `Action.ESCALATE` 并透传粗筛 Top-K `candidates` 供宿主慢通道编排；默认 `False` 保持现有单意图宿主兼容。四个内置适配器（`Dispatcher`、`LangGraph`、`MCPServer`、`WSGI`）同步支持 `ESCALATE`。
-- **删除模块**：移除 `intentkit.queue`（多意图队列与话题挂起栈）、`intentkit.probe`（残余扫描探针）、`intentkit.multi`（复合句拆分）。复合多意图编排交由宿主 Agent 处理（详见 [docs/MULTI-INTENT.md](docs/MULTI-INTENT.md)）。
-- **移除 `Engine(...)` 参数**：删除 `rule_keyword_direct`、`probe_with_backend`、`multi_intent`、`segment_max_parallel`、`residual_probe`；`recognize` / `recognize_async` 中的 `multi_intent` 与 `residual_probe` 保留为无操作占位参数。
+- **删除模块**：移除 `intentkit.queue`（多意图队列与话题挂起栈）、`intentkit.probe`（残余扫描探针）、`intentkit.multi`（复合句拆分）、`intentkit.groups`（分组两级路由与自动聚类）。复合多意图编排交由宿主 Agent 处理（详见 [docs/MULTI-INTENT.md](docs/MULTI-INTENT.md)）。
+- **删除分组两级路由全家**：`LLMRecognizer` 的 `routing` / `segment_routing` / `routing_chat` / `async_routing_chat` / `routing_min_intents` / `routing_fallback_confidence` 参数与两阶段路由代码、规则档 `group_narrowing` / `group_narrowing_top_groups`、`snapshot.groups` 懒聚类、`IntentGroup` 导出一并删除。分类路径不变：粗筛 Top-K 子集（无粗筛则扁平清单）单次 LLM 精选。`IntentSpec.group` 保留为宿主元数据（导入器透传、序列化往返不变），运行时不消费。
+- **删除 verbose 输出档位**：`LLMRecognizer(output_mode=...)` 与 verbose 版 `SYSTEM_PROMPT` 删除，分类固定 compact 单决策输出；解析器仍兼容模型答旧 candidates+reason 格式。
+- **删除 multi 残留字段**：`SubIntentResult.depends_on` / `pending_slots` / `status`（恒默认值、无生产者）删除，`intents` 字段保留（恰一项镜像顶层结果）；`Dispatcher.dispatch_all` 删除不可达的复合分支，行为等同 `dispatch` 多带子意图一项。`Dispatcher.dispatch` 执行前复检 `action == EXECUTE`、intent 非空、slots 为 dict，结果在 recognize 后被改过也不跑 handler。
+- **移除死参数**：删除 `Engine(...)` 的 `rule_keyword_direct`、`probe_with_backend`、`multi_intent`、`segment_max_parallel`、`residual_probe`，以及 `recognize` / `recognize_async` 中接受后被忽略的 `multi_intent` / `residual_probe` 占位参数与 `RecognitionRequest.multi_intent` 字段。
 - **精简 `SessionState`**：移除 `queue`、`suspended`、`recent_entities`、`last_turn_ts` 与歧义追问状态；保留 `pending_confirm`、`active_intent`（缺参追问）、`last_intent` 以及带 300s TTL 与同意图限定的 `inheritable_slots`（`inheritable=True`）。
 
 
@@ -22,9 +25,13 @@
 
 ### Fixed
 
+- **6 高危堵死 + 单一最终授权点**：所有路径（context/规则/粗筛/LLM/补槽/消歧）封存前过同一授权校验，authority 单调不增——非 `direct` 的 EXECUTE 一律降级（veto→fallback、needs_review→confirm、nominate→clarify），无效分数/缺必填/无接地 enum·bool 同样 fail-closed。消歧选项携带每选项 authority，veto 不进选项、needs_review 选中仍须确认；粗筛 `direct_hit` 只属于插件实际 top，被 `allowed_intents` 排除时次选降级后端评审、不继承直判；`pending_confirm` 带稳定 `confirm_id` 单次消费（重问/状态分叉只执行一次，覆盖所有风险）；插件 NaN/inf/越界分数丢弃不钳制（decision/embedding/候选归一化/`three_state`）；用户纠正赢旧值（否定提及不绑槽、「不是明天是后天」取后值、多轮补槽纠正替换冻结值、接地后端值覆盖规则旧值）；enum/bool 槽位必须有原文极性/表面形接地，幻觉值不再满足必填；rule boost 有界（LLM 候选池 ≤16，与 taxonomy 规模无关）。
+- **cascade 三态透传**：`CascadeRecognizer` 此前重建结果时丢弃 `decision`/`answers`/`slots_raw`/`multi`，引擎拿不到 restrict/direct/短路信号、退化为全量送 LLM；现逐阶段透传，`direct_hit` 立即停、`gray_zone`/`low_confidence` 继续下一阶段并透传最终结论。
+- **大 taxonomy 构建**：分组聚类已随两级路由删除，Engine 构建不再做任何聚类（此前 500 工具构建约 30s 的 O(n²) 凝聚成本随之消失）。
+- **authority 控制面 + 状态骨架（3+1）**：候选带 `authority`/`authority_reason`，policy 只封顶（只有 `direct` 可执行，显式 `nominate_only`/`needs_review`/`veto` 永不升级，后端失败只降权）；高风险确认弱应答（「嗯」）重问不执行；相对量按槽位账本 `slot_ledger` 的 base/delta/resolved 解析、无基线 clarify；`pending_confirm` 绝对过期、重问不顺延，`origin_text` 只写一次；`schema_hash` 覆盖 tool/pattern/default/枚举别名。
 - **闲聊拒识门锚点守卫**：BM25 词面零重叠不再直接判 UNKNOWN 短路——查询含宿主声明锚点字（display_name/keywords/枚举别名）时降级 low_confidence 交 LLM，实体不在示例里的短指令不再被当闲聊误杀；纯闲聊短路保留。
 
-- **执行权限模型收口（六条 P0）**：确认回复先扫否定词（「确定不要/确认错了/是的不要」不再误判 confirm 执行）；后端失败/空候选回退权限上限 clarify，失败只降权；`none_of_above` 扩容改读插件契约 `answers["expand"].tail` 并套 `min_score` 门（此前读不存在的 `expand_candidates`，内置插件下扩容实际失效）；`restrict_to` 子集 finalize 硬过滤；导入工具默认 `risk="high"` 并在 `import_warnings` 提示，宿主审核后显式降级；粗筛 `direct_hit` 信任插件三态判定，只过缺槽/高危确认门，不再被不可比的 policy 分数线拦截。
+- **执行权限模型收口（六条 P0）**：确认回复先扫否定词（「确定不要/确认错了/是的不要」不再误判 confirm 执行）；后端失败/空候选回退权限上限 clarify，失败只降权；`none_of_above` 扩容改读插件契约 `answers["expand"].tail` 并套 `min_score` 门（此前读不存在的 `expand_candidates`，内置插件下扩容实际失效）；`restrict_to` 子集 finalize 硬过滤；导入工具未声明 `risk` 时默认 `low`，可用 `import_tools(..., risk="medium"|"high")` 改整套默认值，工具自身声明的 `risk` 优先；粗筛 `direct_hit` 信任插件三态判定，只过缺槽/高危确认门，不再被不可比的 policy 分数线拦截。
 
 - 首轮数量需有参数标签、带单位的显式正则等归属依据，避免将人数填入时长。支持定向追问和明确指定的可选参数补全。
 - 多轮补槽复用单工具提取，一次回复可补多个字段。短而明确的自由文本回答跳过模型。模型返回空或报错时，简单回答可回填，复合回复不会直接整句写入。
@@ -32,6 +39,9 @@
 
 ### Added
 
+- **taxonomy 导出瘦身**：`to_dict`/`save_json`/`intentkit import` 只写非默认字段（空 examples/keywords/patterns、默认 `risk="low"`/`rule_fast_path="exact"`/槽位 `type="string"` 等一律省略，数值 0 保留）；生成账本不进文件——`imported_from_tool`（与 `tool` 重复）、`enrich_self_check`（移入 enrich/import 报告）、`enrich_boundary`（边界句已在 description）不再写入 metadata，导出时亦过滤。metadata 只留 `import_warnings`/`enriched_by` 与宿主自由扩展。
+- **enrich 覆盖与提示词可替换**：keywords 生成改覆盖优先（口语动词变体为主、至少一半须是 examples 原样子串，默认每意图 8 个），生成后从 examples 贪心挖掘口语子串补齐未覆盖说法（支持度 ≥2、跨意图串扰守卫、实体碎片不挖，报告明示）；旧示例素材 play_music 自检 0.20→0.70、control_light 0.50→0.90。生成 system prompt 可整段替换：`enrich_taxonomy(..., system_prompt=...)`（async/`sync_tools` 同名透传，空提示词报错），`intentkit import --enrich --prompt-file <文件>` 与 enrich CLI `--prompt-file`；默认仍用内置 `SYSTEM_PROMPT`，替换须保留输出 JSON 约定。
+- **`intentkit import` CLI**：工具描述 JSON（裸数组 / `{"tools": [...]}` / 单个工具对象，MCP 与 OpenAI function 形状自动识别可混排）直接导出 taxonomy JSON，不带 `-o` 打 stdout；`--risk low|medium|high` 给未声明 `risk` 的工具设默认值（默认 `low`，工具自身声明优先）；`--enrich` 连 keywords/examples 草稿一起生成（LLM 走 `INTENTKIT_LLM_*`，未设报错不写文件），schema 修复警告随报告打印。退出码 0 成功 / 1 enrich 门禁未过已写文件 / 2 用法与导入错误。
 - **闲聊短路**：粗筛返回 `UNKNOWN + DIRECT_HIT` 时引擎直接 `fallback` 跳过 Step 4 分类 LLM；活跃确认/澄清上下文、规则候选、数字证据存在时无条件跳过短路。工具数 < `retrieval_min_tools` 时漏斗仍跳过，但轻量打分照跑、只做闲聊门控。BM25 零词面重叠默认返回该信号（`unknown_direct_max_score=None` 可关）。
 - **Schema 同类型冲突守卫**：同一字面 span 被两槽争抢、后端同 raw 分配两槽时整组丢弃不盲绑；数字绑定证据改由 Schema 声明的 `SlotSpec.unit`（导入器读 `unit`/`x-unit`）提供，框架删除内置量词表与口语去噪词表（`clean_query` 只做空白/标点归一）。
 - **成本可观测**：`result.metadata["llm_calls"]` 与日志结构化字段；shadow report 新增 `llm_calls_per_turn` 与分步命中 `source_mix`。包带 `py.typed`；`examples/chat_fn_reference.py` 给 OpenAI 兼容同步/异步参考实现。

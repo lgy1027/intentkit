@@ -67,7 +67,9 @@ callable / dict。
    (格式见 [README](../README.md)「意图定义」节)。畸形 schema 的
    修复记录在 `spec.metadata["import_warnings"]`,上线前看一遍。
 3. **补齐四样**:示例说法、边界描述、槽位与缺槽追问话术(`prompt`)、
-   风险等级(`risk: "high"` 的意图一律先 confirm,见 §2.2)。
+   风险等级(导入默认 `risk="low"`,可用 `import_tools(..., risk=...)`
+   或 CLI `--risk` 改整套默认值,工具自身声明的 `risk` 优先;
+   `risk: "high"` 的意图一律先 confirm,见 §2.2)。
    工具集大(几十个)时用自动 enrichment 代替手补:
 
    ```python
@@ -240,8 +242,7 @@ else:                                        # fallback
   "intents": [{"id": "...", "text": "我想听歌", "intent": "play_music",
                "confidence": 0.93, "action": "clarify", "slots": {},
                "slots_raw": {}, "missing_slots": ["song"],
-               "clarify_question": "想听什么歌?",
-               "depends_on": null, "pending_slots": []}],
+               "clarify_question": "想听什么歌?"}],
   "source": "llm",
   "next_state": {"v": 1, "context": {"clarify_kind": "slot_fill", "active_intent": "play_music",
                  "slots": {}, "awaiting_slot": "song", "attempts": 0}},
@@ -311,30 +312,26 @@ else:                                        # fallback
   前端回传时,设 `INTENTKIT_STATE_SECRET`(§6.1),否则等于让
   调用方自己写"已确认"。
 
-### 2.4 复合请求与子意图队列
+### 2.4 复合请求
 
-一句话多个请求("查一下我的订单AB123456,顺便申请退货AB123456")
-走拆分 + 队列:`result.intents` 每段一项,顶层 `intent`/`action`
-反映队首/整体(有子项要 confirm 时顶层就是 confirm,
-`clarify_question` 只问那一件)。每项字段:
+框架不拆复合句、不排队列。一句话多个请求
+("查一下我的订单AB123456,顺便申请退货AB123456")在
+`Engine(escalate_multi=True)` 时返回 `Action.ESCALATE` 并透传
+粗筛 Top-K `candidates`,由宿主慢通道规划器编排;默认
+`escalate_multi=False` 按单意图处理。`result.intents` 恰一项,
+镜像顶层结果,字段:
 
 | 字段 | 说明 |
 |---|---|
-| `id` | 稳定 id,跨队列轮次不变——**幂等键**(§3.2) |
-| `text` | 该段原文片段 |
-| `intent` / `confidence` / `action` / `slots` / `slots_raw` / `missing_slots` / `clarify_question` | 同顶层语义,逐项分流 |
-| `depends_on` | 依赖的前置子意图 id(槽位要等前置执行结果,如"订最便宜的那班"),无依赖为 `null` |
-| `pending_slots` | 等前置结果填充的槽位名(§3.3) |
+| `id` | 稳定 id——**幂等键**(§3.2) |
+| `text` | 原文片段 |
+| `intent` / `confidence` / `action` / `slots` / `slots_raw` / `slot_sources` / `missing_slots` / `clarify_question` | 同顶层语义 |
 
-执行规则:**按顺序执行 `execute` 项,遇到第一个 `clarify`/`confirm`
-停下问用户**(队列剩余部分在 `next_state` 里,下一轮继续推进);
-`fallback` 项是明示的未办成项(`metadata["unfulfilled"]`),跳过但
-要向用户交代,不静默丢弃。高风险子意图单独确认,不打包;确认拒绝
-只取消它自己;整句取消("算了")取消整个队列;话题切换放弃队列并
-在 `metadata["dropped_queue"]` 明示。`Dispatcher.dispatch_all`
-已实现这套顺序(§4.1)。拆分防过度与残余探针的细节见
-[MULTI-INTENT.md](MULTI-INTENT.md);条件依赖("如果不下雨就订票")
-不拆,规划归你的 Agent。
+`Dispatcher.dispatch(result)` 按 action 分发,执行前复检
+`action == EXECUTE`、intent 非空、slots 为 dict——结果在
+recognize 后被改过也不会把 handler 跑起来。条件依赖
+("如果不下雨就订票")同样归你的 Agent 规划。细节见
+[MULTI-INTENT.md](MULTI-INTENT.md)。
 
 ## 3. 映射表:意图 → 工具,槽位 → 参数
 
@@ -456,13 +453,12 @@ reply = dispatcher.dispatch(result, context=session_ctx)
 
 - `clarify`/`confirm` 且设了 `clarify` handler → 走它;没设则落到
   `fallback`,再没有就抛 `LookupError`——生产环境两个都设上;
-- **只有 `execute` 且意图在 handlers 里才执行 handler**;
+- **只有 `execute` 且意图在 handlers 里才执行 handler**,
+  且分发时复检 intent 非空、slots 为 dict(结果被改过也不跑);
   `fallback`/`human` 即使带着 intent 名也绝不执行;
-- 复合请求用 `dispatch_all(result, context)`:按队列顺序执行
-  execute 项,返回 `[(sub_intent, handler_return), ...]`;
-  第一个 clarify/confirm 项交给 clarify handler 后**停止**
-  (后续项留在队列状态里);fallback 项交 fallback handler 后
-  **继续**往后。单意图时行为等同 `dispatch`。
+- `dispatch_all(result, context)` 返回
+  `[(sub_intent, handler_return)]`,行为等同 `dispatch` 多带
+  子意图一项;复合请求以 `escalate` 交宿主,不在此拆分。
 
 异步宿主(FastAPI 等)直接 `await engine.recognize_async(...)`,
 Dispatcher 本身是同步分发,handler 是协程时自己 await 返回值即可。
@@ -473,7 +469,7 @@ Dispatcher 本身是同步分发,handler 是协程时自己 await 返回值即�
 读 `state["text"]`,或 `state["messages"][-1]`(str /
 `{"content": ...}` / 带 `.content` 的对象);写回
 `intent` / `intent_confidence` / `intent_action` / `slots` /
-`intents`(子意图队列 dict 列表)/ `missing_slots` /
+`intents`(单项子意图 dict 列表)/ `missing_slots` /
 `clarify_question` / `intent_state`(即 `next_state`,靠
 checkpointer 跨轮持久化,这是你的 state 存储)。
 
@@ -728,7 +724,7 @@ def pre_llm_call(ctx):                    # 或 before_prompt_build(ctx)
   next_state,打进普通日志前先脱敏;`trace.detail` 可能含
   匹配证据,按同等级别处理。
 
-### 6.4 成本控制:快通道与两级路由
+### 6.4 成本控制:快通道与粗筛
 
 每轮成本结构:上下文轮次(补槽/确认/取消)不调模型;规则快
 通道命中的确定性指令不调模型;粗筛 direct 命中的不调模型;
@@ -746,13 +742,9 @@ def pre_llm_call(ctx):                    # 或 before_prompt_build(ctx)
   四级:full/guarded/exact/off)决定每个意图的快通道权限,
   guarded 意图分数封顶、必经 LLM 复核,不要为了省钱手动
   把串扰意图改成 full。
-- [ ] **两级路由**(大 taxonomy):`LLMRecognizer` 默认
-  `routing="auto"`,意图 ≥16 时先选组再选意图,prompt token
-  约 -45%(八场景实测,准确率差 ≤0.004);路由器拿不准自动
-  回退全量清单,不会静默窄掉答案。分组来自意图 `group`
-  字段(导入器透传工具清单的 `group`/`category`),没写则
-  自动聚类;近义意图尽量同组,第二级才能看到边界对照。
-  `routing="off"` 全关,`"two_stage"` 强制开。
+- [ ] **单次分类,不选组**:粗筛 Top-K → 单次 LLM 精选
+  (无粗筛则扁平清单)。分组两级路由已移除;`group` 字段保留
+  为宿主元数据(导入器透传 `group`/`category`),运行时不消费。
 - [ ] **话题切换探针保持默认**:等槽位时探针只用规则,不唤醒
   主后端(`probe_with_backend=True` 才开)——等一个槽位值
   不该每轮花一次模型调用。

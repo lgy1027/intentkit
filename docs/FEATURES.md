@@ -90,52 +90,31 @@ r = engine.recognize("刚买的东西不想要了，能退吗")
 - 槽位有 grounding 校验防 LLM 幻觉，用户输入有 prompt 注入隔离；
   但模型输出仍需靠评估集回归，不能只看单条演示。
 
-## 2. 两级路由（大 taxonomy 的 prompt 瘦身）（0.3.0）
-
-### 解决什么问题
+## 2. 大 taxonomy：粗筛收窄 + 单次分类（两级路由已移除）
 
 意图数涨到 40 个时，扁平的意图清单占每次 LLM 调用的大头
-（验证规模约 4000–6000 prompt token）。两级路由先用一份瘦身的
-分组名单选组，再只带组内意图的完整描述 / 示例 / 槽位选意图，
-把 prompt 压下来，同时让近义意图在第二级能看到边界对照。
+（验证规模约 4000–6000 prompt token）。现行路径是粗筛
+（BM25 / embedding / SetFit 等插件）先把候选收窄到 Top-K，
+再单次 LLM 精选；无粗筛则扁平清单单次分类。分组两级路由
+（先选组再选意图）已在瘦身中移除：粗筛已压到候选集，再选组
+只多一次调用与级联选错机会。历史同素材 A/B 中它 prompt
+token 约 -45.1%、准确率差 ≤ 0.004，代价是调用数约翻倍
+（见文末表，历史档位）。
 
-分组来自意图的 `group` 字段（工具导入器会透传工具清单的
-`group` / `category`）；没写的意图按名称 / 描述 / 关键词 / 示例
-确定性自动聚类。路由器拿不准时并上第二组；路由器判 unknown /
-低置信、或第二级 top 为 unknown / 低置信，一律回退全量清单 prompt——
-路由只可能在难例上多花一次调用，不会静默把答案窄掉。
-对话上下文指向的意图（改口 / 指代）永远进第二级子集。
-
-### 最小示例
+意图的 `group` 字段保留为宿主元数据：工具导入器透传工具
+清单的 `group` / `category`，序列化往返不变，运行时不消费、
+不自动聚类。
 
 ```python
-from intentkit import Engine, LLMRecognizer, RuleRecognizer
+from intentkit import Engine, LLMRecognizer
 
-# 默认 routing="auto":taxonomy ≥ 16 个意图时自动两级路由,
-# 小 taxonomy 走原扁平路径,契约不变,路由决策写进 trace
+# 粗筛 Top-K 子集(无粗筛则扁平清单)单次分类
 engine = Engine(taxonomy, recognizer=LLMRecognizer(chat_fn))
-
-# 强制开 / 全关
-LLMRecognizer(chat_fn, routing="two_stage")
-LLMRecognizer(chat_fn, routing="off")
-
-# 规则档可 opt-in 按组缩小全量打分范围(精确/正则命中永不窄掉)
-engine = Engine(taxonomy, recognizer=LLMRecognizer(chat_fn),
-                fast_path=RuleRecognizer(group_narrowing=True))
 ```
-
-意图定义里显式写组（可选，不写则自动聚类）：
 
 ```json
 {"name": "apply_refund", "description": "申请退款", "group": "售后"}
 ```
-
-### 适用边界 / 代价
-
-- 收益随 taxonomy 规模增长；< 16 个意图默认不路由，没有收益也没有代价。
-- 难例回退全量 prompt 时多一次调用，延迟敏感部署可 `routing="off"`，
-  或只对大 taxonomy 开。
-- 八场景验证中 prompt token 约 -45.1%、准确率差 ≤ 0.004（见文末表）。
 
 ## 3. 多轮上下文：补槽 / 改口 / 指代 / 取消 / 确认 / 话题切换（0.3.0）
 
@@ -500,7 +479,7 @@ async def main():
 
 ### 最小示例
 
-**Dispatcher**（意图 → handler，复合请求按队列顺序分发）：
+**Dispatcher**（意图 → handler，按 action 分发）：
 
 ```python
 from intentkit.adapters import Dispatcher
@@ -510,8 +489,8 @@ dispatcher = Dispatcher(
     clarify=lambda r, ctx: ask(r.clarify_question),
     fallback=lambda r, ctx: general_answer(r),
 )
-outcomes = dispatcher.dispatch_all(result)  # execute 顺序执行,
-# 第一个 clarify/confirm 停下,fallback 明示未办成并继续
+reply = dispatcher.dispatch(result)  # 只有 execute 跑 handler,
+# 分发时复检 intent 非空、slots 为 dict
 ```
 
 只有 `execute` 会跑 handler；`clarify` / `confirm` 走 clarify handler；
@@ -585,7 +564,7 @@ python3 -m intentkit.adapters.mcp --taxonomy intents.json
 | 单轮准确率（enrich 后纯规则） | 合计 0.515 |
 | 多轮剧本整段通过（LLM） | 236/320 = 73.8%（v0.4） |
 | 高风险漏确认 | 0 |
-| 两级路由 prompt token | -45.1%，准确率差 ≤ 0.004 |
+| 两级路由 prompt token（历史档位，已移除） | -45.1%，准确率差 ≤ 0.004 |
 | 日志回流样本内修复率 | 0.77–0.94 |
 
 诚实边界，写在前面：
@@ -642,9 +621,9 @@ python3 -m intentkit.adapters.mcp --taxonomy intents.json
 - **allowed_intents 白名单**：`recognize(text,
   allowed_intents=[...])`（异步同名；适配器可走
   `metadata["allowed_intents"]`）。按角色/登录态/流程阶段裁剪：
-  两级路由分组与 prompt 拼装前过滤，规则/LLM/pending 裁决/
-  残余探针/队列全覆盖，引擎末端再兜底撤销；中途降权时
-  pending confirm、队列项显式降 fallback，永不执行。
+  prompt 拼装前过滤，规则/LLM/pending 裁决全覆盖，引擎末端
+  再兜底撤销；中途降权时 pending confirm 显式降 fallback，
+  永不执行。
   未知意图名抛 `ValueError`，空列表 = 无意图可达。
 - **复合句共享实体继承**：队列推进时后项缺槽依次按同名、
   槽名族（date/start_date、city/to_city 等方向敏感族，唯一值
@@ -859,8 +838,8 @@ engine = Engine(
   槽无标记时 clarify 不覆盖——宁可多问一句，不错覆盖。
   trace 记 `slot_overwritten`。
 
-队列依赖执行**明确不做**：只输出有序子意图 +
-`depends_on`/`pending_slots` 标记，DAG 调度/结果映射/事务
+复合编排**明确不做**：`intents` 恰一项镜像顶层结果，复合
+请求以 `Action.ESCALATE` 交宿主，DAG 调度/结果映射/事务
 归 Agent 规划层（见 §4 与 [API.md](API.md) §3.4）。
 
 ### 适用边界 / 代价
@@ -898,9 +877,9 @@ engine = Engine(
 
 ## 未发布：三个通用机制（真实集成第二轮）
 
-- **LLM compact 输出**：`LLMRecognizer(output_mode="compact")`
-  为默认，分类只输出单决策 JSON，灰区延迟不再被
-  candidates+reason 长文吃掉；`"verbose"` 保留旧格式。
+- **LLM compact 输出**：分类只输出单决策 JSON，灰区延迟
+  不再被 candidates+reason 长文吃掉；模型答旧 verbose 格式
+  时解析器仍兼容。
 - **跨轮槽位继承**：`SlotSpec(inheritable=True)` 的槽位在
   同意图追问未重述时从上轮结构化快照补齐（「只看国内的」
   继承 topic），本轮新值优先，跨意图不继承。

@@ -18,8 +18,10 @@ Accepted tool shapes (mixed lists are fine):
 
 Mapping: tool name -> intent name (normalized), description -> intent
 description, required parameters -> required slots, optional parameters ->
-optional slots, ``tool`` field references the original tool name. The tool
-definition itself never enters the framework.
+optional slots, ``tool`` field references the original tool name. A
+tool-declared ``risk`` is preserved; tools without one use the
+``import_tools(..., risk=...)`` default (``"low"`` unless overridden).
+The tool definition itself never enters the framework.
 
 Malformed schemas degrade with warnings, never silently (audit #10):
 a ``required`` parameter missing from ``properties`` still becomes a
@@ -34,10 +36,18 @@ from __future__ import annotations
 import re
 from typing import Any, Iterable, Union
 
-from .models import META_IMPORT_WARNINGS, META_IMPORTED_FROM_TOOL, IntentSpec, SlotSpec
+from .models import META_IMPORT_WARNINGS, IntentSpec, SlotSpec
 from .taxonomy import Taxonomy
 
 _NON_WORD = re.compile(r"[^0-9a-zA-Z_]+")
+RISK_LEVELS = ("low", "medium", "high")
+
+
+def _validate_risk(risk: object, *, source: str) -> str:
+    if risk not in RISK_LEVELS:
+        raise ValueError(
+            f"{source} risk must be one of {RISK_LEVELS}, got {risk!r}")
+    return str(risk)
 
 
 def normalize_intent_name(tool_name: str) -> str:
@@ -120,11 +130,13 @@ def _infer_slot_type(prop: dict, enum) -> str:
     return "string"
 
 
-def _unwrap(tool: dict) -> tuple[str, str, dict, object]:
-    """Return (name, description, json_schema, group) for any
+def _unwrap(tool: dict) -> tuple[str, str, dict, object, object]:
+    """Return (name, description, json_schema, group, risk) for any
     supported shape. ``group`` (or its common alias ``category``)
     is the tool registry's own domain grouping, when it has one;
-    it becomes IntentSpec.group for two-stage routing."""
+    it becomes IntentSpec.group (host metadata, not consumed at
+    runtime). ``risk`` is
+    the tool's own declared risk level, or None when undeclared."""
     if not isinstance(tool, dict):
         raise ValueError(f"tool entry must be a dict, got {type(tool).__name__}")
     if tool.get("type") == "function" and isinstance(tool.get("function"), dict):
@@ -133,15 +145,24 @@ def _unwrap(tool: dict) -> tuple[str, str, dict, object]:
                 fn.get("parameters") or {},
                 fn.get("group", fn.get("category",
                                      tool.get("group",
-                                              tool.get("category")))))
+                                              tool.get("category")))),
+                fn.get("risk", tool.get("risk")))
     schema = tool.get("inputSchema") or tool.get("parameters") or {}
     return (tool.get("name", ""), tool.get("description", ""), schema,
-            tool.get("group", tool.get("category")))
+            tool.get("group", tool.get("category")), tool.get("risk"))
 
 
-def tool_to_intent(tool: dict) -> IntentSpec:
-    """Convert one tool definition into an intent definition draft."""
-    name, description, schema, group = _unwrap(tool)
+def tool_to_intent(tool: dict, risk: str = "low") -> IntentSpec:
+    """Convert one tool definition into an intent definition draft.
+
+    ``risk`` is the default for a tool that does not declare its own
+    ``risk``; a valid tool-declared level always wins.
+    """
+    default_risk = _validate_risk(risk, source="import")
+    name, description, schema, group, declared_risk = _unwrap(tool)
+    effective_risk = (
+        default_risk if declared_risk is None else
+        _validate_risk(declared_risk, source=f"tool {name!r}"))
     if not name or not isinstance(name, str):
         raise ValueError(f"tool entry missing a string name: {tool!r}")
     if not isinstance(description, str):
@@ -298,21 +319,16 @@ def tool_to_intent(tool: dict) -> IntentSpec:
 
     # Hard-required slots first: they drive the clarify order.
     slots.sort(key=lambda s: (not s.blocking, not s.required))
-    # Safe default (P0): an imported tool's risk is unknown, and
-    # payment/delete/send tools must not reach execute without a
-    # confirm gate just because nobody enriched the draft yet.
-    # Default high (always confirm) and warn in metadata; the
-    # host downgrades explicitly per tool after review.
-    warnings.append(
-        "risk defaulted to 'high' (always confirm); "
-        "review and downgrade low-risk tools explicitly")
-    metadata: dict[str, Any] = {META_IMPORTED_FROM_TOOL: name}
-    metadata[META_IMPORT_WARNINGS] = warnings
+    # No imported_from_tool bookkeeping: `tool=name` below already
+    # carries the source tool. Only repair warnings are metadata.
+    metadata: dict[str, Any] = {}
+    if warnings:
+        metadata[META_IMPORT_WARNINGS] = warnings
     return IntentSpec(
         name=normalize_intent_name(name),
         description=description,
         slots=slots,
-        risk="high",  # safe draft default; see warning above
+        risk=effective_risk,
         tool=name,
         group=group.strip() if isinstance(group, str) else None,
         metadata=metadata,
@@ -323,15 +339,23 @@ def import_tools(
     tools: Union[Iterable[dict], dict],
     name: str = "",
     version: str = "",
+    risk: str = "low",
 ) -> Taxonomy:
-    """Build a Taxonomy draft from a tool list (or {"tools": [...]})."""
+    """Build a Taxonomy draft from a tool list (or {"tools": [...]}).
+
+    ``risk`` (``"low"`` / ``"medium"`` / ``"high"``, default
+    ``"low"``) applies to tools that do not declare their own
+    ``risk``. Pass ``risk="high"`` when the whole imported toolset
+    should confirm before executing.
+    """
+    default_risk = _validate_risk(risk, source="import")
     if isinstance(tools, dict):
         tools = tools.get("tools") or []
     specs: list[IntentSpec] = []
     seen: dict[str, str] = {}  # normalized intent name -> original tool name
     for tool in tools:
-        spec = tool_to_intent(tool)
-        original = spec.metadata.get(META_IMPORTED_FROM_TOOL, spec.name)
+        spec = tool_to_intent(tool, risk=default_risk)
+        original = spec.tool or spec.name
         if spec.name in seen:
             raise ValueError(
                 f"tool names {seen[spec.name]!r} and {original!r} both "
@@ -346,6 +370,8 @@ def tools_to_taxonomy_dict(
     tools: Union[Iterable[dict], dict],
     name: str = "",
     version: str = "",
+    risk: str = "low",
 ) -> dict[str, Any]:
     """Same as import_tools, returning the JSON-serializable dict."""
-    return import_tools(tools, name=name, version=version).to_dict()
+    return import_tools(
+        tools, name=name, version=version, risk=risk).to_dict()

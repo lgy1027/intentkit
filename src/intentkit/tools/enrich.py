@@ -54,7 +54,8 @@ convention as the MCP adapter):
     INTENTKIT_LLM_BASE_URL=... INTENTKIT_LLM_MODEL=... \
     INTENTKIT_LLM_API_KEY=... \
     python -m intentkit.tools.enrich --tools tools.json \
-        --taxonomy intents.json --out intents.json [--sync]
+        --taxonomy intents.json --out intents.json [--sync] \
+        [--prompt-file my_prompt.txt]   # replace SYSTEM_PROMPT
 
 Exit code 0 = gate passed, 2 = gate failed (taxonomy still written
 with failing intents flagged / rule-disabled), 1 = usage/IO error.
@@ -72,18 +73,33 @@ from dataclasses import asdict, dataclass, field
 from typing import Awaitable, Callable, Iterable, Optional, Union
 
 from ..importer import import_tools
-from ..models import (
-    META_ENRICH_BOUNDARY,
-    META_ENRICH_SELF_CHECK,
-    META_ENRICHED_BY,
-    IntentSpec,
-    RecognitionRequest,
-)
+from ..models import META_ENRICHED_BY, IntentSpec, RecognitionRequest
 from ..slots import check_pattern, compile_pattern
 from ..taxonomy import Taxonomy
 
 ChatFn = Callable[[str, str], str]
 AsyncChatFn = Callable[[str, str], Awaitable[str]]
+
+
+def _resolve_system_prompt(system_prompt: Optional[str]) -> str:
+    """Host-supplied generation prompt, or the built-in default.
+    A blank override is a configuration error, never a silent
+    fall back to the default the host meant to replace."""
+    if system_prompt is None:
+        return SYSTEM_PROMPT
+    if not system_prompt.strip():
+        raise ValueError("system_prompt must not be blank")
+    return system_prompt
+
+
+def _load_prompt_file(path: str) -> str:
+    """Read a host-supplied generation prompt (--prompt-file).
+    Missing/blank file raises; callers fail before writing."""
+    with open(path, encoding="utf-8") as f:
+        text = f.read()
+    if not text.strip():
+        raise ValueError(f"prompt file {path} is blank")
+    return text
 
 SYSTEM_PROMPT = """你为意图识别框架生成规则匹配素材。给定一个意图的定义,生成:
 - examples:真实用户会怎么说就怎么写,口语化、多样化,句式彼此不同,
@@ -99,10 +115,19 @@ SYSTEM_PROMPT = """你为意图识别框架生成规则匹配素材。给定一�
   每条示例都要包含该意图的核心名词或动词短语,不要省略到只剩
   "弄一下""搞一下"这种看不出意图的说法;短说法用动词+名词
   (如"查订单""开发票"),不要只有动词或只有名词。
-- keywords:覆盖优先,两类都要给:动词+宾语短语(如"开发票"
-  "查库存""退订单")占多数;再给 1-2 个核心名词词根(如"发票"
-  "订单""物流")——用户口语里常只说名词,词根是覆盖长尾的关键,
-  即使与近义意图共用也给(串扰由框架的分级门禁处理)。
+- keywords:覆盖优先,真实说法不固定,宁多勿缺。先写 examples,
+  再从 examples 里摘 keywords:至少一半 keywords 必须是上面某条
+  example 的原样子串,保证口语说法和关键词对得上。构成:
+  * 口语动词变体占多数:同一动作用户会换着说,都要给(如放歌/
+    来首/播一首/放点,开灯/打开/开一下,关灯/关掉/关一下),
+    不要只给书面说法(播放音乐/控制灯光这类用户不会原样说的词
+    占少数,甚至可以不给);
+  * 动词+宾语短语(如"开发票""查库存""退订单");
+  * 1-2 个核心名词词根(如"发票""订单""物流")——用户口语里
+    常只说名词,词根是覆盖长尾的关键,即使与近义意图共用也给
+    (串扰由框架的分级门禁处理)。
+  keywords 要短(2-4 字为主),不要整句片段,不要带槽位值
+  (人名/地名/日期/编号/歌名等具体值不是关键词,换个值就失效)。
   不要通用词(帮我/请/一下/我要),不要跨领域泛词(东西/事情/问题);
 - slot_patterns:仅当槽位是编号/邮箱/电话/日期等结构化值时,给该槽位
   一个正则(一个捕获组),否则给空对象。正则不要过拟合到某条示例;
@@ -128,6 +153,9 @@ _GENERIC_KEYWORDS = frozenset({
     "帮我", "请", "一下", "我要", "我想", "可以", "怎么", "什么", "这个",
     "那个", "帮", "请帮", "麻烦", "看看", "查查", "弄", "搞", "做", "办",
     "处理", "操作", "进行", "需要", "想要", "给我", "帮忙",
+    # Time words ride along in every scenario's phrasing.
+    "今天", "明天", "后天", "昨天", "现在", "刚才", "马上", "立刻",
+    "怎么样", "咋样",
 })
 _PUNCT = re.compile(r"[\s，。；;！？!?、,.·…—\-_~～:：\"'“”‘’()（）\[\]【】]+")
 _STRUCTURED_HINT = re.compile(
@@ -686,7 +714,6 @@ def _apply_boundary(
     spec.description = (
         f"{base}{BOUNDARY_MARKER}{clause}" if base
         else f"{BOUNDARY_MARKER}{clause}")
-    spec.metadata[META_ENRICH_BOUNDARY] = {"neighbors": named}
     report.boundary_added = True
 
 
@@ -757,55 +784,106 @@ def suggest_conflict_boundaries(
     return suggestions
 
 
-_MINING_EDGE_STOP = set("的了给我要一下帮请麻烦看看这个那个是还有多少")
+# Edge characters that make a mined substring filler, not signal:
+# particles / pronouns / generic verbs at either end (歌吧, 帮我放,
+# 一下歌) never generalize to a new phrasing. 的 is deliberately
+# absent: 的歌/的灯-style noun phrases are exactly the colloquial
+# signal written-form keywords miss.
+_MINING_EDGE_STOP = set(
+    "了给我要一下帮请麻烦看看这个那个是还有多少"
+    "吧呢啊呀嘛哦哈么我你他她它这那就还都也把被让跟和与或")
 
 
 def _mine_keywords(
     spec: IntentSpec, taxonomy: Taxonomy, report: IntentEnrichReport,
-    max_mined: int = 3,
+    max_mined: int = 6,
 ) -> None:
-    """Deterministic coverage booster: LLM examples are diverse, so
-    LLM keywords often miss half of them (开一下发票 contains neither
-    开票 nor 开发票) and the leave-one-out gate fails everything.
-    Mine substrings shared by at least half the examples (发票, 库存)
-    as extra keywords, with the same cross-talk guards as generated
-    keywords. Mined keywords are reported, never silent."""
+    """Deterministic coverage booster: LLM examples are colloquial
+    and diverse, LLM keywords skew written-form, so the two miss
+    each other (来首陈奕迅的歌 contains neither 播放音乐 nor 歌曲;
+    卧室灯关掉吧 contains neither 开灯 nor 关灯) and the
+    leave-one-out gate fails. Real phrasing is not fixed, so
+    coverage wins: greedily mine substrings (support >= 2 examples)
+    that cover the most still-uncovered examples -- 首歌/来首/的歌,
+    客厅/打开 -- until every example a shared substring can reach
+    is covered or max_mined is hit. Same cross-talk guards as
+    generated keywords (never a substring of another intent's
+    keyword/example, never generic filler). A lone mined keyword
+    only boosts into the LLM pool (single-keyword cap), so the
+    cost of over-covering is a hint, not an execution. Mined
+    keywords are reported, never silent."""
     examples = [_norm(e) for e in spec.examples]
     if len(examples) < 3:
         return
-    need = max(2, (len(examples) + 1) // 2)
-    counts: dict[str, int] = {}
-    for ex in examples:
+    # Examples an existing keyword already reaches need no mining.
+    uncovered = {
+        i for i, ex in enumerate(examples)
+        if not any(_norm(k) and _norm(k) in ex for k in spec.keywords)
+    }
+    if not uncovered:
+        return
+    hits: dict[str, set[int]] = {}
+    for i, ex in enumerate(examples):
         seen = set()
         for size in (2, 3, 4):
-            for i in range(len(ex) - size + 1):
-                sub = ex[i:i + size]
+            for j in range(len(ex) - size + 1):
+                sub = ex[j:j + size]
                 if sub in seen or any(c.isdigit() for c in sub):
                     continue
-                if sub[0] in _MINING_EDGE_STOP or sub[-1] in _MINING_EDGE_STOP:
+                if len(sub) == 2 and sub[0] == sub[1]:
+                    continue  # reduplication filler (天天/听听)
+                if sub[0] in _MINING_EDGE_STOP \
+                        or sub[-1] in _MINING_EDGE_STOP:
                     continue
                 seen.add(sub)
         for sub in seen:
-            counts[sub] = counts.get(sub, 0) + 1
+            hits.setdefault(sub, set()).add(i)
     others = [s for s in taxonomy.all() if s.name != spec.name]
     other_keywords = [k for s in others for k in s.keywords]
     other_examples = [_norm(e) for s in others for e in s.examples]
-    candidates = sorted(
-        ((c, len(sub), sub) for sub, c in counts.items() if c >= need),
-        reverse=True)
+    candidates = {
+        sub: idxs for sub, idxs in hits.items()
+        if len(idxs) >= 2
+        and sub not in spec.keywords
+        and sub not in _GENERIC_KEYWORDS
+        # Narrower than an existing keyword = redundant; broader
+        # (首歌 vs existing 放首歌) is exactly the coverage mining
+        # exists for, so that direction stays allowed.
+        and not any(k in sub for k in spec.keywords)
+        and not any(sub in k or k in sub for k in other_keywords)
+        and not any(sub in e for e in other_examples)
+    }
+    # Anchor chars from the intent's own definition: on a gain tie,
+    # a substring sharing characters with the description/existing
+    # keywords (的歌, 来首) beats an entity fragment that merely
+    # recurs in slot values (周杰 from two singer examples).
+    anchor = set(strip_boundary(spec.description))
+    anchor.update("".join(spec.keywords))
+    if spec.display_name:
+        anchor.update(spec.display_name)
     mined: list[str] = []
-    for _count, _len, sub in candidates:
-        if len(mined) >= max_mined:
+    while uncovered and len(mined) < max_mined:
+        # Greedy set cover: most newly covered examples first,
+        # then anchor overlap, then widest support; shorter (more
+        # general) wins ties, substring itself last so the result
+        # is deterministic.
+        best = min(
+            candidates,
+            key=lambda sub: (
+                -len(candidates[sub] & uncovered),
+                -sum(c in anchor for c in sub),
+                -len(candidates[sub]),
+                len(sub), sub),
+            default=None)
+        if best is None or not (candidates[best] & uncovered):
             break
-        if sub in spec.keywords or sub in _GENERIC_KEYWORDS:
-            continue
-        if any(sub in k or k in sub for k in mined):
-            continue
-        if any(sub in k or k in sub for k in other_keywords):
-            continue
-        if any(sub in e for e in other_examples):
-            continue
-        mined.append(sub)
+        mined.append(best)
+        uncovered -= candidates[best]
+        # Substring relatives of a mined keyword add no new signal.
+        candidates = {
+            sub: idxs for sub, idxs in candidates.items()
+            if sub != best and sub not in best and best not in sub
+        }
     if mined:
         spec.keywords.extend(mined)
         report.keywords_mined = len(mined)
@@ -976,8 +1054,7 @@ def grade_rule_fast_path(
       pruned verbatim-example subset (and patterns) may fire;
     - off: no examples, or the exact subset pruned to nothing.
 
-    Mutates the taxonomy (levels, exact-tier pruning, self-check
-    metadata) and returns per-intent decisions. By default only
+    Mutates the taxonomy (levels, exact-tier pruning) and returns per-intent decisions. By default only
     LLM-enriched intents are graded, so human material is never
     demoted by a blanket call; pass intent_names to override.
     Also the re-grading entry point after parallel/chunked
@@ -1014,12 +1091,6 @@ def grade_rule_fast_path(
         spec.rule_fast_path = {
             "full": True, "off": False,
         }.get(decision.level, decision.level)
-        spec.metadata[META_ENRICH_SELF_CHECK] = {
-            "passed": passed, "total": total,
-            "crossfire": crossfire, "rate": decision.rate,
-            "gate_threshold": gate_threshold,
-            "level": decision.level,
-        }
         decisions[name] = decision
     taxonomy.touch()
     return decisions
@@ -1050,14 +1121,6 @@ def _run_gate(
             spec = taxonomy.get(name)
             if spec is not None:
                 spec.rule_fast_path = True
-                spec.metadata[META_ENRICH_SELF_CHECK] = {
-                    "passed": decision.passed,
-                    "total": decision.total,
-                    "crossfire": decision.crossfire,
-                    "rate": decision.rate,
-                    "gate_threshold": gate_threshold,
-                    "level": "full",
-                }
     for r in enriched:
         decision = decisions.get(r.intent)
         if decision is None:
@@ -1130,9 +1193,10 @@ def enrich_taxonomy(
     only_missing: bool = True,
     intents: Optional[Iterable[str]] = None,
     examples_per_intent: int = 10,
-    keywords_per_intent: int = 6,
+    keywords_per_intent: int = 8,
     gate_threshold: float = 0.8,
     disable_rule_on_gate_fail: bool = True,
+    system_prompt: Optional[str] = None,
 ) -> EnrichReport:
     """Generate examples/keywords/slot-patterns (plus a near-synonym
     boundary clause in the description) for intents that lack them
@@ -1147,12 +1211,18 @@ def enrich_taxonomy(
 
     ``chat`` is the same (system_prompt, user_prompt) -> str callable
     LLMRecognizer takes. Passing only ``async_chat`` here raises;
-    use enrich_taxonomy_async for that."""
+    use enrich_taxonomy_async for that. ``system_prompt`` replaces
+    the built-in generation prompt (``SYSTEM_PROMPT``) wholesale --
+    hosts with their own phrasing conventions supply theirs; the
+    output JSON contract in the default prompt must be preserved
+    or parsing/filtering/gating see nothing."""
     if chat is None:
         raise ValueError(
             "enrich_taxonomy needs a chat callable; "
             "for async_chat use enrich_taxonomy_async")
+    gen_prompt = _resolve_system_prompt(system_prompt)
     report = EnrichReport(gate_threshold=gate_threshold)
+    mined_targets: list[tuple[IntentSpec, IntentEnrichReport]] = []
     for spec, need_ex, need_kw in _targets(taxonomy, intents, only_missing):
         r = IntentEnrichReport(intent=spec.name)
         report.intents.append(r)
@@ -1163,7 +1233,7 @@ def enrich_taxonomy(
             spec, taxonomy, examples_per_intent, keywords_per_intent,
             need_ex, need_kw)
         try:
-            raw = chat(SYSTEM_PROMPT, prompt)
+            raw = chat(gen_prompt, prompt)
         except Exception as exc:
             r.status = "failed"
             r.warnings.append(f"chat_fn raised {type(exc).__name__}: {exc}")
@@ -1179,8 +1249,10 @@ def enrich_taxonomy(
             need_examples=need_ex, need_keywords=need_kw,
             examples_per_intent=examples_per_intent,
             keywords_per_intent=keywords_per_intent)
-        _mine_keywords(spec, taxonomy, r)
+        mined_targets.append((spec, r))
         spec.metadata[META_ENRICHED_BY] = "llm"
+    for spec, r in mined_targets:
+        _mine_keywords(spec, taxonomy, r)
     _run_gate(taxonomy, report, gate_threshold=gate_threshold,
               disable_rule_on_gate_fail=disable_rule_on_gate_fail)
     taxonomy.touch()
@@ -1195,9 +1267,10 @@ async def enrich_taxonomy_async(
     only_missing: bool = True,
     intents: Optional[Iterable[str]] = None,
     examples_per_intent: int = 10,
-    keywords_per_intent: int = 6,
+    keywords_per_intent: int = 8,
     gate_threshold: float = 0.8,
     disable_rule_on_gate_fail: bool = True,
+    system_prompt: Optional[str] = None,
 ) -> EnrichReport:
     """Async twin of enrich_taxonomy. ``async_chat`` is awaited
     directly; a sync-only ``chat`` is offloaded with to_thread so the
@@ -1205,7 +1278,9 @@ async def enrich_taxonomy_async(
     if chat is None and async_chat is None:
         raise ValueError(
             "enrich_taxonomy_async needs chat and/or async_chat")
+    gen_prompt = _resolve_system_prompt(system_prompt)
     report = EnrichReport(gate_threshold=gate_threshold)
+    mined_targets: list[tuple[IntentSpec, IntentEnrichReport]] = []
     for spec, need_ex, need_kw in _targets(taxonomy, intents, only_missing):
         r = IntentEnrichReport(intent=spec.name)
         report.intents.append(r)
@@ -1217,9 +1292,9 @@ async def enrich_taxonomy_async(
             need_ex, need_kw)
         try:
             if async_chat is not None:
-                raw = await async_chat(SYSTEM_PROMPT, prompt)
+                raw = await async_chat(gen_prompt, prompt)
             else:
-                raw = await asyncio.to_thread(chat, SYSTEM_PROMPT, prompt)
+                raw = await asyncio.to_thread(chat, gen_prompt, prompt)
         except Exception as exc:
             # CancelledError is BaseException: propagates, as it must.
             r.status = "failed"
@@ -1236,8 +1311,10 @@ async def enrich_taxonomy_async(
             need_examples=need_ex, need_keywords=need_kw,
             examples_per_intent=examples_per_intent,
             keywords_per_intent=keywords_per_intent)
-        _mine_keywords(spec, taxonomy, r)
+        mined_targets.append((spec, r))
         spec.metadata[META_ENRICHED_BY] = "llm"
+    for spec, r in mined_targets:
+        _mine_keywords(spec, taxonomy, r)
     _run_gate(taxonomy, report, gate_threshold=gate_threshold,
               disable_rule_on_gate_fail=disable_rule_on_gate_fail)
     taxonomy.touch()
@@ -1291,7 +1368,6 @@ def _sync_structure(
                 f"refreshed, enrichment kept -- re-run enrich with "
                 f"only_missing=False if phrasing changed")
             existing.description = spec.description
-            existing.metadata.pop(META_ENRICH_BOUNDARY, None)
         existing.tool = spec.tool
         existing.slots = spec.slots
     taxonomy.touch()
@@ -1306,6 +1382,7 @@ def sync_tools(
     enrich: bool = True,
     gate_threshold: float = 0.8,
     disable_rule_on_gate_fail: bool = True,
+    system_prompt: Optional[str] = None,
 ) -> SyncReport:
     """Incremental tool change: add new tools' intents (and enrich
     only those), delete removed tools' intents, leave kept intents'
@@ -1322,7 +1399,8 @@ def sync_tools(
             report.enrich = enrich_taxonomy(
                 taxonomy, chat, intents=report.added,
                 gate_threshold=gate_threshold,
-                disable_rule_on_gate_fail=disable_rule_on_gate_fail)
+                disable_rule_on_gate_fail=disable_rule_on_gate_fail,
+                system_prompt=system_prompt)
     return report
 
 
@@ -1335,6 +1413,7 @@ async def sync_tools_async(
     enrich: bool = True,
     gate_threshold: float = 0.8,
     disable_rule_on_gate_fail: bool = True,
+    system_prompt: Optional[str] = None,
 ) -> SyncReport:
     """Async twin of sync_tools."""
     report = _sync_structure(taxonomy, tools)
@@ -1347,7 +1426,8 @@ async def sync_tools_async(
             report.enrich = await enrich_taxonomy_async(
                 taxonomy, chat, async_chat=async_chat,
                 intents=report.added, gate_threshold=gate_threshold,
-                disable_rule_on_gate_fail=disable_rule_on_gate_fail)
+                disable_rule_on_gate_fail=disable_rule_on_gate_fail,
+                system_prompt=system_prompt)
     return report
 
 
@@ -1407,6 +1487,10 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("--keep-rule-on-gate-fail", action="store_true",
                         help="do not grade/demote rule fast path for "
                              "gate-failing intents (keep full)")
+    parser.add_argument("--prompt-file",
+                        help="replace the built-in generation system "
+                             "prompt with this file's contents "
+                             "(must keep the output JSON contract)")
     args = parser.parse_args(argv)
 
     chat = _env_chat()
@@ -1416,6 +1500,8 @@ def main(argv: Optional[list[str]] = None) -> int:
               "endpoint", file=sys.stderr)
         return 1
     try:
+        system_prompt = (_load_prompt_file(args.prompt_file)
+                         if args.prompt_file else None)
         tools = None
         if args.tools:
             with open(args.tools, encoding="utf-8") as f:
@@ -1434,14 +1520,16 @@ def main(argv: Optional[list[str]] = None) -> int:
             report = sync_tools(
                 taxonomy, tools, chat,
                 gate_threshold=args.gate_threshold,
-                disable_rule_on_gate_fail=not args.keep_rule_on_gate_fail)
+                disable_rule_on_gate_fail=not args.keep_rule_on_gate_fail,
+                system_prompt=system_prompt)
             print(report.summary())
             gate_ok = report.enrich.gate_passed if report.enrich else True
         else:
             enrich_report = enrich_taxonomy(
                 taxonomy, chat, only_missing=not args.force,
                 gate_threshold=args.gate_threshold,
-                disable_rule_on_gate_fail=not args.keep_rule_on_gate_fail)
+                disable_rule_on_gate_fail=not args.keep_rule_on_gate_fail,
+                system_prompt=system_prompt)
             print(enrich_report.summary())
             gate_ok = enrich_report.gate_passed
         taxonomy.save_json(args.out)

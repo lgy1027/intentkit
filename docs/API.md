@@ -111,14 +111,17 @@ while True:
 ```python
 from intentkit import Taxonomy, import_tools
 
-taxonomy = import_tools(tools, name="", version="")  # MCP/OpenAI/plain 三种工具形状可混排
+taxonomy = import_tools(tools, name="", version="", risk="low")  # MCP/OpenAI/plain 三种工具形状可混排
 taxonomy = Taxonomy.load("intents.json")             # 或 from_dict({...})
 taxonomy.get("play_music"); taxonomy.names(); len(taxonomy)
 ```
 
 导入映射：工具名归一化为意图名（`music.play` → `music_play`），
 `required` 参数 → 必填槽，枚举/类型/约束透传，`tool` 保留原名。
-产物是骨架：`risk` 默认 `"high"`（一律 confirm，`import_warnings` 有提示），人工审核后把低危工具降级，再补示例/关键词
+产物是骨架：工具自身声明的 `risk` 优先保留，未声明的工具使用
+`import_tools(..., risk=...)`，可取 `"low"` / `"medium"` / `"high"`，
+默认 `"low"`；整套工具都需执行前确认时传 `risk="high"`，个别高危
+工具则在工具定义里声明或导入后改 `spec.risk`。再补示例/关键词
 （原地改后调 `taxonomy.touch()`）。畸形 schema 逐项修复并记入
 `spec.metadata["import_warnings"]`，不静默。
 
@@ -169,7 +172,7 @@ result = await engine.recognize_async(text, state=None, timeout=None, ...)
 | `slots` / `missing_slots` | 规范化参数 / 缺失的硬必填槽 |
 | `clarify_question` | clarify/confirm 时问用户的话 |
 | `confidence` / `candidates` | 置信度 / 候选排名（各后端分数不可比） |
-| `intents` | 子意图队列，单意图恰一项（§3.4） |
+| `intents` | 恰一项，镜像顶层结果（复合请求走 `escalate` 交宿主） |
 | `next_state` | 存回会话，下一轮原样传回 |
 | `slot_sources` | 每槽来源（rule/entity/llm/user_clarify）与原文位置 |
 | `trace` / `metadata` | 每步 stage/detail/耗时；`log_id`、`llm_calls` 等 |
@@ -205,7 +208,38 @@ result = await engine.recognize_async(text, state=None, timeout=None, ...)
 
 ---
 
-### 3.6 离线 lint（工具定义体检）
+### 3.6 离线 import（工具描述导出意图定义）
+
+```bash
+intentkit import tools.json -o taxonomy.json
+intentkit import tools.json --risk high -o taxonomy.json # 未声明 risk 的工具默认 high
+intentkit import tools.json --enrich -o taxonomy.json   # 连 keywords/examples 草稿一起生成
+intentkit import tools.json --enrich --prompt-file p.txt -o taxonomy.json # 换自己的生成提示词
+intentkit import tools.json > taxonomy.json             # 不带 -o：taxonomy 打 stdout，报告走 stderr
+```
+
+输入是已有工具描述 JSON，格式自动识别：裸工具数组、
+`{"tools": [...]}` 包装（MCP `tools/list` 形状）、或单个工具对象；
+每个工具可为 MCP（`inputSchema`）/ OpenAI function / plain
+（`parameters`）形状，可混排。产物即 §3.1 的导入骨架：
+`--risk low|medium|high` 给未声明 `risk` 的工具设默认值，默认
+`low`，工具自身声明的 `risk` 优先；schema 修复警告打印在报告里并
+保留在 `metadata.import_warnings`。`--name` / `--version` 写入产物。
+`--enrich` 额外跑 `enrich_taxonomy` 生成 keywords/examples 草稿，
+LLM 端点走 `INTENTKIT_LLM_*` 环境变量，未设则直接报错不写文件
+（不静默降级成骨架）。生成提示词有内置默认
+（`intentkit.tools.enrich.SYSTEM_PROMPT`），宿主可整段替换：
+CLI 用 `--prompt-file <文件>`（仅与 `--enrich` 一起用，文件缺失/
+为空直接报错），Python API 用
+`enrich_taxonomy(..., system_prompt="...")`（`sync_tools` 同名
+参数透传）；替换时须保留默认提示词的输出 JSON 约定，否则解析/
+过滤/门禁无素材可处理。keywords 生成口径为覆盖优先：口语动词
+变体为主、至少一半须是 examples 的原样子串；生成后框架再从
+examples 贪心挖掘口语子串补齐覆盖（报告 `mined_kw` 明示）。
+`--out` 与输入同文件会被拒绝。
+退出码：成功 0 / enrich 门禁未过但已写文件 1 / 用法、IO、导入错误 2。
+
+### 3.7 离线 lint（工具定义体检）
 
 ```python
 from intentkit.tools import lint_taxonomy
@@ -223,7 +257,7 @@ intentkit lint taxonomy.json [--threshold 0.6] [--top 15] [--json]
 规则正则交叉实测（A 的示例命中 B 的正则、共用同一条正则）。
 离线工具，零运行时开销；有警告时 CLI 退出码为 1。
 
-### 3.7 离线 shadow 体检（切流判定）
+### 3.8 离线 shadow 体检（切流判定）
 
 ```python
 from intentkit.tools import summarize_shadow_logs
@@ -246,7 +280,7 @@ intentkit report logs.jsonl [logs.jsonl.1 ...] \
 `AsyncJsonlLogSink(path, max_bytes=32MiB, backups=5)` 自动轮转，
 丢弃计数看 `sink.dropped_count`（溢出/写失败打 warning）。
 
-### 3.8 离线 eval 验收（准确率契约门禁）
+### 3.9 离线 eval 验收（准确率契约门禁）
 
 ```python
 from intentkit.tools import run_gate
@@ -308,29 +342,25 @@ DecisionPolicy(execute_threshold=0.75, clarify_threshold=0.45,
 
 ```python
 RuleRecognizer(accept_confidence=0.90, accept_margin=0.08,
-               group_narrowing=False, group_narrowing_top_groups=3)
-LLMRecognizer(chat=None, async_chat=None, max_candidates=3,
-              routing="auto", routing_min_intents=16,
-              routing_fallback_confidence=0.55,
-              segment_routing=None, routing_chat=None, async_routing_chat=None,
-              prompt_policy_hints="", output_mode="compact")
+               keyword_direct=False)
+LLMRecognizer(chat=None, max_candidates=3, async_chat=None,
+              prompt_policy_hints="")
 ```
 
-`LLMRecognizer` 至少给 `chat` / `async_chat` 之一；`routing="auto"`
-在意图 ≥16 时两级分组路由。模型输出按不可信输入逐字段校验；
+`LLMRecognizer` 至少给 `chat` / `async_chat` 之一；走粗筛
+Top-K 子集（无粗筛则扁平清单）单次分类，没有分组路由跳。
+模型输出按不可信输入逐字段校验；
 窄子集下模型可答 `none_of_above`（明确请求但子集无匹配），
 触发扩容或全量回退，永不作为结果 intent 泄漏。
 `prompt_policy_hints` 是宿主注入的优先级约定（如「查询类优先于
-办理类」），拼进分类/路由/pending 裁决的系统提示；框架提示词
+办理类」），拼进分类/pending 裁决的系统提示；框架提示词
 本身不含业务域先验，默认空。
-`output_mode="compact"`（默认）只要求模型输出单决策
-`{"intent","confidence","slots"}`，输出 token 大幅减少；
-`"verbose"` 保留 candidates+reason 旧格式供调试/评估。
-两种档位 `StageResult` 契约一致，compact 候选 evidence 为空。
-注意行为差异：compact 只产出单个候选，而
-`policy.is_ambiguous` 对单候选返回 `False`，所以 compact 下
-LLM 路径不再触发 margin 模糊澄清（「你是想 A 还是 B」）——
-近距二选一的澄清只剩 verbose 档位（及规则/粗筛多候选路径）。
+分类只要求模型输出单决策 `{"intent","confidence","slots"}`，
+输出 token 大幅减少；候选 evidence 为空。模型若答旧
+candidates+reason 格式，解析器仍兼容。注意：单候选下
+`policy.is_ambiguous` 返回 `False`，LLM 路径不触发 margin
+模糊澄清（「你是想 A 还是 B」）——近距二选一的澄清只剩
+规则/粗筛多候选路径。
 
 ---
 
@@ -393,7 +423,32 @@ SetFitRecognizer(artifact_dir, top_k=8, threads=1)                    # §6.1
 CascadeRecognizer(stages=[Stage(recognizer, accept_confidence, accept_margin)])
 ```
 
-默认阈值是各自标定点，换向量器/模型必须重标定。
+默认阈值是各自标定点，换向量器/模型必须重标定。`CascadeRecognizer`
+透传每阶段的三态 `decision`/`answers`（含 expand 尾巴）/`slots_raw`/`multi`：
+阶段报 `direct_hit` 立即停并透传（不再用原始分二次判定），
+`gray_zone`/`low_confidence` 继续下一阶段、最终透传最后一个三态结论；
+无三态的普通阶段沿用 `accept_confidence`/`accept_margin`。
+
+候选带执行权限 `Candidate.authority`（`direct` / `nominate_only` /
+`needs_review` / `veto`，`None`=未声明）与 `authority_reason`。
+policy 只封顶：只有 `direct` 可执行（仍过缺槽/高风险确认门），
+`nominate_only`/未声明至多 clarify，`needs_review` 先 confirm，
+`veto` 落 fallback；confidence 只在同一权限层内排序、不跨层升权，
+后端失败只降权。`direct` 由内置 LLM、规则 `accepts()`、粗筛
+`direct_hit`、用户确认，或宿主把识别器装为主后端时盖章；
+识别器显式声明的 `nominate_only`/`needs_review`/`veto` 永不被引擎升级。
+所有路径封存前过单一最终授权校验：非 `direct` 的 EXECUTE
+一律降级，authority 在管线变换中单调不增（消歧选项携带各自
+authority，veto 不进选项、needs_review 选中仍须 confirm）；
+粗筛 `direct_hit` 只属于插件实际 top，被排除时次选降级评审；
+`pending_confirm` 带稳定 `confirm_id` 单次消费，重问/分叉只
+执行一次；NaN/inf/越界分数丢弃不钳制；enum/bool 必填槽位须
+有原文接地；用户纠正值赢规则/旧状态值；rule boost 后 LLM
+候选池 ≤16。
+多轮状态新增最小槽位账本 `slot_ledger`（value/evidence/source/status，
+相对量另记 base/delta/resolved）：「再加两个人」按账本基线解析，
+无基线则 clarify 不把增量当绝对值；高风险确认弱应答（「嗯」）只重问不执行，
+`pending_confirm` 带绝对过期时间、重问不顺延，`origin_text` 只写一次。
 
 ---
 
@@ -492,7 +547,7 @@ engine.report_outcome(Outcome.USER_CORRECTED, turn_id=result.turn_id,
 | `risk` | `"low"` | `low`/`medium`/`high`；high 默认一律 confirm |
 | `tool` | `None` | 外部工具名指针 |
 | `rule_fast_path` | `"exact"` | `full`/`guarded`/`exact`/`off` |
-| `group` | `None` | 两级路由分组；`None` 自动聚类 |
+| `group` | `None` | 宿主分组元数据；运行时不消费（导入器透传、序列化往返不变） |
 | `metadata` | `{}` | 自由字段 |
 
 `SlotSpec`：

@@ -86,8 +86,9 @@ Chinese; this README mirrors the Chinese one.
   routed the way it did; `intentkit report` turns shadow reflux logs
   into a cutover verdict (PASS / FAIL / insufficient data). All
   offline/formatting only, zero runtime cost.
-- **Large-taxonomy slimming**: intent-group two-stage routing cuts LLM
-  prompt tokens by ~45%.
+- **Large-taxonomy slimming**: coarse Top-K narrowing before one LLM
+  call; no group-router hop. `IntentSpec.group` is host metadata
+  only and is never consumed at runtime.
 - **Multi-tenancy & hot reload**: namespace hard isolation plus
   `allowed_intents` allowlist trimming; the registry is an immutable
   snapshot, `reload` builds and validates off to the side and swaps
@@ -176,7 +177,9 @@ reference. Changing scenarios means changing the file.
 
 When tools change, only the taxonomy data layer needs regeneration:
 `import_tools(tools)` turns an MCP/OpenAI-style tool registry into
-intent drafts, `enrich_taxonomy(taxonomy, chat_fn)` auto-generates
+intent drafts (a tool-declared `risk` wins; undeclared tools default
+to `low`, overridable with `import_tools(..., risk="medium"|"high")`
+or CLI `--risk`), `enrich_taxonomy(taxonomy, chat_fn)` auto-generates
 examples/keywords/boundary notes with cross-checks and a graded gate
 (full / guarded / exact / off), and the LLM backend works from
 descriptions immediately. Production logs feed back through
@@ -199,7 +202,7 @@ Full report: [docs/VALIDATION-8-SCENARIOS.md](docs/VALIDATION-8-SCENARIOS.md)
 | Single-turn accuracy (rules only, after enrich) | 0.385–0.498 (0.515 overall) |
 | Multi-turn dialogues fully passing (LLM) | 236/320 = 73.8% (v0.4; was 65/320 before fixes) |
 | High-risk missed confirmations | 0 (all tiers) |
-| Two-stage routing prompt tokens | −45.1%, accuracy delta ≤ 0.004 |
+| Two-stage routing prompt tokens (historical tier, removed) | −45.1%, accuracy delta ≤ 0.004 |
 | Feedback-loop in-sample repair rate | 0.77–0.94 |
 
 Cascade acceptance (v0.5.0, synthetic set, bge + deepseek-flash):

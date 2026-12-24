@@ -20,6 +20,7 @@
 - `intentkit.queue` (multi-intent execution queue & topic suspend stack)
 - `intentkit.probe` (residual probe loop)
 - `intentkit.multi` (compound sentence splitting)
+- `intentkit.groups` (intent-group two-stage routing & auto-clustering)
 
 ## `Engine(...)` & `Action` Breaking Changes
 Removed constructor parameters (`Engine.__init__`):
@@ -35,7 +36,14 @@ Added constructor option:
 Added `Action` enum member:
 - `Action.ESCALATE = "escalate"` — all built-in adapters (`Dispatcher`, `LangGraph`, `MCPServer`, `WSGI`) support it.
 
-`multi_intent` and `residual_probe` on `Engine.recognize(...)` and `Engine.recognize_async(...)` remain accepted as deprecated no-op keyword arguments and are ignored.
+`multi_intent` and `residual_probe` are also removed from `Engine.recognize(...)` / `Engine.recognize_async(...)` (they were accepted and ignored), as is the `RecognitionRequest.multi_intent` field.
+
+Also removed:
+
+- `LLMRecognizer` parameters `routing`, `segment_routing`, `routing_chat`, `async_routing_chat`, `routing_min_intents`, `routing_fallback_confidence` and the two-stage group-routing path. Classification is one LLM call over the coarse Top-K subset (or the flat list). `IntentSpec.group` stays as host metadata (importer pass-through, serialization round-trip unchanged) and is never consumed at runtime; `snapshot.groups` and the `IntentGroup` export are gone.
+- `RuleRecognizer` parameters `group_narrowing` / `group_narrowing_top_groups`; the rule stage scores every intent.
+- `LLMRecognizer(output_mode=...)` and the verbose `SYSTEM_PROMPT`; classification always asks for the compact single-decision JSON. The parser still accepts the legacy verbose candidates shape.
+- `SubIntentResult.depends_on` / `pending_slots` / `status` (always default, no producer). `RecognitionResult.intents` stays, exactly one entry mirroring the top-level outcome. `Dispatcher.dispatch_all` no longer splits compound results; `Dispatcher.dispatch` re-checks `action == EXECUTE`, non-empty intent and dict `slots` before running a handler.
 
 ## `SessionState` (`v=1`) Changes
 - Removed `queue`, `suspended`, `recent_entities`, `last_turn_ts`, and `pending_clarify` ambiguity-disambiguation state.

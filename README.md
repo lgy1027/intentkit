@@ -54,7 +54,7 @@ GLiNER 灰区消歧实测淘汰(CPU 延迟约 7s、增量内存约 734MB,
   规则正则串扰;`result.explain()` 四行看清一句话为什么这么分流;
   `intentkit report` 把 shadow 回流日志算成切流判定
   (PASS / FAIL / 数据不足);都是离线/纯格式化,零运行时开销;
-- **大 taxonomy 瘦身**:意图分组两级路由,prompt token 约 -45%;
+- **大 taxonomy 瘦身**:粗筛 Top-K 收窄后单次 LLM 精选,不先选组多花一次调用;
 - **多租户与热更新**:namespace 硬隔离 + `allowed_intents`
   白名单裁剪;注册表是不可变快照,`reload` 旁路构建校验后
   原子替换(在飞请求不撕裂、读无锁),保留最近 5 个快照可
@@ -275,21 +275,11 @@ integer / money / date / time / datetime / enum / boolean)。
 后端选型:规则(确定性指令)/ LLM(默认,冷启动零数据)/ embedding、
 决策模型、微调小分类器(可选插件,见下)。级联是可选组合,不是默认。
 
-**两级路由(大 taxonomy 的 prompt 瘦身)**:40 个意图时,扁平意图
-清单占每次 LLM 调用的大头(验证规模约 4000-6000 prompt token)。
-`LLMRecognizer` 默认 `routing="auto"`:taxonomy ≥16 个意图时先用
-一份瘦身的分组名单选组,再只带组内意图的完整描述/示例/槽位选
-意图;分组来自意图的 `group` 字段(工具导入器透传工具清单的
-`group`/`category`),没写的意图按名称/描述/关键词/示例确定性
-自动聚类(`resolve_groups`,近义意图同组,第二级能看到边界对照)。
-路由器拿不准时并上第二组;路由器判 unknown/低置信、或第二级
-top 为 unknown/低置信,一律回退全量清单 prompt——路由只可能在
-难例上多花一次调用,不会静默把答案窄掉。对话上下文指向的意图
-(改口/指代)永远进第二级子集。小 taxonomy(<16,含三个 10 意图
-参照场景)不路由,走原扁平路径;`routing="off"` 全关,
-`routing="two_stage"` 强制开。契约不变,路由决策写进 trace。
-规则档可 opt-in `RuleRecognizer(group_narrowing=True)` 按组缩小
-全量打分范围(精确/正则命中永不窄掉),默认关。
+**单次分类,不选组**:默认路径是粗筛 Top-K 收窄后单次 LLM
+精选。分组两级路由已移除——粗筛已压到候选集,再选组只多一次
+调用和级联选错的机会。意图的 `group` 字段保留为宿主元数据
+(工具导入器透传工具清单的 `group`/`category`,序列化往返
+不变),运行时不消费、不自动聚类。规则档对全部意图打分。
 
 **置信度校准**:各后端分数不是同一个量(规则分、余弦、LLM 自报),
 原始分数不能直接当概率用。`intentkit.tools.calibration` 提供 Platt 校准:
@@ -378,7 +368,9 @@ gold 意图误写成字符串 `"unknown"` 会被归一为 null 并在
 `import_tools(tools)` 把外部工具注册表(MCP 风格 `inputSchema` 与
 OpenAI function 风格都吃)转成意图定义草稿——工具名→意图名、
 描述→意图描述、必填参数→槽位、`tool` 字段引用原工具名——再人工补
-示例/关键词/风险。畸形 schema 不静默丢弃:`required` 里不在
+示例/关键词。工具自身声明的 `risk` 优先保留,未声明时默认 `low`,
+可用 `import_tools(..., risk="medium"|"high")` 或 CLI `--risk` 改
+整套默认值。畸形 schema 不静默丢弃:`required` 里不在
 `properties` 的参数仍生成必填槽位,布尔/非对象 schema 容错处理,
 所有修复记录在 `spec.metadata[META_IMPORT_WARNINGS]`;工具名归一化
 碰撞或归一化为保留名 `unknown`/空时报错并指出原始工具名。完整流程见
@@ -535,7 +527,7 @@ print(apply_enrich_candidates(taxonomy, enrich_candidates(rows)).to_dict())
 | 单轮准确率(enrich 后纯规则) | 0.385–0.498,合计 0.515 |
 | 多轮剧本整段通过(LLM) | 236/320 = 73.8%(gold 口径修正+多轮修复后;修复前 65/320) |
 | 高风险漏确认 | 0(三档均为 0) |
-| 两级路由 prompt token | -45.1%,准确率差 ≤0.004 |
+| 两级路由 prompt token(历史档位,已移除) | -45.1%,准确率差 ≤0.004 |
 | 日志回流样本内修复率 | 0.77–0.94 |
 
 出处:deepseek-flash,temperature 0,2026-12-13 建集、
@@ -571,12 +563,12 @@ print(apply_enrich_candidates(taxonomy, enrich_candidates(rows)).to_dict())
 - **高风险拦截 76.6% → 92.2%,误执行 0**:FC 靠提示自觉确认
   (64 条高风险中 1 条被直接执行),intentkit 确认是协议层
   确定性门控;
-- **两级路由省 token**:优化后复跑总 token/请求 2,383 vs
-  FC 7,390,严格准确率 0.953 不降;
+- **两级路由省 token(历史档位,已移除)**:优化后复跑总
+  token/请求 2,383 vs FC 7,390,严格准确率 0.953 不降;
 - **延迟账本(P95 优化后复跑)**:全量档 P50 1.67s /
   P95 **2.88s**(FC 2.94s,0.93 调用/请求);两级路由
-  P50 2.77s / P95 **3.97s**(1.73 调用/请求)。延迟敏感选
-  全量档,成本敏感选两级路由——明确取舍,不是免费午餐。
+  P50 2.77s / P95 **3.97s**(1.73 调用/请求)。两级路由
+  已在瘦身中移除,现行路径即全量/粗筛单次分类。
   尾延迟诊断与优化验收见
   [docs/P95-DIAGNOSIS.md](https://github.com/lgy1027/intentkit/blob/main/docs/P95-DIAGNOSIS.md)。
 
@@ -640,7 +632,6 @@ FC 组没有;合成说法、单模型单次运行,数字是量级参考。
                  ├─ state.py      SessionState v1 + 信封/HMAC/ReplayGuard
                  ├─ slots.py      槽位抽取/校验/grounding
                  ├─ policy.py     决策策略(纯函数)
-                 ├─ groups.py     路由分组(group 字段/自动聚类)
                  ├─ fast_path     FastPathRecognizer 协议
                  │                (默认 RuleRecognizer,可注入/可禁用)
                  ├─ recognizer    Recognizer 协议(默认 LLM,可替换)
@@ -669,7 +660,6 @@ src/intentkit/
   slots.py        槽位抽取/校验/grounding
   normalize.py    槽位类型规范化/抽取(中文数字/金额/日期时间)
   importer.py     工具清单→意图定义草稿(group/category 透传)
-  groups.py       两级路由分组:显式 group + 确定性自动聚类
   recognizers/    base.py 协议 / rule.py / llm.py;plugins/(可选后端)
   feedback.py     日志回流契约:log_sink/Outcome/脱敏(默认关)
   tools/          离线工具:enrich / evaluate / calibration / feedback
@@ -722,7 +712,7 @@ deprecated 名字:新项目,当前名字与格式就是唯一名字与格式。
 
 - [docs/DESIGN.md](https://github.com/lgy1027/intentkit/blob/main/docs/DESIGN.md) — 设计文档:定位、契约、定义格式、状态机、安全边界、ADR
 - [docs/PIPELINE.md](https://github.com/lgy1027/intentkit/blob/main/docs/PIPELINE.md) — 六步级联流水线定稿、SetFit/GLiNER 实测与落地验收
-- [docs/FEATURES.md](https://github.com/lgy1027/intentkit/blob/main/docs/FEATURES.md) — 新特性:双后端、两级路由、多轮、多意图、enrich、回流、校准、异步、适配器
+- [docs/FEATURES.md](https://github.com/lgy1027/intentkit/blob/main/docs/FEATURES.md) — 新特性:双后端、多轮、多意图、enrich、回流、校准、异步、适配器
 - [docs/INTEGRATION.md](https://github.com/lgy1027/intentkit/blob/main/docs/INTEGRATION.md) — 对接说明:映射表、四种集成形态、Hermes/OpenClaw、生产清单
 - [docs/DESIGN-v1.md](https://github.com/lgy1027/intentkit/blob/main/docs/DESIGN-v1.md) — 设计 v1:契约、定义格式、流程、里程碑
 - [docs/USAGE.md](https://github.com/lgy1027/intentkit/blob/main/docs/USAGE.md) — 使用说明:安装、定义意图、装配、action 处理、换工具、评估回流、FAQ

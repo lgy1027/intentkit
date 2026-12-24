@@ -286,9 +286,9 @@ Step 1 direct 精度 0.956；切 active 前应先 shadow 跑真实
   clarify 问哪个、什么都不覆盖；点名（「结束日期改成后天」）
   只覆盖该槽。trace 记 `slot_overwritten 槽: 旧 -> 新`，
   来源记 `user_clarify` + raw_span。
-- **队列依赖不做**：框架只输出有序结构化子意图 +
-  `depends_on`/`pending_slots` 标记与未解析占位；依赖解析、
-  DAG 调度、结果映射、事务/回滚归 Agent 规划层。理由同
+- **复合编排不做**：`intents` 恰一项镜像顶层结果，复合请求
+  以 `Action.ESCALATE` 交宿主；依赖解析、DAG 调度、结果映射、
+  事务/回滚归 Agent 规划层。理由同
   「明确不做」的复杂多轮 DAG——意图识别框架不长成编排器。
 
 验收：扩容四路径（扩成功/ Rank6 未达阈值/ ≤5 不扩/二次

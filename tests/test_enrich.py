@@ -59,9 +59,6 @@ def fake_chat(system, user):
 class EnrichNewToolsTest(unittest.TestCase):
     def test_rule_fast_path_dead_before_alive_after(self):
         tax = import_tools([INVOICE_TOOL, INVENTORY_TOOL], name="new")
-        # Imported tools default risk="high"; host review downgrades.
-        for spec in tax.all():
-            spec.risk = "low"
         engine = Engine(tax)
         self.assertIsNone(engine.recognize("帮我开张三百块的发票").intent)
         self.assertIsNone(engine.recognize("查一下 SKU123 的库存").intent)
@@ -364,6 +361,129 @@ class CliTest(unittest.TestCase):
             self.assertTrue(tax.get("create_invoice").examples)
             r = Engine(tax).recognize("查一下 SKU123 的库存")
             self.assertEqual(r.intent, "query_inventory")
+
+
+class ColloquialMiningTest(unittest.TestCase):
+    """Real phrasing is not fixed: written-form LLM keywords miss
+    colloquial examples (the 2026-12-23 import example scored
+    play_music 0.20 / control_light 0.50). Greedy mining from the
+    examples themselves must recover most of the coverage without
+    mining entity fragments."""
+
+    MATERIAL = {
+        "play_music": {
+            "examples": ["放首歌", "播首歌", "帮我放一下歌吧",
+                         "那个，给我来首周杰伦的", "麻烦播一首歌吧",
+                         "放点音乐听听", "放一下青花瓷",
+                         "来首陈奕迅的歌", "放首周杰仑的歌",
+                         "怎么还不放歌啊，快点"],
+            "keywords": ["放首歌", "播歌曲", "播放音乐", "放一下歌",
+                         "歌曲", "歌手"],
+            "slot_patterns": {},
+        },
+        "control_light": {
+            "examples": ["开灯", "关灯", "调亮度",
+                         "帮我开一下客厅的灯吧", "卧室灯关掉吧",
+                         "那个厨房灯打开一下",
+                         "把客厅灯打开，亮度调到70%",
+                         "主卧灯开一下，亮度调到50%",
+                         "帮我把客厅等打开",
+                         "客厅灯还没开吗，快点帮我打开吧"],
+            "keywords": ["开灯", "关灯", "调亮度", "控制灯光", "亮度"],
+            "slot_patterns": {},
+        },
+    }
+
+    def test_mining_recovers_colloquial_coverage(self):
+        tax = Taxonomy([
+            IntentSpec(name="play_music", description="播放音乐歌曲"),
+            IntentSpec(name="control_light",
+                       description="控制灯光开关和亮度"),
+        ])
+
+        def chat(system, user):
+            for name, payload in self.MATERIAL.items():
+                if user.startswith(f"意图: {name}"):
+                    return json.dumps(payload, ensure_ascii=False)
+            return "{}"
+
+        report = enrich_taxonomy(tax, chat)
+        rates = {r.intent: r.self_check_rate for r in report.intents}
+        # Was 0.20 / 0.50 before greedy mining on this material.
+        self.assertGreaterEqual(rates["play_music"], 0.7, report.summary())
+        self.assertGreaterEqual(rates["control_light"], 0.9,
+                                report.summary())
+        music_kw = tax.get("play_music").keywords
+        self.assertIn("首歌", music_kw)
+        self.assertIn("来首", music_kw)
+        # Entity fragment from two singer examples is not a keyword.
+        self.assertNotIn("周杰", music_kw)
+        light_kw = tax.get("control_light").keywords
+        self.assertIn("客厅", light_kw)
+        self.assertIn("打开", light_kw)
+        for r in report.intents:
+            self.assertEqual(r.self_check_crossfire, 0, r)
+
+
+class SystemPromptTest(unittest.TestCase):
+    def test_custom_system_prompt_reaches_chat(self):
+        seen = []
+
+        def chat(system, user):
+            seen.append(system)
+            return fake_chat(system, user)
+
+        tax = import_tools([INVOICE_TOOL])
+        enrich_taxonomy(tax, chat, system_prompt="自定义生成提示词")
+        self.assertEqual(seen, ["自定义生成提示词"])
+
+    def test_default_system_prompt_unchanged(self):
+        from intentkit.tools.enrich import SYSTEM_PROMPT
+        seen = []
+
+        def chat(system, user):
+            seen.append(system)
+            return fake_chat(system, user)
+
+        tax = import_tools([INVOICE_TOOL])
+        enrich_taxonomy(tax, chat)
+        self.assertEqual(seen, [SYSTEM_PROMPT])
+
+    def test_blank_system_prompt_rejected(self):
+        tax = import_tools([INVOICE_TOOL])
+        with self.assertRaises(ValueError):
+            enrich_taxonomy(tax, fake_chat, system_prompt="  ")
+
+    def test_cli_prompt_file(self):
+        with tempfile.TemporaryDirectory() as d:
+            tools_path = Path(d) / "tools.json"
+            out_path = Path(d) / "intents.json"
+            prompt_path = Path(d) / "prompt.txt"
+            tools_path.write_text(
+                json.dumps([INVOICE_TOOL]), encoding="utf-8")
+            prompt_path.write_text("文件里的自定义提示词",
+                                   encoding="utf-8")
+            seen = []
+
+            def chat(system, user):
+                seen.append(system)
+                return fake_chat(system, user)
+
+            with mock.patch("intentkit.tools.enrich._env_chat",
+                            return_value=chat):
+                code = enrich_main(
+                    ["--tools", str(tools_path), "--out", str(out_path),
+                     "--prompt-file", str(prompt_path)])
+            self.assertEqual(code, 0)
+            self.assertTrue(seen)
+            self.assertEqual(set(seen), {"文件里的自定义提示词"})
+            # Missing prompt file: usage error, nothing written over.
+            with mock.patch("intentkit.tools.enrich._env_chat",
+                            return_value=chat):
+                code = enrich_main(
+                    ["--tools", str(tools_path), "--out", str(out_path),
+                     "--prompt-file", str(Path(d) / "missing.txt")])
+            self.assertEqual(code, 1)
 
 
 if __name__ == "__main__":
