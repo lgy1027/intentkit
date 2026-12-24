@@ -591,12 +591,12 @@ python3 -m intentkit.adapters.mcp --taxonomy intents.json
 - [SLOT-NORMALIZATION.md](SLOT-NORMALIZATION.md) — 槽位类型与规范化诊断 / 设计
 - [mcp-adapter.md](mcp-adapter.md) — MCP stdio 适配器
 
-## Pending 四态裁决与结果实体（2026-12-14）
+## Pending 四态裁决与结果实体（2026-12-14；裁决链已于 clean-core 删除，见下）
 
 - 启发式填槽快通道门禁：短输入（≤24 字）、无改口/取消/新动作
   特征词、确定性抽中缺失槽、抽中值残余覆盖率 >60%，四条全过
   才直接填槽；取消捷径要求剥离取消词后残余为 0（纯取消）。
-- 未过快通道且有 LLM 后端时升级四态裁决：
+- （历史）未过快通道且有 LLM 后端时曾升级四态裁决；clean-core 审计确认该链无调用方，已删除 `adjudicate_pending` 全家，pending 复杂句走上下文层确定性处理 + 正常路由/补槽：
   `FILL_OR_CORRECT`（合并原始说法 origin_text 与本轮回复补抽/
   改口）/ `CANCEL` / `SWITCH_INTENT`（挂起 pending）/
   `CANCEL_AND_SWITCH`。无后端时保守降级：特征句不整句吞为
@@ -621,7 +621,7 @@ python3 -m intentkit.adapters.mcp --taxonomy intents.json
 - **allowed_intents 白名单**：`recognize(text,
   allowed_intents=[...])`（异步同名；适配器可走
   `metadata["allowed_intents"]`）。按角色/登录态/流程阶段裁剪：
-  prompt 拼装前过滤，规则/LLM/pending 裁决全覆盖，引擎末端
+  prompt 拼装前过滤，规则/LLM 全覆盖，引擎末端
   再兜底撤销；中途降权时 pending confirm 显式降 fallback，
   永不执行。
   未知意图名抛 `ValueError`，空列表 = 无意图可达。

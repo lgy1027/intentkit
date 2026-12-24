@@ -8,6 +8,7 @@
 架构瘦身重构（不兼容变更，详见 [MIGRATION.md](MIGRATION.md)）：将核心引擎收口为纯粹的 6 步意图识别中间件，剥离重型对话管理（DM）与启发式补丁。
 
 ### Breaking Changes
+- **删除 pending 四态裁决链**：`LLMRecognizer.adjudicate_pending` / `adjudicate_pending_async` 及 `PENDING_SYSTEM_PROMPT`、verdict 构造全家删除——clean-core 审计确认无任何调用方（上下文层从未接它），无调用方的状态裁决代码误接上会绕 authority 闸门。pending 补槽/确认/取消仍由上下文层确定性处理。
 - **新增 `Action.ESCALATE` 与 `Engine(escalate_multi=False)`**：当宿主具备慢通道规划器并显式开启 `escalate_multi=True` 时，Step 4 检测到多意图不再静默丢弃另一半，而是返回 `Action.ESCALATE` 并透传粗筛 Top-K `candidates` 供宿主慢通道编排；默认 `False` 保持现有单意图宿主兼容。四个内置适配器（`Dispatcher`、`LangGraph`、`MCPServer`、`WSGI`）同步支持 `ESCALATE`。
 - **删除模块**：移除 `intentkit.queue`（多意图队列与话题挂起栈）、`intentkit.probe`（残余扫描探针）、`intentkit.multi`（复合句拆分）、`intentkit.groups`（分组两级路由与自动聚类）。复合多意图编排交由宿主 Agent 处理（详见 [docs/MULTI-INTENT.md](docs/MULTI-INTENT.md)）。
 - **删除分组两级路由全家**：`LLMRecognizer` 的 `routing` / `segment_routing` / `routing_chat` / `async_routing_chat` / `routing_min_intents` / `routing_fallback_confidence` 参数与两阶段路由代码、规则档 `group_narrowing` / `group_narrowing_top_groups`、`snapshot.groups` 懒聚类、`IntentGroup` 导出一并删除。分类路径不变：粗筛 Top-K 子集（无粗筛则扁平清单）单次 LLM 精选。`IntentSpec.group` 保留为宿主元数据（导入器透传、序列化往返不变），运行时不消费。

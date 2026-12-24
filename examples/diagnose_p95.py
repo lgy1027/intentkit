@@ -32,10 +32,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from intentkit import Engine, LLMRecognizer, Taxonomy  # noqa: E402
-from intentkit.recognizers.llm import (  # noqa: E402
-    COMPACT_SYSTEM_PROMPT,
-    PENDING_SYSTEM_PROMPT,
-)
+from intentkit.recognizers.llm import COMPACT_SYSTEM_PROMPT  # noqa: E402
 
 HELPER = Path(os.environ.get("INTENTKIT_CHAT_HELPER", ""))
 SCENARIOS = ["ecommerce", "office", "smart_home", "finance",
@@ -47,8 +44,6 @@ CALLS: list[dict] = []
 
 
 def _kind(system: str) -> str:
-    if system == PENDING_SYSTEM_PROMPT:
-        return "pending"
     if system == COMPACT_SYSTEM_PROMPT:
         return "classify"
     return "other"
