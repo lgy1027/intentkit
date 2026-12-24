@@ -300,8 +300,13 @@ class AnnotationMergeTests(unittest.TestCase):
             self.assertEqual((report2.added, report2.duplicates), (0, 2))
             merged = load_dataset(dataset)
             self.assertTrue(all("_feedback" not in r for r in merged))
-            self.assertIn({"text": "播报新闻", "intent": "play_music"},
-                          merged)
+            corrected = [r for r in merged
+                         if r["intent"] == "play_music"]
+            self.assertEqual(len(corrected), 1)
+            self.assertEqual(corrected[0]["text"], "播报新闻")
+            # action/misexecuted gold survive the merge.
+            self.assertEqual(corrected[0]["action"], "execute")
+            self.assertIs(corrected[0]["misexecuted"], True)
 
     def test_annotation_rows_prefill(self):
         entries = [

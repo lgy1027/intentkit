@@ -22,6 +22,7 @@ import json
 import logging
 import os
 import queue
+import re
 import threading
 import uuid
 from pathlib import Path
@@ -155,6 +156,53 @@ class LogSink(Protocol):
 
 # Rewrites a raw string (utterance, slot value, ...) before logging.
 MaskFn = Callable[[str], str]
+
+# default_mask patterns, most specific first. Typed placeholders
+# keep the slot's presence/type visible for offline annotation
+# (the annotator can tell a phone/order slot existed) while the
+# value itself is unrecoverable -- such rows still count for
+# tool-hit (intent/action) review, not for slot-exact gold.
+_MASK_PATTERNS = (
+    # email / url (query strings routinely carry tokens)
+    (re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+"), "[email]"),
+    (re.compile(r"https?://\S+"), "[url]"),
+    # CN resident id: 17 digits + check char (before phone/long-run)
+    (re.compile(r"(?<!\d)\d{17}[\dXx](?!\d)"), "[id]"),
+    # CN mobile, optional +86 and space/dash grouping
+    (re.compile(r"(?<!\d)(?:\+?86[ -]?)?1[3-9]\d(?:[ -]?\d){8}"
+                r"(?!\d)"), "[phone]"),
+    # alphanumeric id token carrying >=6 digits (order/ticket ids);
+    # short codes like flight CA1832 survive
+    (re.compile(r"(?<![A-Za-z0-9])[A-Za-z]{1,4}[-_]?\d{6,}"
+                r"(?![A-Za-z0-9])"), "[id]"),
+    # grouped long number (bank card written 6222 0212 3456 7890)
+    (re.compile(r"(?<!\d)\d{4}(?:[ -]\d{4}){2,3}(?!\d)"),
+     "[number]"),
+    # any remaining long digit run (bank card, landline, long
+    # account/amount): >=7 contiguous digits. Short numbers --
+    # quantities, times, separated dates (2026-12-24) -- survive,
+    # so slot completeness stays annotatable for those.
+    (re.compile(r"(?<!\d)\d{7,}(?!\d)"), "[number]"),
+)
+
+
+def default_mask(text: str) -> str:
+    """Conservative regex ``mask_fn`` floor for shadow logging.
+
+    Masks email, URL, CN resident id, CN mobile, alphanumeric
+    ids with >=6 digits, and digit runs >=7, as typed
+    placeholders (``[phone]`` / ``[id]`` / ...). This is a
+    floor, not a compliance guarantee: names, addresses and
+    other free-text identifiers are not regex-detectable, so
+    hosts with those in traffic must wrap/extend it. Masking
+    runs before the sink on text, slots, state, trace detail
+    and feedback notes; a host mask that must preserve a slot
+    value for annotation should keep its format (e.g. last 4)
+    deliberately, not drop masking."""
+    out = text or ""
+    for pattern, placeholder in _MASK_PATTERNS:
+        out = pattern.sub(placeholder, out)
+    return out
 
 
 def _now_iso() -> str:
@@ -296,8 +344,12 @@ def build_log_entry(
                 for s in result.intents
             ],
         },
+        # Trace detail can embed raw slot values (e.g. slot
+        # normalization failures quote the value): mask it too,
+        # or mask_fn is bypassed through the trace.
         "trace": [
-            {"stage": t.stage, "detail": t.detail,
+            {"stage": t.stage,
+             "detail": _mask_value(t.detail, mask_fn),
              "latency_ms": t.latency_ms}
             for t in result.trace
         ],
@@ -319,6 +371,7 @@ def build_feedback_entry(
     note: Optional[str] = None,
     namespace: Optional[str] = None,
     turn_id: Optional[str] = None,
+    mask_fn: Optional[MaskFn] = None,
 ) -> dict[str, Any]:
     entry: dict[str, Any] = {
         "kind": LOG_KIND_FEEDBACK,
@@ -338,7 +391,8 @@ def build_feedback_entry(
     if correct_intent is not None:
         entry["correct_intent"] = correct_intent
     if note is not None:
-        entry["note"] = note
+        # Free-text note: same masking as utterance/slots.
+        entry["note"] = _mask_value(note, mask_fn)
     return entry
 
 

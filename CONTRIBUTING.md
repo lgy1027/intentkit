@@ -17,6 +17,12 @@ git clone https://github.com/lgy1027/intentkit.git
 cd intentkit
 PYTHONPATH=src python3 -m unittest discover -s tests   # 全部测试，零依赖
 PYTHONPATH=src python3 examples/basic.py
+# 自检闭环（可选装 dev 依赖后）：ruff 只卡 pyflakes，coverage 卡 85% 防回退；
+# mypy 现状有存量错误，只看不卡门槛，修一处少一处。
+pip install -e ".[dev]"
+ruff check src tests
+PYTHONPATH=src coverage run -m pytest tests -q && coverage report
+PYTHONPATH=src mypy src/intentkit --ignore-missing-imports
 ```
 
 改识别行为时请同时：

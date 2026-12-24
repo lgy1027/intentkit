@@ -14,7 +14,8 @@ this is a new project and the current names/formats are the only
 ones (v0.3.0 removed every backward-compatibility layer).
 """
 from .engine import Engine, NamespaceNotFoundError
-from .feedback import AsyncJsonlLogSink, LogSink, MaskFn, Outcome
+from .feedback import (
+    AsyncJsonlLogSink, LogSink, MaskFn, Outcome, default_mask)
 from .importer import import_tools, normalize_intent_name, tools_to_taxonomy_dict
 from .models import (
     AUTHORITY_DIRECT,
@@ -90,6 +91,7 @@ __all__ = [
     "Taxonomy",
     "TraceStep",
     "UNKNOWN",
+    "default_mask",
     "import_tools",
     "normalize_intent_name",
     "tools_to_taxonomy_dict",

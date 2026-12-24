@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 from intentkit import Action, Candidate, Engine, StageResult, Taxonomy
-from intentkit.models import IntentSpec, SlotSpec
+from intentkit.models import IntentSpec
 
 EXAMPLES = Path(__file__).resolve().parent.parent / "examples"
 SRC = Path(__file__).resolve().parent.parent / "src"

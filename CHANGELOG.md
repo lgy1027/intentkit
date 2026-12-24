@@ -23,6 +23,10 @@
 - 导入器保留 `reason`、`note` 等字段的必填约束。仅声明了默认值的必填字段自动标为 `soft_required`。已有配置需要重新导入或手动更新。
 - 活动澄清状态必须包含有效的 `clarify_kind`。缺少该字段的旧澄清状态会被重置，即使版本号仍为 `v=1`。详见 [迁移指南](MIGRATION.md)。
 
+### Added
+- **Shadow 取证最小版**：`default_mask` 默认脱敏（邮箱/URL/身份证/手机号/长 ID/长数字占位符，trace detail 与 feedback note 同步过 mask）；`sample_shadow_turns` 按 (namespace, toolset_hash) 分桶采样（负信号+分歧全量、一致样本确定性随机 50/桶）；标注行 intent/action/slots/misexecuted 分开标并校验；回流默认进 dev，new locked 仅限采样时留出且未被调参看过的 locked_candidate。规则见 docs/SHADOW.md「取证」章。
+- **自检闭环**：dev 依赖加 ruff/mypy/coverage；ruff 只卡 pyflakes（F），coverage 卡 85% 防回退（现状 87%），CI 加 quality job；mypy 存量 91 处只看不卡。顺手修 3 处未用导入与 1 处重名测试（此前少跑一条）。
+
 ### Fixed
 
 - **三边界（思思复检）**：clarify 状态带 `lineage_id`，`confirm_id` 由 lineage 确定性派生，clarify 分叉副本无法铸造不同 confirm id 双执行（同一 lineage 至多一个 active confirm，单次消费）；`pending_confirm` 期间用户修正不再被忽略——抽到的槽位修正采纳进账本、撤销当前确认并重新确认（缺槽转 clarify），意图修正回路由，解析不了显式重问，plain denial 仍走拒绝；calibrator 插件输出边界校验有限数值分数，非数值/NaN/inf/异常一律作废该输出、authority 封顶 `nominate_only` 并记 trace，不崩 engine、不直判。

@@ -31,7 +31,6 @@ from __future__ import annotations
 
 import hashlib
 import math
-import re
 
 from ...language import clean_query  # noqa: F401  (re-export)
 from ...models import IntentSpec, RecognitionRequest

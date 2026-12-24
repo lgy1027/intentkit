@@ -23,9 +23,13 @@ Pipeline (README log-feedback section has the operator walkthrough):
 Nothing here guesses user intent: suspects are candidates for
 human labeling, and enrich candidates only come from rows whose
 gold intent a human (or a correct_intent report) confirmed.
+Shadow evidence sampling / annotation validation / reflux
+routing (``sample_shadow_turns`` / ``validate_annotation_rows``
+/ ``reflux_errors``, rules in docs/SHADOW.md) lives here too.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import threading
@@ -34,7 +38,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterable, Optional, Union
 
-from ..feedback import LOG_KIND_FEEDBACK, LOG_KIND_RECOGNITION, Outcome
+from ..feedback import (
+    LOG_KIND_FEEDBACK, LOG_KIND_RECOGNITION, LOG_KIND_ROUTER, Outcome)
 from ..taxonomy import Taxonomy
 from .enrich import filter_example_candidates
 from .evaluate import EngineLike, evaluate, load_dataset
@@ -203,9 +208,18 @@ def find_suspects(
     recognitions = [e for e in entries
                     if e.get("kind") == LOG_KIND_RECOGNITION]
     feedback_by_log: dict[str, list[dict]] = {}
+    feedback_by_turn: dict[str, list[dict]] = {}
     for e in entries:
-        if e.get("kind") == LOG_KIND_FEEDBACK and e.get("log_id"):
+        if e.get("kind") != LOG_KIND_FEEDBACK:
+            continue
+        if e.get("log_id"):
             feedback_by_log.setdefault(str(e["log_id"]), []).append(e)
+        # Hosts reporting by result.turn_id (the recommended
+        # path) carry no log_id; without this join their
+        # negative signals never reach suspect detection.
+        if e.get("turn_id"):
+            feedback_by_turn.setdefault(
+                str(e["turn_id"]), []).append(e)
 
     # Fallback-then-restate, inferred from session order only.
     restated_ids: set[str] = set()
@@ -226,7 +240,12 @@ def find_suspects(
         result = entry.get("result") or {}
         reasons: list[str] = []
         correct_intent: Optional[str] = None
-        for fb in feedback_by_log.get(str(entry.get("id")), []):
+        joined = feedback_by_log.get(str(entry.get("id")), []) + [
+            fb for fb in feedback_by_turn.get(
+                str(entry.get("turn_id")), [])
+            if fb not in feedback_by_log.get(
+                str(entry.get("id")), [])]
+        for fb in joined:
             reason = _OUTCOME_REASONS.get(fb.get("outcome") or "")
             if reason and reason not in reasons:
                 reasons.append(reason)
@@ -294,13 +313,23 @@ def bucket_stats(suspects: Iterable[Suspect]) -> dict[str, Any]:
 def annotation_rows(suspects: Iterable[Suspect]) -> list[dict]:
     """Annotation rows: evaluation-format fields prefilled with the
     prediction / suspected gold, provenance under ``_feedback``.
-    A human edits ``intent``/``slots``; merge strips ``_feedback``."""
+    A human labels ``intent`` (null = unknown), ``action``,
+    ``slots`` and ``misexecuted`` separately (docs/SHADOW.md
+    标注字段）, then flips ``needs_review`` to false; merge
+    strips ``_feedback``."""
     rows = []
     for s in suspects:
         row: dict[str, Any] = {
             "text": s.text,
             "intent": s.suspected_gold,
+            "action": s.action or None,
             "slots": dict(s.slots),
+            # Prefill only the derivable case (executed a tool
+            # the user then corrected away from); the annotator
+            # confirms, incl. slot-only misexecutions.
+            "misexecuted": bool(
+                s.action == "execute" and s.correct_intent
+                and s.correct_intent != s.predicted_intent),
         }
         if s.state:
             row["state"] = s.state
@@ -308,6 +337,7 @@ def annotation_rows(suspects: Iterable[Suspect]) -> list[dict]:
             "predicted_intent": s.predicted_intent,
             "correct_intent": s.correct_intent,
             "action": s.action,
+            "predicted_slots": dict(s.slots),
             "confidence": s.confidence,
             "reasons": list(s.reasons),
             "count": s.count,
@@ -332,7 +362,7 @@ def export_annotation(
 
 
 _DATASET_FIELDS = ("text", "intent", "slots", "state", "action",
-                   "history", "intents")
+                   "history", "intents", "misexecuted")
 
 
 def _clean_example(row: dict) -> dict:
@@ -340,7 +370,9 @@ def _clean_example(row: dict) -> dict:
     # optional fields only when present and non-empty.
     clean = {"text": row.get("text"), "intent": row.get("intent")}
     for k in _DATASET_FIELDS:
-        if k not in clean and row.get(k):
+        # misexecuted=False is a label, not an absence: keep it.
+        if k not in clean and (row.get(k) or k == "misexecuted"
+                               and isinstance(row.get(k), bool)):
             clean[k] = row[k]
     return clean
 
@@ -359,10 +391,11 @@ class MergeReport:
     added: int = 0
     duplicates: int = 0
     total: int = 0          # dataset size after merge
+    skipped: int = 0        # unlabeled / locked-candidate shadow rows
 
     def to_dict(self) -> dict:
         return {"added": self.added, "duplicates": self.duplicates,
-                "total": self.total}
+                "total": self.total, "skipped": self.skipped}
 
 
 def merge_into_dataset(
@@ -371,8 +404,13 @@ def merge_into_dataset(
 ) -> MergeReport:
     """Append human-labeled annotation rows to an evaluation
     dataset (JSONL), deduped on normalized text + gold intent +
-    state. ``_feedback`` provenance is stripped; only dataset
-    fields survive. Creates the dataset file if absent."""
+    state. ``_feedback``/``_shadow`` provenance is stripped;
+    only dataset fields survive. Creates the dataset file if
+    absent. Shadow-sampled rows are guarded: still-unlabeled
+    (``_shadow.needs_review``) and ``locked_candidate`` rows are
+    skipped and counted, never merged into a dev dataset --
+    merging a locked candidate into dev is exactly how a
+    locked set gets contaminated (docs/SHADOW.md 回流）."""
     if isinstance(rows, (str, Path)):
         rows = load_dataset(rows)
     dataset_path = Path(dataset_path)
@@ -382,6 +420,11 @@ def merge_into_dataset(
     new_rows = []
     for row in rows:
         if not isinstance(row, dict) or not row.get("text"):
+            continue
+        shadow = row.get("_shadow") or {}
+        if shadow.get("needs_review") \
+                or shadow.get("split") == "locked_candidate":
+            report.skipped += 1
             continue
         clean = _clean_example(row)
         key = _example_key(clean)
@@ -424,6 +467,277 @@ def compare_evaluation(
                 - before_report.unknown_correct),
         },
     }
+
+
+# ----------------------------------------------------------------------
+# Shadow sampling + annotation validation + reflux routing
+# (docs/SHADOW.md 取证：采样/标注/回流）. No service, no DB: the
+# JSONL stream in, annotation JSONL out.
+# ----------------------------------------------------------------------
+
+# Feedback outcomes that mark a turn as a negative signal.
+# CLARIFY_ANSWERED / EXECUTED are not negative on their own.
+_NEGATIVE_OUTCOMES = frozenset(_OUTCOME_REASONS)
+
+_ACTIONS = frozenset(
+    {"execute", "clarify", "confirm", "fallback", "human",
+     "escalate"})
+
+
+def _stable_fraction(seed: Any, key: str) -> float:
+    """Deterministic [0,1) from seed+key: sampling must be
+    reproducible across runs/machines, and a turn's split must
+    not change when later traffic is appended."""
+    digest = hashlib.sha256(
+        f"{seed}\x00{key}".encode("utf-8")).digest()
+    return int.from_bytes(digest[:8], "big") / 2**64
+
+
+def sample_shadow_turns(
+    entries: Iterable[dict],
+    *,
+    consistent_per_bucket: int = 50,
+    locked_fraction: float = 0.0,
+    seed: Any = 0,
+) -> list[dict]:
+    """Sample shadow turns for human annotation (SHADOW.md 采样）.
+
+    Per (namespace, toolset_hash) bucket -- scenarios/toolsets
+    are never pooled, a pooled denominator hides one scene's
+    recall/threshold problem:
+
+    - **all** negative-signal turns (cancel / confirm-rejected /
+      corrected / transferred / topic-switched / restated, or a
+      ``correct_intent`` disagreeing with the prediction);
+    - **all** divergence turns (shadow ``direct_hit`` whose top1
+      disagrees with the online final intent, feedback
+      correction overriding the weak label);
+    - a deterministic random sample of the remaining
+      consistent turns (``consistent_per_bucket``, default 50),
+      to catch shadow and online being wrong together.
+
+    Returns annotation rows (same shape as ``annotation_rows``,
+    provenance under ``_shadow`` with ``needs_review=True``).
+    ``locked_fraction`` > 0 deterministically withholds that
+    share of sampled turns as ``split="locked_candidate"``
+    *before* anyone labels or tunes on them -- the only rows
+    eligible for a future locked set (see ``reflux_errors``);
+    the rest are ``split="dev"``. Leave it 0 unless building a
+    new locked set. Note the suspect-heavy mix is biased by
+    construction: it is for error discovery (dev), and a locked
+    set built from it measures the sampled slices, not traffic
+    prevalence -- report it as such."""
+    if not 0.0 <= locked_fraction < 1.0:
+        raise ValueError("locked_fraction must be in [0, 1)")
+    entries = list(entries)
+    router_by_turn = {
+        str(e["turn_id"]): e for e in entries
+        if e.get("kind") == LOG_KIND_ROUTER and e.get("turn_id")}
+    feedback_by_log: dict[str, dict] = {}
+    feedback_by_turn: dict[str, dict] = {}
+    for e in entries:
+        if e.get("kind") != LOG_KIND_FEEDBACK:
+            continue
+        if e.get("log_id"):
+            feedback_by_log[str(e["log_id"])] = e
+        if e.get("turn_id"):
+            feedback_by_turn[str(e["turn_id"])] = e
+
+    turns = []          # (bucket, reasons, row) before consistent cut
+    consistent: dict[tuple, list] = {}
+    for entry in entries:
+        if entry.get("kind") != LOG_KIND_RECOGNITION:
+            continue
+        result = entry.get("result") or {}
+        turn_id = str(entry.get("turn_id") or "")
+        router = router_by_turn.get(turn_id) or {}
+        fb = feedback_by_turn.get(turn_id) \
+            or feedback_by_log.get(str(entry.get("id"))) or {}
+        namespace = entry.get("namespace") \
+            or router.get("namespace") or "default"
+        bucket = (namespace, router.get("toolset_hash"))
+        predicted = result.get("intent")
+        final = fb.get("correct_intent") or predicted
+        reasons = []
+        if fb.get("outcome") in _NEGATIVE_OUTCOMES or (
+                fb.get("correct_intent") is not None
+                and fb["correct_intent"] != predicted):
+            reasons.append("negative")
+        if router.get("raw_decision") == "direct_hit" and (
+                router.get("top1") != final
+                or (fb.get("outcome") in (
+                    "user_corrected", "confirm_rejected")
+                    and not fb.get("correct_intent"))):
+            reasons.append("divergence")
+        split = "locked_candidate" if _stable_fraction(
+            seed, turn_id or str(entry.get("id"))) < locked_fraction \
+            else "dev"
+        row: dict[str, Any] = {
+            "text": entry.get("text") or "",
+            # Prefills only; annotator labels each field.
+            "intent": final,
+            "action": result.get("action"),
+            "slots": dict(result.get("slots") or {}),
+            "misexecuted": bool(
+                result.get("action") == "execute"
+                and fb.get("correct_intent")
+                and fb["correct_intent"] != predicted),
+            "_shadow": {
+                "turn_id": turn_id or None,
+                "log_id": entry.get("id"),
+                "namespace": namespace,
+                "toolset_hash": router.get("toolset_hash"),
+                "sample_reasons": reasons,
+                "split": split,
+                "predicted_intent": predicted,
+                "predicted_action": result.get("action"),
+                "predicted_slots": dict(result.get("slots") or {}),
+                "shadow_decision": router.get("raw_decision"),
+                "shadow_intent": router.get("top1"),
+                "feedback_outcome": fb.get("outcome"),
+                "correct_intent": fb.get("correct_intent"),
+                "needs_review": True,
+            },
+        }
+        if entry.get("state"):
+            row["state"] = entry["state"]
+        if reasons:
+            turns.append(row)
+        else:
+            row["_shadow"]["sample_reasons"] = ["consistent"]
+            consistent.setdefault(bucket, []).append(row)
+    for bucket, rows in consistent.items():
+        # Stable random order per bucket, independent of log
+        # arrival order beyond the turn identity itself.
+        rows.sort(key=lambda r: _stable_fraction(
+            seed, "consistent\x00"
+            + str(r["_shadow"]["turn_id"] or r["_shadow"]["log_id"])))
+        turns.extend(rows[:max(0, int(consistent_per_bucket))])
+    return turns
+
+
+def write_annotation_rows(
+    rows: Iterable[dict], path: Union[str, Path]) -> int:
+    """Write annotation rows as JSONL; returns row count."""
+    rows = list(rows)
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "w", encoding="utf-8") as fh:
+        for row in rows:
+            fh.write(json.dumps(row, ensure_ascii=False) + "\n")
+    return len(rows)
+
+
+def _provenance(row: dict) -> dict:
+    return row.get("_shadow") or row.get("_feedback") or {}
+
+
+def validate_annotation_rows(rows: Iterable[dict]) -> list[str]:
+    """Structural checks on labeled annotation rows; returns
+    error strings (empty = clean). Intent/action/slots are
+    labeled separately, so each is checked on its own:
+    unknown is ``intent: null`` (never the string "unknown")
+    with no slots and a non-executing action; ``misexecuted``
+    must agree with the derivable facts (an executed turn whose
+    gold intent/action/slots differ from the prediction *was*
+    a misexecution -- under-reporting it is an error)."""
+    errors: list[str] = []
+    for i, row in enumerate(rows):
+        where = f"row {i} ({(row.get('text') or '')[:20]!r})"
+        if not isinstance(row, dict) or not row.get("text"):
+            errors.append(f"{where}: missing text")
+            continue
+        if "intent" not in row:
+            errors.append(f"{where}: missing intent (null=unknown)")
+        intent = row.get("intent")
+        if intent == "unknown":
+            errors.append(
+                f"{where}: intent 'unknown' string; use null")
+        elif intent is not None and not (
+                isinstance(intent, str) and intent):
+            errors.append(f"{where}: intent must be str or null")
+        action = row.get("action")
+        if action not in _ACTIONS:
+            errors.append(
+                f"{where}: action {action!r} not in {sorted(_ACTIONS)}")
+        slots = row.get("slots")
+        if not isinstance(slots, dict):
+            errors.append(f"{where}: slots must be a dict")
+            slots = {}
+        if intent is None:
+            if slots:
+                errors.append(
+                    f"{where}: unknown intent must have empty slots")
+            if action in ("execute", "clarify", "confirm"):
+                errors.append(
+                    f"{where}: unknown intent cannot {action}")
+        misexecuted = row.get("misexecuted")
+        if not isinstance(misexecuted, bool):
+            errors.append(f"{where}: misexecuted must be bool")
+            continue
+        prov = _provenance(row)
+        predicted_action = prov.get("predicted_action") \
+            or prov.get("action")
+        if misexecuted and predicted_action not in (None, "execute"):
+            errors.append(
+                f"{where}: misexecuted but predicted action was "
+                f"{predicted_action!r}, not execute")
+        if predicted_action == "execute" and not misexecuted and (
+                intent != prov.get("predicted_intent")
+                or action != "execute"
+                or ("predicted_slots" in prov
+                    and slots != prov["predicted_slots"])):
+            errors.append(
+                f"{where}: executed turn with gold differing from "
+                "prediction must be misexecuted=true")
+    return errors
+
+
+def reflux_errors(
+    rows: Iterable[dict],
+    destination: str,
+    *,
+    existing_texts: Iterable[str] = (),
+) -> list[str]:
+    """Check labeled rows may reflux to ``destination``:
+    ``dev`` | ``new_locked`` | ``shadow_only`` (SHADOW.md 回流）.
+
+    - dev: labeled + valid; locked candidates refused (they
+      must stay untouched until frozen, or the locked set is
+      contaminated before it exists).
+    - new_locked: labeled + valid + every row sampled as
+      ``locked_candidate`` before tuning, and no exact-text
+      overlap with ``existing_texts`` (pass dev + old locked
+      texts). A locked set whose failures were inspected and
+      tuned on retires to dev; build the next one from a later
+      traffic window, never by re-slicing the same rows.
+    - shadow_only: always allowed (unlabeled/ambiguous/masked-
+      unrecoverable rows stay in shadow stats, enter no set).
+    """
+    if destination not in ("dev", "new_locked", "shadow_only"):
+        raise ValueError(f"unknown destination: {destination!r}")
+    rows = list(rows)
+    if destination == "shadow_only":
+        return []
+    errors = validate_annotation_rows(rows)
+    seen = {_norm(t) for t in existing_texts}
+    for i, row in enumerate(rows):
+        prov = _provenance(row)
+        if prov.get("needs_review"):
+            errors.append(f"row {i}: still needs_review (unlabeled)")
+        split = prov.get("split")
+        if destination == "dev" and split == "locked_candidate":
+            errors.append(
+                f"row {i}: locked_candidate must not enter dev")
+        if destination == "new_locked":
+            if split != "locked_candidate":
+                errors.append(
+                    f"row {i}: not a locked_candidate sampled "
+                    "before tuning; cannot enter new_locked")
+            if _norm(row.get("text") or "") in seen:
+                errors.append(
+                    f"row {i}: text overlaps dev/old locked set")
+    return errors
 
 
 # ----------------------------------------------------------------------

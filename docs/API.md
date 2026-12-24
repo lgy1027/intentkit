@@ -472,15 +472,14 @@ manifest 关键字段：`schema_version`（当前 1）、`model_version`、
 
 ### 6.2 日志回流
 
-默认关；开启即留存用户原文，先定留存策略，`mask_fn` 入 sink 前脱敏。
+默认关；开启即留存用户原文，先定留存策略，`mask_fn` 入 sink 前脱敏
+（采样/标注/回流/留存规则见 SHADOW.md「取证」）。
 
 ```python
-import re
-
-from intentkit import AsyncJsonlLogSink, Outcome
+from intentkit import AsyncJsonlLogSink, Outcome, default_mask
 engine = Engine(taxonomy, recognizer=LLMRecognizer(chat_fn),
                 log_sink=AsyncJsonlLogSink("logs.jsonl"),
-                mask_fn=lambda s: re.sub(r"\d", "*", s))
+                mask_fn=default_mask)
 engine.report_outcome(Outcome.USER_CORRECTED, turn_id=result.turn_id,
                       correct_intent="play_music")
 ```

@@ -27,7 +27,7 @@ classifiers = [
 dependencies = []
 
 [project.optional-dependencies]
-dev = ["pytest>=7", "build>=1"]
+dev = ["pytest>=7", "build>=1", "ruff>=0.6", "mypy>=1.11", "coverage>=7.6"]
 # SetFit Step 2 plugin runtime (ONNX encoder); training deps
 # (torch/transformers) stay offline and are never a runtime extra.
 setfit = ["onnxruntime>=1.17"]
@@ -46,3 +46,15 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 intentkit = ["py.typed"]
+
+[tool.ruff.lint]
+# Minimal self-check gate: pyflakes only (unused imports, redefinitions,
+# undefined names). Style rules (E501 etc.) are intentionally not gated.
+select = ["F"]
+
+[tool.coverage.run]
+source = ["src/intentkit"]
+
+[tool.coverage.report]
+fail_under = 85
+show_missing = false

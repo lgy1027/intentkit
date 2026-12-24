@@ -83,7 +83,6 @@ from .snapshot import (
     apply_enrich_artifact,
     build_snapshot,
     enrich_cache_key,
-    extract_enrich_artifact,
     thaw_taxonomy,
 )
 from .state import (
@@ -547,6 +546,7 @@ class Engine:
             entry = build_feedback_entry(
                 log_id=log_id, outcome=outcome, correct_intent=correct_intent,
                 turn_id=turn_id, note=note, namespace=self._namespace,
+                mask_fn=self._mask_fn,
             )
             self._log_sink(entry)
             return True

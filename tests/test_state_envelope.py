@@ -162,7 +162,7 @@ class StateEnvelopeTest(unittest.TestCase):
         r = engine.recognize("确认", state=state)
         self.assertEqual(r.action, Action.EXECUTE)
 
-    def test_signed_state_missing_nonce_blocked_on_high_risk_confirm(self):
+    def test_signed_state_missing_nonce_blocked_again(self):
         clock = Clock()
         engine = self.engine(clock=clock)
         state = dict(self.confirm_state(engine))

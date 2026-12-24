@@ -21,3 +21,19 @@ jobs:
         run: PYTHONPATH=src python -m unittest discover -s tests -v
       - name: Run basic example
         run: PYTHONPATH=src python examples/basic.py
+
+  quality:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dev tools
+        run: pip install -e ".[dev]"
+      - name: Ruff (pyflakes gate)
+        run: ruff check src tests
+      - name: Coverage gate
+        run: |
+          PYTHONPATH=src coverage run -m pytest tests -q --deselect tests/test_shadow_report.py::TestPerformance::test_50k_records_under_5s
+          coverage report

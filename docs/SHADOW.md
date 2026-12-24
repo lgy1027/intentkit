@@ -16,8 +16,8 @@
    非阻塞的 `AsyncJsonlLogSink`。三种记录同一 JSONL 流：
    `recognition`（每轮识别结果）、`router_decision`（shadow
    每轮结论）、`feedback`（宿主回报），离线按 `turn_id`（router 与
-   recognition 同轮）/ `log_id` 关联。**开日志即留存用户原文**：留存期与脱敏口径先定，
-   `mask_fn` 在写盘前脱敏，不要开完再补。
+   recognition 同轮）/ `log_id` 关联。**开日志即留存用户原文**：留存期与脱敏口径先定
+   （见下「取证」），`mask_fn=default_mask` 起步，在写盘前脱敏，不要开完再补。
 3. **宿主回报结果**：执行完成、被取消、被用户纠正时调
    `engine.report_outcome(Outcome..., turn_id=result.turn_id)`；
    也可以把 `result.turn_id` 存下来、隔几轮再
@@ -118,6 +118,124 @@ print(report.to_text())   # 或 report.to_dict() / report.verdict
   的负向信号，抓 shadow 与线上一起判错的漏网。
 - 不要为凑样本量合并不同场景统计：分母稀释会掩盖单个场景的
   召回或阈值问题。每个工具集单独判定。
+
+## 取证：采样 / 脱敏 / 标注 / 回流 / 留存
+
+切流判定之外，shadow 日志还要能变成可标注、可回流的证据。
+最小闭环就是下面五条，不建服务、不建库：JSONL 进、标注
+JSONL 出。工具都在 `intentkit.tools`（`sample_shadow_turns` /
+`validate_annotation_rows` / `reflux_errors` /
+`write_annotation_rows`），脱敏在核心层 `default_mask`。
+
+### 脱敏（开日志前定）
+
+```python
+from intentkit import AsyncJsonlLogSink, default_mask
+engine = Engine(taxonomy, log_sink=AsyncJsonlLogSink("logs.jsonl"),
+                mask_fn=default_mask)
+# SetFit 插件同理传 mask_fn=default_mask，两处必须一致，
+# 否则 router 记录的 text 是原文。
+```
+
+- `default_mask` 是下限不是合规保证：邮箱、URL、身份证、
+  手机号、带 ≥6 位数字的字母数字 ID（订单号类）、≥7 位
+  连续数字（银行卡/长账号）打成类型占位符
+  `[phone]`/`[id]`/`[number]`/…；原文、槽位、state、trace
+  detail、feedback note 都过掩码（trace 里可能引槽位原值）。
+- 姓名、地址等自由文本标识正则认不出，流量里有就由宿主
+  包一层扩展；不要因为认不全就裸奔。
+- `session_id` 只放不透明轮换 id，不放真实用户 id。
+- 两条影响线分开看：**工具命中**（intent/action）靠关键词，
+  打码基本不伤；**槽位完整性**会被长数字打码伤到——占位符
+  只能证明「这个槽位出现过」，原值不可恢复，这类行可标
+  intent/action、不可作槽位 exact 金标（槽位标占位符本身，
+  回流时按 shadow_only 处理槽位口径，或宿主掩码保留格式
+  如末 4 位）。短数字（数量、分隔日期 `2026-12-24`、短
+  编号）默认保留，就是为了槽位还能标。
+
+### 采样（标注前抽）
+
+```python
+from intentkit.tools import load_log, sample_shadow_turns, \
+    write_annotation_rows
+rows = sample_shadow_turns(load_log("logs.jsonl"),
+                           consistent_per_bucket=50)
+write_annotation_rows(rows, "annotation.jsonl")
+```
+
+按 `(namespace, toolset_hash)` 分桶，场景/工具集永不合并
+统计、永不合并采样（合并分母会掩盖单个场景的问题）：
+
+| 类 | 策略 | 防什么 |
+|---|---|---|
+| 负信号 | **全量**：cancel / confirm_rejected / user_corrected / human_transferred / topic_switched / restated，或 correct_intent 与预测不一致 | 已知坏结果一条不漏 |
+| 分歧 | **全量**：shadow `direct_hit` 的 top1 与线上最终意图不一致（feedback 纠正覆盖弱标签） | 切 active 后会误直达的 |
+| 一致 | 每桶确定性随机抽 50（`consistent_per_bucket`，同 seed 同结果） | shadow 与线上**共同犯错**，一致率看不见的 |
+
+负信号/分歧量大时先标高风险与高频，剩余留 shadow 统计，
+不要为了标完把一致样本砍掉——一致样本是唯一能估共同
+犯错率的。采样行出处在 `_shadow`（turn_id、桶、
+sample_reasons、预测 intent/action/slots、shadow 结论），
+`needs_review=true`。
+
+### 标注（字段分开标）
+
+标注人改顶层四字段，改完把 `_shadow.needs_review` 改
+`false`。预填只是预测，不是金标：
+
+| 字段 | 口径 |
+|---|---|
+| `intent` | 金标工具；闲聊/域外是 `null`（unknown），**不写字符串 `"unknown"`** |
+| `action` | 金标动作 execute/clarify/confirm/fallback/human/escalate，与 intent 分开判（意图对但不该执行是 action 错） |
+| `slots` | 金标槽位全集：文本+上下文里出现的都填；必填缺失时 action 应是 clarify/confirm 不是 execute；unknown 时必须 `{}`。打码占位符槽位按上「脱敏」口径 |
+| `misexecuted` | 误执行：预测已 execute 且金标 intent/action/slots 任一与预测不同（含槽位错/缺就执行）。`validate_annotation_rows` 会查漏报 |
+
+判不了（上下文不够——日志不存 history，只有 state；
+打码后槽位不可恢复；本身歧义）的行不硬标：留
+`needs_review=true` 走 shadow_only，不要猜一个金标进集。
+标完先过校验再回流：
+
+```python
+from intentkit.tools import load_dataset, validate_annotation_rows
+errors = validate_annotation_rows(load_dataset("annotation.jsonl"))
+```
+
+### 回流（dev / new locked / shadow_only）
+
+```python
+from intentkit.tools import reflux_errors, merge_into_dataset
+assert not reflux_errors(rows, "dev")
+merge_into_dataset(rows, "dev.jsonl")   # 去重，剥 _shadow
+```
+
+- **dev**：标完校验过的行默认进 dev，可调参、可回灌
+  enrich 示例。`merge_into_dataset` 自动跳过未标完与
+  locked_candidate 行并计数（`report.skipped`）。
+- **new locked**：只有采样时就以 `locked_fraction>0`
+  确定性留出、`split="locked_candidate"`、且**从未进过
+  dev/未被调参看过**的行才有资格；冻结时记 manifest +
+  sha256，与 dev/旧 locked 做 exact-text 重叠检查
+  （`reflux_errors(rows, "new_locked", existing_texts=...)`）。
+  事后从 dev 里挑行拼 locked 一律不算——看过失败再调参，
+  那批数据已经污染。locked 跑过、失败被看过并据此改过
+  东西，该 locked 即退役为 dev，新 locked 从**之后**的
+  流量窗口重采，不在同一批行上重切。
+- **shadow_only**：未标、判不了、打码不可恢复的行只留
+  shadow 统计（report 判定照常算它们），不进任何集。
+- 采样构成是偏的（负信号+分歧全量、一致抽样），回流的
+  dev/locked 测的是这些切片，不是流量占比；报数字时
+  注明采样口径，别拿它当线上准确率。工具命中与槽位
+  完整性分开报（intent/action 一条、slot exact 一条），
+  不合并成一个准确率。
+
+### 留存期
+
+- 原始 JSONL（含轮转备份、分歧导出）：**≤30 天**，或
+  标注+report 做完即删，取早。轮转是按大小不是按时间，
+  删要按日期手动/定时清，备份份数不等于留存期。
+- 标注集（已脱敏文本+金标）：作为评估资产长期留，
+  但只留标注行，不留原始日志陪绑。
+- 一致样本未标的随原始日志一起删，不单独囤。
 
 ## 明确不做
 
