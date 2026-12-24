@@ -63,12 +63,24 @@ def is_cancel(text: str) -> bool:
     return cleaned in CONTROL_CANCEL_PHRASES
 
 
+# Weak affirmations: acknowledgement noises, not an explicit yes.
+# Low-risk flows may accept them; high-risk confirm (strict) must
+# re-ask -- locked eval: "嗯" confirming high-risk was the single
+# biggest mis-execution slice (5/510).
+WEAK_AFFIRM_WORDS = frozenset({"嗯", "恩", "嗯嗯", "恩恩", "好"})
+
+
+def is_weak_affirm(text: str) -> bool:
+    return (text or "").strip().strip(_STRIP_PUNCT).lower() in WEAK_AFFIRM_WORDS
+
+
 def classify_confirm_reply(text: str, *, strict: bool = True) -> Optional[str]:
     """Classify a reply to a confirmation prompt: 'confirm' | 'reject' | 'cancel' | None.
 
     When ``strict=True`` (used for high-risk confirmations), interrogatives
-    ('确认吗？') and bare single-char '好' are rejected so accidental taps do
-    not execute irreversible actions.
+    ('确认吗？') and weak affirmations ('嗯'/'好') are rejected so an
+    acknowledgement noise does not execute irreversible actions;
+    the caller re-asks and keeps the pending state.
     """
     raw = (text or "").strip()
     if not raw:
@@ -84,7 +96,7 @@ def classify_confirm_reply(text: str, *, strict: bool = True) -> Optional[str]:
     norm = raw.strip(_STRIP_PUNCT).lower()
     if norm in _EXPLICIT_REJECT_WORDS:
         return "reject"
-    if strict and norm == "好":
+    if strict and norm in WEAK_AFFIRM_WORDS:
         return None
     if norm in _EXPLICIT_CONFIRM_WORDS or any(
         norm.startswith(w) and len(norm) <= len(w) + 4
@@ -106,3 +118,37 @@ def clean_query(text: str) -> str:
     """
     cleaned = re.sub(r"\s+", " ", (text or "").strip())
     return cleaned.strip(" ，,。！？!?、~～·…:：;；") or cleaned
+
+
+# Relative-quantity delta: "再加两个人" / "多加2个" / "减少三人" /
+# "少两个人". This is a delta against a baseline, never an
+# absolute value -- binding the delta number itself as the slot
+# value was a locked-eval mis-execution slice. "加到5个" is an
+# absolute target, not a delta, and is excluded.
+_RELATIVE_DELTA_RE = re.compile(
+    r"(再加|多加|加上|增加|(?<!参)加|多|再来|添)"
+    r"(?!到)\s*(\d+(?:\.\d+)?[万亿]?|[零〇一二两三四五六七八九十百千万亿点]+)"
+    r"|(减少|减去|少了|少|减)"
+    r"(?!到)\s*(\d+(?:\.\d+)?[万亿]?|[零〇一二两三四五六七八九十百千万亿点]+)"
+)
+
+
+def parse_relative_delta(text: str) -> Optional[tuple[float, str]]:
+    """(signed_delta, raw_fragment) or None.
+
+    Only the first delta expression counts; callers resolve it
+    against a ledger baseline and clarify when there is none --
+    the delta must never be bound as an absolute slot value."""
+    m = _RELATIVE_DELTA_RE.search(text or "")
+    if not m:
+        return None
+    from .normalize import parse_chinese_number
+
+    if m.group(2) is not None:
+        sign, num = 1.0, m.group(2)
+    else:
+        sign, num = -1.0, m.group(4)
+    value = parse_chinese_number(num)
+    if value is None or value == 0:
+        return None
+    return sign * value, m.group(0)

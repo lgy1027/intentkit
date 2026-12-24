@@ -3,7 +3,7 @@
 Usage: PYTHONPATH=src python3 examples/p0_eval/run_eval.py [--split eval] [--out results.json]
 LLM: DeepSeek via the custom connector helper (key never in this repo).
 Engine config is the host-realistic one: BM25 coarse + LLM fallback,
-routing off (16 tools; two-stage routing would double calls).
+single LLM classification call (16 tools).
 """
 from __future__ import annotations
 
@@ -116,9 +116,11 @@ def taxonomy() -> Taxonomy:
            SlotSpec("content", display_name="内容", required=True, free_text=True, prompt="发什么?")]),
         S("query_balance", "查余额", "查询账户余额",
           ["查一下余额", "卡里还剩多少钱"], ["余额"]),
+        # text 必填:裸「翻译成英文」无原文只能 clarify 追问,不能 execute。
         S("translate_text", "翻译", "把文本翻译成目标语言",
           ["翻译成英文", "把hello译成中文"], ["翻译"],
-          [SlotSpec("text", display_name="原文", free_text=True),
+          [SlotSpec("text", display_name="原文", required=True, free_text=True,
+                    prompt="要翻译什么?"),
            SlotSpec("target_lang", display_name="目标语言", type="enum", required=True,
                     choices=["zh", "en"],
                     choice_aliases={"zh": ["中文", "汉语"], "en": ["英文", "英语"]},
@@ -129,7 +131,7 @@ def taxonomy() -> Taxonomy:
 def run_case(case):
     _local.calls = 0
     _local.tokens = 0
-    engine = Engine(taxonomy(), recognizer=LLMRecognizer(chat_fn, routing="off"),
+    engine = Engine(taxonomy(), recognizer=LLMRecognizer(chat_fn),
                     coarse_retriever=BM25Recognizer())
     state, history, rows = None, [], []
     for turn in case["turns"]:

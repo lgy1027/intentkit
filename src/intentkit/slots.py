@@ -16,8 +16,30 @@ from typing import Any, Optional
 
 from datetime import datetime
 
+from .language import is_negated_before
 from .models import IntentSpec
 from .normalize import _NUMBER_TOKEN, extract_typed, find_date, find_time, normalize_value
+
+# Explicit correction markers: the user's latest stated value wins
+# over rule/prior values (audit 2026-12-24 high-severity #1).
+CORRECTION_RE = re.compile(r"(不要|不是|别|改成|改为|换成|换到|纠正|更正)")
+
+
+def has_correction(text: str) -> bool:
+    return bool(CORRECTION_RE.search(text or ""))
+
+def _mention_negated(text: str, idx: int) -> bool:
+    """Negated mention, with correction exception: in
+    "不是明天是后天" 后天 is the replacement, not negated,
+    even though 不是 sits in the same clause."""
+    if idx > 1 and text[idx - 1] == "是" and text[idx - 2] != "不" \
+            and "不是" in text[max(0, idx - 10):idx - 1]:
+        return False
+    prefix = text[max(0, idx - 4):idx]
+    if any(w in prefix for w in ("改成", "换成", "改为", "换到")):
+        return False
+    return is_negated_before(text, idx)
+
 
 # Nested quantifiers like (a+)+$ are the classic catastrophic-
 # backtracking shape. Python's re has no timeout, so reject the shape
@@ -248,21 +270,40 @@ def extract_slots_detailed(
             continue
         if raw is None and slot.type == "boolean" and sum(
                 1 for s in spec.slots if s.type == "boolean") == 1:
-            # Single boolean switch slot (Step C rule extraction):
-            # explicit switch words only, one polarity present.
-            # Two boolean slots would need disambiguation -- not
-            # done here (left to clarify / single-schema fill).
-            on = next((w for w in ("开启", "打开", "启用", "允许")
-                       if w in text), None)
-            off = next((w for w in ("关闭", "关掉", "关上", "禁用",
-                                     "禁止", "不允许")
-                        if w in text), None)
-            if bool(on) != bool(off):
-                word = on or off
-                idx = text.find(word)
-                found[slot.name] = (bool(on), word,
-                                    (idx, idx + len(word)))
-                continue
+            # Single boolean switch slot: explicit switch words
+            # with polarity flipped by a preceding negation
+            # ("不要开启" -> False, never True). Conflicting
+            # polarities bind only when a negation/correction is
+            # present, and then the last mention wins.
+            occurrences = []
+            for words, polarity in (
+                    (("开启", "打开", "启用", "允许"), True),
+                    (("关闭", "关掉", "关上", "禁用", "禁止"), False)):
+                for word in words:
+                    start = 0
+                    while True:
+                        idx = text.find(word, start)
+                        if idx < 0:
+                            break
+                        negated = _mention_negated(text, idx)
+                        occurrences.append(
+                            (idx, polarity != negated, word, negated))
+                        start = idx + len(word)
+            # "不允许" contains 允许 negated -> False via the flip.
+            occurrences.sort()
+            if occurrences:
+                values = {v for _i, v, _w, _n in occurrences}
+                if len(values) == 1:
+                    idx, value, word, _n = occurrences[0]
+                    found[slot.name] = (value, word,
+                                        (idx, idx + len(word)))
+                    continue
+                if any(n for _i, _v, _w, n in occurrences) \
+                        or has_correction(text):
+                    idx, value, word, _n = occurrences[-1]
+                    found[slot.name] = (value, word,
+                                        (idx, idx + len(word)))
+                    continue
         if raw is None and slot.choices:
             # Codes and their bilingual aliases are both surface
             # forms; longest first so 经济舱 wins over a shorter
@@ -275,15 +316,32 @@ def extract_slots_detailed(
                     surfaces.append((alias, choice))
             surfaces.sort(key=lambda item: -len(item[0]))
             lowered = text.lower()
+            # All occurrences, negated mentions excluded: in
+            # "不要去北京，去上海" 北京 is the rejected value and
+            # must never bind. Distinct surviving codes resolve
+            # to the last mention (correction convention).
+            hits = []
             for surface, code in surfaces:
-                idx = lowered.find(surface.lower())
-                if idx >= 0:
-                    found[slot.name] = (
-                        code, text[idx:idx + len(surface)],
-                        (idx, idx + len(surface)))
-                    raw = code
-                    break
-            if raw is not None:
+                start = 0
+                while True:
+                    idx = lowered.find(surface.lower(), start)
+                    if idx < 0:
+                        break
+                    if not _mention_negated(text, idx):
+                        hits.append((idx, code, surface))
+                    start = idx + len(surface)
+            # Overlapping surfaces at one position: longest wins.
+            hits.sort(key=lambda h: (h[0], -len(h[2])))
+            deduped = []
+            for hit in hits:
+                if deduped and hit[0] < deduped[-1][0] + len(deduped[-1][2]):
+                    continue
+                deduped.append(hit)
+            if deduped:
+                idx, code, surface = deduped[-1]
+                found[slot.name] = (
+                    code, text[idx:idx + len(surface)],
+                    (idx, idx + len(surface)))
                 continue
         if raw is not None:
             if slot.choices:
@@ -301,6 +359,14 @@ def extract_slots_detailed(
             typed = _typed_masked(slot, text, masked, now, awaiting_slot, spec)
             if typed is not None:
                 found[slot.name] = typed
+    # Negated mentions never bind (boolean polarity already
+    # flipped above): "不是明天" must not fill date=明天.
+    slot_types = {s.name: s.type for s in spec.slots}
+    found = {
+        name: item for name, item in found.items()
+        if slot_types.get(name) == "boolean"
+        or not _mention_negated(text, item[2][0])
+    }
     # Same-type conflict guard: one literal span claimed by two
     # slots (two dates, two numbers) cannot be assigned by rules.
     # Drop the whole conflicting group -- the single-schema LLM
@@ -334,19 +400,26 @@ def _typed_masked(slot, text, masked, now, awaiting_slot=None, spec=None):
         # Scan every number token: with same-type siblings the
         # anchored one (unit/label) may not be the first number.
         for m in _NUMBER_TOKEN.finditer(source):
+            if _mention_negated(text, m.start()):
+                continue
             value, ok = normalize_value(slot.type, m.group(), now)
             if ok and _bare_number_ok(slot, text, m.span(),
                                       awaiting_slot, spec):
                 return value, m.group(), m.span()
         return None
-    typed = extract_typed(slot.type, source, now)
-    if typed is None:
-        return None
-    _value, raw, span = typed
-    if slot.type in ("number", "integer", "money"):
-        if not _bare_number_ok(slot, text, span, awaiting_slot, spec):
+    # Date/time/datetime: skip negated mentions and take the
+    # next surviving one ("不是明天是后天" -> 后天).
+    offset = 0
+    while offset < len(source):
+        typed = extract_typed(slot.type, source[offset:], now)
+        if typed is None:
             return None
-    return typed
+        value, raw, span = typed
+        span = (span[0] + offset, span[1] + offset)
+        if not _mention_negated(text, span[0]):
+            return value, raw, span
+        offset = span[1]
+    return None
 
 
 def _constraint_ok(slot, value: Any) -> bool:
@@ -552,10 +625,15 @@ def ground_backend_slots(
     - typed values without raw: kept when the value appears in the
       text, or when the type extractor finds the same normalized
       value in the text (明天下午三点 -> ISO the model computed).
-    - choices slots: validate_slots already enforces membership.
+    - choices slots: code/alias surface form must appear
+      un-negated in the text (membership alone is not grounding),
+      and a raw fragment must canonicalize to the same code.
+    - booleans: polarity evidence matching the value is required
+      (switch word with negation flip, raw yes/no, or an awaited
+      whole-reply yes/no).
     - a matching pattern alone is not evidence of a user-provided value.
     - free-text / plain slots: value must appear in the text
-      (whitespace-insensitive). Booleans are exempt (no textual form).
+      (whitespace-insensitive).
     """
     declared = {s.name: s for s in spec.slots}
     compact_text = re.sub(r"\s+", "", text).lower()
@@ -582,6 +660,61 @@ def ground_backend_slots(
         span = (idx, idx + len(frag))
         return (_inside_protected(span, protected)
                 or _crosses_alnum_boundary(text, span))
+
+    def enum_grounded(slot, value: Any, raw: Any) -> bool:
+        """Choice membership is not grounding: the code or one of
+        its aliases must appear (un-negated) in the text, or the
+        raw fragment in the text must canonicalize to the value."""
+        code = slot.canonical_choice(value)
+        if code is None:
+            return False
+        if raw is not None and in_text(raw) \
+                and slot.canonical_choice(raw) == code:
+            return True
+        surfaces = [code, *(slot.choice_aliases or {}).get(code, [])]
+        lowered = text.lower()
+        for surface in surfaces:
+            start = 0
+            while True:
+                idx = lowered.find(str(surface).lower(), start)
+                if idx < 0:
+                    break
+                if not _mention_negated(text, idx):
+                    return True
+                start = idx + len(str(surface))
+        return False
+
+    def bool_grounded(value: Any, raw: Any,
+                      awaiting: Optional[str], name: str) -> bool:
+        """A boolean needs polarity evidence matching its value:
+        a switch word (negation flips it), a raw fragment that
+        parses to the value, or -- only when this slot is being
+        awaited -- a whole-reply yes/no."""
+        if not isinstance(value, bool):
+            parsed, ok = normalize_value("boolean", value, now)
+            if not ok:
+                return False
+            value = parsed
+        if raw is not None and in_text(raw):
+            parsed, ok = normalize_value("boolean", raw, now)
+            if ok and parsed == value:
+                return True
+        for words, polarity in (
+                (("开启", "打开", "启用", "允许"), True),
+                (("关闭", "关掉", "关上", "禁用", "禁止"), False)):
+            for word in words:
+                start = 0
+                while True:
+                    idx = text.find(word, start)
+                    if idx < 0:
+                        break
+                    if (polarity != _mention_negated(text, idx)) == value:
+                        return True
+                    start = idx + len(word)
+        if awaiting == name:
+            parsed, ok = normalize_value("boolean", text.strip(), now)
+            return bool(ok and parsed == value)
+        return False
 
     kept: dict[str, Any] = {}
     kept_raw: dict[str, Any] = {}
@@ -631,9 +764,17 @@ def ground_backend_slots(
                 continue
         if raw is not None and in_text(raw):
             if slot.choices:
-                code = slot.canonical_choice(value) \
-                    or slot.canonical_choice(raw)
-                kept[name] = code if code is not None else value
+                # Raw/value must agree: raw=经济舱 cannot ground
+                # value=business.
+                if not enum_grounded(slot, value, raw):
+                    dropped.append(name)
+                    continue
+                kept[name] = slot.canonical_choice(value)
+            elif slot.type == "boolean":
+                if not bool_grounded(value, raw, awaiting_slot, name):
+                    dropped.append(name)
+                    continue
+                kept[name] = normalize_value("boolean", value, now)[0]
             elif slot.type not in ("string", "enum"):
                 normalized, ok = normalize_value(
                     slot.type, raw, now)
@@ -645,12 +786,17 @@ def ground_backend_slots(
                 continue
             kept_raw[name] = raw
             continue
-        if isinstance(value, bool) or slot.choices:
-            if slot.choices:
-                code = slot.canonical_choice(value)
-                kept[name] = code if code is not None else value
+        if slot.choices:
+            if enum_grounded(slot, value, raw):
+                kept[name] = slot.canonical_choice(value)
             else:
-                kept[name] = value
+                dropped.append(name)
+            continue
+        if slot.type == "boolean" or isinstance(value, bool):
+            if bool_grounded(value, raw, awaiting_slot, name):
+                kept[name] = normalize_value("boolean", value, now)[0]
+            else:
+                dropped.append(name)
             continue
         if in_text(value):
             kept[name] = value

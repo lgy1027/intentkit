@@ -12,8 +12,7 @@ LLM Top-K pool (engine force-include, LLM may veto). "guarded"
 never directs, boost only. "full" (True) is host-explicit opt-in:
 multi-keyword hits may direct, a single keyword still only boosts
 (SINGLE_KEYWORD_CAP). "off" (False) never matches here (control
-plane confirm/cancel/negation lives outside this stage; the
-residual probe still sees examples/keywords as signals).
+plane confirm/cancel/negation lives outside this stage).
 
 Negation (audit #5): a substring hit inside a negated clause ("我不要
 退款") must not fast-path to execute. When every match for an intent is
@@ -24,14 +23,6 @@ inside the matched span itself don't count, so intents whose own
 phrasing contains a negation word ("取消订单", "别放了", "订单不要了")
 are not hurt -- only a negation *before* the match negates it.
 
-Group narrowing (validation fix #4, opt-in ``group_narrowing``,
-default off): on very large taxonomies the per-intent substring
-scans dominate rule-stage cost. When enabled, only intents in the
-top groups by keyword affinity are fully scored -- plus any intent
-with an exact-example or pattern hit, which are never narrowed
-away. An intent reachable only by an example substring in a
-non-top group can be missed; that recall/compute trade is the
-caller's explicit choice, so the default path is unchanged.
 """
 from __future__ import annotations
 
@@ -39,7 +30,6 @@ import re
 import threading
 
 from ..feedback import record_gate, set_rule_hit_kind
-from ..groups import resolve_groups
 from ..language import is_negated_before
 from ..models import Candidate, IntentSpec, RecognitionRequest
 from ..slots import compile_pattern
@@ -95,10 +85,9 @@ GUARDED_KEYWORD_HINT_SCORE = 0.44
 SHARED_STEM_MIN_DF = 4
 SHARED_STEM_HINT_SCORE = 0.44
 
-# Negation definitions live in intentkit.language (single
-# source shared with the residual probe; semantic negation and
-# control stop words are separate lists there). Alias kept for
-# readability at the call sites below.
+# Negation definitions live in intentkit.language (semantic
+# negation and control stop words are separate lists there).
+# Alias kept for readability at the call sites below.
 _is_negated = is_negated_before
 
 
@@ -189,8 +178,6 @@ class RuleRecognizer:
         self,
         accept_confidence: float = 0.90,
         accept_margin: float = 0.08,
-        group_narrowing: bool = False,
-        group_narrowing_top_groups: int = 3,
         keyword_direct: bool = False,
     ) -> None:
         self.accept_confidence = accept_confidence
@@ -203,17 +190,12 @@ class RuleRecognizer:
         # restore it with keyword_direct=True (Engine:
         # rule_keyword_direct=True).
         self.keyword_direct = keyword_direct
-        self.group_narrowing = group_narrowing
-        self.group_narrowing_top_groups = max(
-            1, int(group_narrowing_top_groups))
         # Single-entry index cache keyed on taxonomy identity +
         # version_counter (register() invalidates). Lock-guarded;
         # the index itself is immutable once built.
         self._index_key: tuple | None = None
         self._index: list[_SpecIndex] = []
         self._index_lock = threading.Lock()
-        self._groups_key: tuple | None = None
-        self._groups: list = []
 
     def _indexed(self, taxonomy: Taxonomy) -> list[_SpecIndex]:
         key = (id(taxonomy), getattr(taxonomy, "version_counter", None))
@@ -221,11 +203,8 @@ class RuleRecognizer:
             if self._index_key == key:
                 return self._index
         # "off" intents route through the main backend only; their
-        # weak rules must not misfire. (The residual probe still
-        # sees their examples/keywords as signals, so a second
-        # request is detected and clarified / LLM-recognized rather
-        # than silently dropped.) Guarded/exact intents stay in the
-        # index with restricted scoring (see recognize()).
+        # weak rules must not misfire. Guarded/exact intents stay
+        # in the index with restricted scoring (see recognize()).
         all_specs = taxonomy.all()
         index = [
             _SpecIndex(spec, all_specs) for spec in all_specs
@@ -236,65 +215,12 @@ class RuleRecognizer:
             self._index = index
         return index
 
-    def _narrowed(
-        self, entries: list[_SpecIndex], taxonomy: Taxonomy,
-        text: str, lowered: str,
-    ) -> list[_SpecIndex]:
-        """Opt-in group narrowing: fully score only the top groups
-        by keyword affinity, plus exact-example / pattern hits
-        anywhere. No keyword signal at all -> score everything
-        (narrowing must never turn a miss into a blind spot)."""
-        if not self.group_narrowing or len(entries) <= 16:
-            return entries
-        key = (id(taxonomy), getattr(taxonomy, "version_counter", None))
-        with self._index_lock:
-            if self._groups_key != key:
-                self._groups = resolve_groups(taxonomy)
-                self._groups_key = key
-            groups = self._groups
-        if len(groups) < 3:
-            return entries
-        group_of = {
-            name: group.name
-            for group in groups for name in group.intents
-        }
-        affinity: dict[str, int] = {}
-        always: set[str] = set()
-        for entry in entries:
-            spec = entry.spec
-            if text in entry.exact or any(
-                    compile_pattern(p, re.IGNORECASE).search(text)
-                    for p in spec.patterns):
-                always.add(spec.name)
-            if spec.fast_path_level == "exact":
-                continue
-            hits = sum(
-                1 for _k, k_lower in entry.keywords
-                if k_lower in lowered)
-            if hits:
-                group = group_of.get(spec.name)
-                if group is not None:
-                    affinity[group] = affinity.get(group, 0) + hits
-        if not affinity:
-            return entries
-        top_groups = {
-            name for name, _ in sorted(
-                affinity.items(), key=lambda kv: -kv[1]
-            )[: self.group_narrowing_top_groups]
-        }
-        return [
-            entry for entry in entries
-            if entry.spec.name in always
-            or group_of.get(entry.spec.name) in top_groups
-        ]
-
     def recognize(self, request: RecognitionRequest, taxonomy: Taxonomy) -> StageResult:
         text = request.text.strip()
         lowered = text.lower()
         candidates: list[Candidate] = []
 
-        for entry in self._narrowed(
-                self._indexed(taxonomy), taxonomy, text, lowered):
+        for entry in self._indexed(taxonomy):
             spec = entry.spec
             if not request.allows(spec.name):
                 continue

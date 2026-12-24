@@ -10,13 +10,17 @@ topic-suspend stacks) is deliberately left to the host agent.
 from __future__ import annotations
 
 import re
+import secrets
 from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Callable, Optional
 
-from .language import classify_confirm_reply, is_cancel
+from .language import classify_confirm_reply, is_cancel, parse_relative_delta
 from .models import (
+    AUTHORITY_DIRECT,
+    AUTHORITY_NEEDS_REVIEW,
+    AUTHORITY_VETO,
     Action,
     Candidate,
     IntentSpec,
@@ -30,6 +34,7 @@ from .normalize import find_date, find_time
 from .slots import (
     extract_slots_detailed,
     ground_backend_slots,
+    has_correction,
     missing_required,
     validate_slots,
 )
@@ -121,6 +126,114 @@ def apply_inheritable(
     return out, inherited
 
 
+
+PENDING_CONFIRM_TTL_SECONDS = 300.0
+
+
+def build_slot_ledger(
+    spec: Optional[IntentSpec],
+    slots: dict[str, Any],
+    sources: dict[str, Any],
+    status: str,
+    now_ts: Optional[float] = None,
+) -> dict[str, Any]:
+    """Minimal inheritance ledger (3+1): one entry per filled slot
+    with value/evidence/source/status; relative entries also carry
+    base/delta/resolved. This is the baseline a later "再加两个"
+    resolves against -- without it the delta has nothing to add to."""
+    if spec is None or not slots:
+        return {}
+    entries: dict[str, Any] = {}
+    for name, value in slots.items():
+        src = sources.get(name) if isinstance(sources, dict) else None
+        src = src if isinstance(src, dict) else {}
+        entry: dict[str, Any] = {
+            "value": value,
+            "evidence": src.get("raw_span", ""),
+            "source": src.get("source", "unknown"),
+            "status": status,
+        }
+        for key in ("base", "delta", "resolved"):
+            if key in src:
+                entry[key] = src[key]
+        entries[name] = entry
+    # No timestamp in the ledger: next_state must stay
+    # deterministic for sync/async parity; freshness rides the
+    # state envelope expiry / inheritable_ts.
+    return {"intent": spec.name, "slots": entries}
+
+
+def _ledger_base(spec: IntentSpec, name: str,
+                 prior_state: Optional[dict[str, Any]]) -> Any:
+    if not isinstance(prior_state, dict):
+        return None
+    ledger = prior_state.get("slot_ledger")
+    if isinstance(ledger, dict) and ledger.get("intent") == spec.name:
+        entry = (ledger.get("slots") or {}).get(name)
+        if isinstance(entry, dict) and isinstance(entry.get("value"), (int, float)) \
+                and not isinstance(entry.get("value"), bool):
+            return entry["value"]
+    if prior_state.get("active_intent") == spec.name:
+        value = (prior_state.get("slots") or {}).get(name)
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            return value
+    if prior_state.get("last_intent") == spec.name:
+        value = (prior_state.get("inheritable_slots") or {}).get(name)
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            return value
+    return None
+
+
+def resolve_relative_slots(
+    spec: IntentSpec,
+    text: str,
+    slots: dict[str, Any],
+    sources: dict[str, Any],
+    prior_state: Optional[dict[str, Any]],
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Resolve a relative-quantity delta against the ledger baseline.
+
+    "再加两个人" with baseline 3 -> 5 (base/delta/resolved recorded
+    in the slot source). No baseline: the delta number must not
+    masquerade as the absolute value, so a slot bound to exactly
+    the delta is dropped back to missing and the flow clarifies.
+    Ambiguous multi-numeric schemas are left untouched."""
+    parsed = parse_relative_delta(text)
+    if parsed is None:
+        return slots, sources
+    delta, fragment = parsed
+    numeric = [sl for sl in spec.slots
+               if sl.type in ("integer", "number", "money")]
+    if not numeric:
+        return slots, sources
+    if len(numeric) == 1:
+        targets = numeric
+    else:
+        targets = [sl for sl in numeric
+                   if isinstance(slots.get(sl.name), (int, float))
+                   and float(slots[sl.name]) == abs(delta)]
+        if len(targets) != 1:
+            return slots, sources
+    slot = targets[0]
+    base = _ledger_base(spec, slot.name, prior_state)
+    out_slots, out_sources = dict(slots), dict(sources)
+    if base is None:
+        if isinstance(out_slots.get(slot.name), (int, float)) \
+                and float(out_slots[slot.name]) == abs(delta):
+            out_slots.pop(slot.name, None)
+            out_sources.pop(slot.name, None)
+        return out_slots, out_sources
+    resolved = float(base) + delta
+    if slot.type == "integer" or float(resolved).is_integer():
+        resolved = int(resolved)
+    out_slots[slot.name] = resolved
+    out_sources[slot.name] = {
+        "source": "relative", "raw_span": fragment,
+        "base": base, "delta": delta, "resolved": resolved,
+    }
+    return out_slots, out_sources
+
+
 def slot_question(spec: IntentSpec, missing: list[str]) -> str:
     for slot in spec.slots:
         if slot.name == missing[0] and slot.prompt:
@@ -170,14 +283,45 @@ def build_result(
         if spec and action in (Action.EXECUTE, Action.CONFIRM, Action.CLARIFY)
         else {}
     )
+    # Transition invariants (P0-A): origin_text is written once by
+    # the turn that opened the pending state and never overwritten
+    # by follow-up replies; pending_confirm carries an absolute
+    # expiry that re-asking does not slide.
+    prior = prior_state if isinstance(prior_state, dict) else {}
+    same_pending = bool(spec) and (
+        prior.get("active_intent") == spec.name
+        or (prior.get("pending_confirm") or {}).get("intent") == spec.name)
+    prior_origin = prior.get("origin_text") or (
+        prior.get("pending_confirm") or {}).get("origin_text", "")
+    origin_text = (prior_origin if same_pending and prior_origin
+                   else clarify_text or prior_origin)
+    ledger_status = {
+        Action.EXECUTE: "filled",
+        Action.CONFIRM: "pending_confirm",
+        Action.CLARIFY: "pending",
+    }.get(action, "pending")
+    ledger = build_slot_ledger(spec, slots, merged_sources, ledger_status, now_ts)
     next_state: dict[str, Any] = {}
     if action == Action.CONFIRM and spec:
+        prior_pending = prior.get("pending_confirm") or {}
+        # One logical pending_confirm = one single-consumption id,
+        # minted once and reused across re-asks; forked state
+        # copies share it, so only the first confirm executes.
+        confirm_id = (prior_pending.get("confirm_id")
+                      if same_pending else None) or secrets.token_hex(16)
+        expires_at = prior_pending.get("expires_at") if same_pending else None
+        if not isinstance(expires_at, (int, float)) and now_ts is not None:
+            expires_at = float(now_ts) + PENDING_CONFIRM_TTL_SECONDS
         next_state = {
             "pending_confirm": {
+                "confirm_id": confirm_id,
                 "intent": spec.name,
                 "slots": dict(slots),
                 "confidence": float(confidence),
                 "slot_sources": merged_sources,
+                "origin_text": origin_text,
+                **({"expires_at": float(expires_at)}
+                   if isinstance(expires_at, (int, float)) else {}),
             },
             "slot_sources": merged_sources,
         }
@@ -186,18 +330,31 @@ def build_result(
     elif action == Action.CLARIFY and spec:
         kind = "disambiguation" if clarify_options else ("slot_fill" if missing else "intent_confirmation")
         prior_attempts = _safe_int(prior_state.get("attempts"), 0) if prior_state else 0
+        option_authorities = {
+            c.intent: c.authority for c in candidates
+            if c.authority is not None
+        }
+        # Carry authority from prior clarify state when this turn
+        # re-asks without fresh candidates.
+        if not option_authorities and isinstance(
+                prior.get("clarify_option_authorities"), dict):
+            option_authorities = dict(prior["clarify_option_authorities"])
         next_state = {
             "active_intent": spec.name,
             "clarify_kind": kind,
             **({"clarify_options": clarify_options} if clarify_options else {}),
+            **({"clarify_option_authorities": option_authorities}
+               if option_authorities else {}),
             "slots": dict(slots),
             "missing_slots": list(missing),
             "awaiting_slot": missing[0] if kind == "slot_fill" else None,
-            "origin_text": clarify_text or (prior_state or {}).get("origin_text", ""),
+            "origin_text": origin_text,
             "confidence": float(confidence),
             "slot_sources": merged_sources,
             "attempts": prior_attempts,
         }
+    if ledger and next_state:
+        next_state["slot_ledger"] = ledger
     if inh and next_state:
         next_state["inheritable_slots"] = inh
         if now_ts is not None:
@@ -336,6 +493,20 @@ class ContextHandler:
                 prior_state=state, clarify_text=request.text,
             )
 
+        expires_at = pending.get("expires_at")
+        if isinstance(expires_at, (int, float)) \
+                and self.now_fn().timestamp() > float(expires_at):
+            # Absolute expiry: a stale confirm must not execute,
+            # however explicit the late "确认" is.
+            return build_result(
+                spec=None, confidence=0.0, action=self.policy.fallback_action,
+                candidates=[], slots={}, missing=[], question=None,
+                source="context",
+                trace=[TraceStep("context", "pending confirm expired")],
+                prior_state=state, clarify_text=request.text,
+                metadata={"confirm_expired": spec.name},
+            )
+
         raw_slots = pending.get("slots") if isinstance(pending.get("slots"), dict) else {}
         slots = validate_slots(spec, apply_defaults(spec, raw_slots))
         missing = missing_required(spec, slots)
@@ -355,7 +526,7 @@ class ContextHandler:
                 )
             return build_result(
                 spec=spec, confidence=max(conf, 0.95), action=Action.EXECUTE,
-                candidates=[Candidate(spec.name, max(conf, 0.95), "context", "user confirmed")],
+                candidates=[Candidate(spec.name, max(conf, 0.95), "context", "user confirmed", authority=AUTHORITY_DIRECT, authority_reason="user_confirmed")],
                 slots=slots, missing=[], question=None, source="context",
                 trace=[TraceStep("context", f"confirmed -> execute {spec.name}")],
                 prior_state=state, clarify_text=request.text, slot_sources=sources,
@@ -381,6 +552,7 @@ class ContextHandler:
             slots=slots, missing=missing, question=q, source="context",
             trace=[TraceStep("context", "unclear confirm reply -> re-ask")],
             prior_state=state, clarify_text=request.text, slot_sources=sources,
+            now_ts=self.now_fn().timestamp(),
         )
 
     def _handle_choice(self, request: RecognitionRequest, state: dict[str, Any]) -> Optional[RecognitionResult]:
@@ -440,15 +612,26 @@ class ContextHandler:
             sources = {k: {"source": "rule", "raw_span": raw} for k, (_, raw, _) in detailed.items()}
         slots = validate_slots(selected, apply_defaults(selected, slots))
         missing = missing_required(selected, slots)
+        # Authority is monotonic: picking from a menu is new
+        # evidence for nominate_only, but veto is terminal and
+        # needs_review still owes an explicit confirm.
+        authorities = state.get("clarify_option_authorities") or {}
+        selected_authority = authorities.get(selected.name)
+        if selected_authority == AUTHORITY_VETO:
+            return stop("vetoed option selected")
         if missing:
             action, question = Action.CLARIFY, slot_question(selected, missing)
-        elif self.policy.needs_confirm(selected, 1.0):
+        elif selected_authority == AUTHORITY_NEEDS_REVIEW \
+                or self.policy.needs_confirm(selected, 1.0):
             action, question = Action.CONFIRM, f"确认要执行「{selected.label}」吗?"
         else:
             action, question = Action.EXECUTE, None
+        cand_authority = (AUTHORITY_NEEDS_REVIEW
+                          if selected_authority == AUTHORITY_NEEDS_REVIEW
+                          else AUTHORITY_DIRECT)
         return build_result(
             spec=selected, confidence=1.0, action=action,
-            candidates=[Candidate(selected.name, 1.0, "context")],
+            candidates=[Candidate(selected.name, 1.0, "context", authority=cand_authority, authority_reason="user_selected")],
             slots=slots, missing=missing, question=question, source="context",
             trace=[TraceStep("context", f"selected {selected.name}")],
             clarify_text=state.get("origin_text") or request.text, slot_sources=sources,
@@ -495,6 +678,10 @@ class ContextHandler:
             s.name for s in spec.slots if s.allow_default and s.default is not None
             and s.name not in prior_sources and prior_slots.get(s.name) == s.default
         }
+        # Explicit correction replaces frozen prior values; without
+        # a correction marker prior slots stay fixed.
+        if has_correction(request.text):
+            fixed = set()
         detailed = {k: item for k, item in detailed.items()
                     if counts[item[2]] == 1 and k not in fixed}
         if awaiting in detailed and re.match(
@@ -556,17 +743,30 @@ class ContextHandler:
             new_raw[awaiting] = fill.reply
             new_sources[awaiting] = {"source": "user_clarify", "raw_span": fill.reply}
 
-        merged = validate_slots(spec, apply_defaults(spec, {**prior_slots, **new_slots}))
-        merged_sources = {**prior_sources, **new_sources}
+        merged_raw, merged_sources = resolve_relative_slots(
+            spec, request.text, {**prior_slots, **new_slots},
+            {**prior_sources, **new_sources}, state)
+        merged = validate_slots(spec, apply_defaults(spec, merged_raw))
         missing = missing_required(spec, merged)
         conf = _safe_confidence(state.get("confidence"))
 
         if not missing:
-            if self.policy.needs_confirm(spec, conf):
+            authorities = state.get("clarify_option_authorities") or {}
+            fill_authority = authorities.get(spec.name)
+            if fill_authority == AUTHORITY_VETO:
+                return build_result(
+                    spec=None, confidence=0.0,
+                    action=self.policy.fallback_action,
+                    candidates=[], slots={}, missing=[], question=None,
+                    source="context",
+                    trace=[TraceStep("context", "vetoed intent slot-filled")],
+                    prior_state=state, clarify_text=request.text)
+            if fill_authority == AUTHORITY_NEEDS_REVIEW \
+                    or self.policy.needs_confirm(spec, conf):
                 q = f"确认要执行「{spec.label}」吗?"
                 return build_result(
                     spec=spec, confidence=conf, action=Action.CONFIRM,
-                    candidates=[Candidate(spec.name, conf, "context", "slots filled, high risk confirm")],
+                    candidates=[Candidate(spec.name, conf, "context", "slots filled, confirm owed", authority=fill_authority)],
                     slots=merged, missing=[], question=q, source="context",
                     trace=[TraceStep("context", f"slots filled -> confirm {spec.name}")],
                     prior_state=state, clarify_text=request.text,
@@ -575,7 +775,7 @@ class ContextHandler:
                 )
             return build_result(
                 spec=spec, confidence=max(conf, 0.9), action=Action.EXECUTE,
-                candidates=[Candidate(spec.name, max(conf, 0.9), "context", "slots filled")],
+                candidates=[Candidate(spec.name, max(conf, 0.9), "context", "slots filled", authority=AUTHORITY_DIRECT, authority_reason="slots_filled")],
                 slots=merged, missing=[], question=None, source="context",
                 trace=[TraceStep("context", f"slots filled -> execute {spec.name}")],
                 prior_state=state, clarify_text=request.text,
