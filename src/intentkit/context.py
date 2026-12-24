@@ -9,6 +9,7 @@ topic-suspend stacks) is deliberately left to the host agent.
 """
 from __future__ import annotations
 
+import hashlib
 import re
 import secrets
 from collections import Counter
@@ -301,20 +302,29 @@ def build_result(
         Action.CLARIFY: "pending",
     }.get(action, "pending")
     ledger = build_slot_ledger(spec, slots, merged_sources, ledger_status, now_ts)
+    # Pending lineage: one clarify->confirm chain = one lineage.
+    # Forked copies of a clarify state share the lineage, and the
+    # confirm_id is derived from it deterministically, so forks
+    # cannot mint distinct confirm ids and double-execute; the
+    # replay guard consumes the shared id once (boundary 2).
+    lineage_id = (prior.get("lineage_id")
+                  or (prior.get("pending_confirm") or {}).get("lineage_id"))
+    if not isinstance(lineage_id, str) or not lineage_id:
+        lineage_id = None
     next_state: dict[str, Any] = {}
     if action == Action.CONFIRM and spec:
         prior_pending = prior.get("pending_confirm") or {}
-        # One logical pending_confirm = one single-consumption id,
-        # minted once and reused across re-asks; forked state
-        # copies share it, so only the first confirm executes.
+        lineage_id = lineage_id or secrets.token_hex(16)
         confirm_id = (prior_pending.get("confirm_id")
-                      if same_pending else None) or secrets.token_hex(16)
+                      if same_pending else None) or hashlib.sha256(
+                          f"confirm:{lineage_id}".encode()).hexdigest()[:32]
         expires_at = prior_pending.get("expires_at") if same_pending else None
         if not isinstance(expires_at, (int, float)) and now_ts is not None:
             expires_at = float(now_ts) + PENDING_CONFIRM_TTL_SECONDS
         next_state = {
             "pending_confirm": {
                 "confirm_id": confirm_id,
+                "lineage_id": lineage_id,
                 "intent": spec.name,
                 "slots": dict(slots),
                 "confidence": float(confidence),
@@ -341,6 +351,7 @@ def build_result(
             option_authorities = dict(prior["clarify_option_authorities"])
         next_state = {
             "active_intent": spec.name,
+            "lineage_id": lineage_id or secrets.token_hex(16),
             "clarify_kind": kind,
             **({"clarify_options": clarify_options} if clarify_options else {}),
             **({"clarify_option_authorities": option_authorities}
@@ -513,6 +524,68 @@ class ContextHandler:
         conf = _safe_confidence(pending.get("confidence"))
         sources = pending.get("slot_sources") if isinstance(pending.get("slot_sources"), dict) else {}
 
+        # Correction during pending_confirm (boundary 3): never
+        # ignore it and execute stale slots. Adopt extracted slot
+        # changes, revoke this confirm and re-ask; an unparseable
+        # correction is explicitly re-asked, not silently dropped.
+        if (has_correction(request.text)
+                or re.search(r"不对|改一下|换一个", request.text)) \
+                and not is_cancel(request.text):
+            detailed = extract_slots_detailed(spec, request.text, self.now_fn())
+            changed = {k: v for k, (v, _r, _s) in detailed.items()
+                       if slots.get(k) != v}
+            if changed:
+                merged = validate_slots(spec, apply_defaults(
+                    spec, {**slots, **changed}))
+                new_sources = {**sources, **{
+                    k: {"source": "user_correction",
+                        "raw_span": detailed[k][1]} for k in changed}}
+                new_missing = missing_required(spec, merged)
+                if new_missing:
+                    return build_result(
+                        spec=spec, confidence=conf, action=Action.CLARIFY,
+                        candidates=[Candidate(spec.name, conf, "context",
+                                              "correction adopted, slots missing")],
+                        slots=merged, missing=new_missing,
+                        question=slot_question(spec, new_missing),
+                        source="context",
+                        trace=[TraceStep("context",
+                                         f"confirm correction adopted {changed} -> clarify")],
+                        prior_state=state, clarify_text=request.text,
+                        slot_sources=new_sources,
+                        now_ts=self.now_fn().timestamp())
+                return build_result(
+                    spec=spec, confidence=conf, action=Action.CONFIRM,
+                    candidates=[Candidate(spec.name, conf, "context",
+                                          "correction adopted, re-confirm owed")],
+                    slots=merged, missing=[],
+                    question=f"已按修正更新，确认要执行「{spec.label}」吗?",
+                    source="context",
+                    trace=[TraceStep("context",
+                                     f"confirm correction adopted {changed} -> re-confirm")],
+                    prior_state=state, clarify_text=request.text,
+                    slot_sources=new_sources,
+                    now_ts=self.now_fn().timestamp())
+            if classify_confirm_reply(request.text,
+                                      strict=(spec.risk == "high")) \
+                    in ("reject", "cancel") \
+                    and not re.search(r"改|换|纠正|更正", request.text):
+                pass  # Plain denial ("不要") falls through to reject.
+            elif self._escape_intent(request.text, request, exclude=spec.name):
+                return None  # Intent correction: re-enter routing.
+            else:
+                return build_result(
+                    spec=spec, confidence=conf, action=Action.CONFIRM,
+                    candidates=[Candidate(spec.name, conf, "context",
+                                          "correction not understood")],
+                    slots=slots, missing=missing,
+                    question=f"没听清要改什么，请说明修正内容，或回复「确认」执行「{spec.label}」，或回复「取消」",
+                    source="context",
+                    trace=[TraceStep("context",
+                                     "confirm correction unparsed -> explicit re-ask")],
+                    prior_state=state, clarify_text=request.text,
+                    slot_sources=sources, now_ts=self.now_fn().timestamp())
+
         reply = classify_confirm_reply(request.text, strict=(spec.risk == "high"))
         if reply == "confirm":
             if missing:
@@ -634,6 +707,7 @@ class ContextHandler:
             candidates=[Candidate(selected.name, 1.0, "context", authority=cand_authority, authority_reason="user_selected")],
             slots=slots, missing=missing, question=question, source="context",
             trace=[TraceStep("context", f"selected {selected.name}")],
+            prior_state=state,
             clarify_text=state.get("origin_text") or request.text, slot_sources=sources,
             now_ts=now.timestamp(),
         )

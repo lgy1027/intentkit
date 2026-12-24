@@ -256,6 +256,7 @@ class TestSyncAsyncParity(unittest.TestCase):
                 if isinstance(pc, dict):
                     pc.pop("expires_at", None)
                     pc.pop("confirm_id", None)
+                    pc.pop("lineage_id", None)
             return rows
 
         self.assertEqual(scrub(sync_out), scrub(asyncio.run(run_async())))

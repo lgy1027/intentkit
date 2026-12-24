@@ -1041,7 +1041,31 @@ class Engine:
         fn = getattr(self.calibrator, "apply", None) or getattr(self.calibrator, "calibrate", None)
         if fn is None:
             return cands
-        out = fn(cands)
+        # Plugin boundary fail-closed (boundary 1): calibrator
+        # output must be candidates with finite numeric scores.
+        # Anything else voids the calibrator output and downgrades
+        # authority to nominate_only; never crash, never direct.
+        try:
+            out = fn(cands)
+            valid = isinstance(out, list) and all(
+                isinstance(c, Candidate)
+                and isinstance(c.confidence, (int, float))
+                and not isinstance(c.confidence, bool)
+                and math.isfinite(float(c.confidence))
+                for c in out)
+        except Exception:
+            valid = False
+        if not valid:
+            trace.append(TraceStep(
+                "calibration",
+                "calibrator output invalid (non-finite/non-numeric score) "
+                "-> voided, authority capped nominate_only"))
+            return [Candidate(c.intent, c.confidence, c.source, c.evidence,
+                              dict(c.slots),
+                              authority=downgrade_authority(
+                                  c.authority, AUTHORITY_NOMINATE_ONLY),
+                              authority_reason="calibrator_invalid")
+                    for c in cands]
         trace.append(TraceStep("calibration", f"top={out[0].intent if out else None} conf={out[0].confidence if out else 0:.3f}"))
         return out
 

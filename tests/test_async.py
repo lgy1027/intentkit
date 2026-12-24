@@ -61,7 +61,12 @@ def summary(result):
     if isinstance(state.get("context"), dict):
         state["context"] = {
             k: v for k, v in state["context"].items()
-            if k != "last_turn_ts"}
+            if k not in ("last_turn_ts", "lineage_id")}
+        pc = state["context"].get("pending_confirm")
+        if isinstance(pc, dict):
+            state["context"]["pending_confirm"] = {
+                k: v for k, v in pc.items()
+                if k not in ("confirm_id", "lineage_id", "expires_at")}
     return (
         result.intent, result.action, result.slots,
         result.missing_slots, state,
