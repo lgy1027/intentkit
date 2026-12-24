@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import hashlib
 import math
+import weakref
 
 from ...language import clean_query  # noqa: F401  (re-export)
 from ...models import IntentSpec, RecognitionRequest
@@ -71,15 +72,83 @@ def seed_texts(spec: IntentSpec) -> list[str]:
     return [fallback] if fallback else []
 
 
-def seed_fingerprint(pairs: list[tuple[str, str]]) -> str:
+def seed_fingerprint(pairs: list[tuple[str, str]],
+                     context: tuple = ()) -> str:
     """Content fingerprint of (intent, seed) pairs -- the index
     cache key. Deliberately NOT id(taxonomy) (id reuse after hot
     reload can false-hit a stale index) and NOT schema_hash /
     registry_version (examples change without changing either
     reliably, and plugins must not couple to registry internals).
+
+    ``context`` carries everything else the index depends on --
+    tokenizer version and plugin parameters -- so a tokenizer or
+    parameter change can never false-hit an index built under
+    different rules. Fields are length-prefixed: seed text may
+    contain any separator character without boundary collisions.
     """
-    joined = "\0".join(f"{name}\0{seed}" for name, seed in pairs)
-    return hashlib.sha256(joined.encode("utf-8")).hexdigest()
+    digest = hashlib.sha256()
+    for field in context:
+        raw = repr(field).encode("utf-8")
+        digest.update(str(len(raw)).encode("ascii"))
+        digest.update(b":")
+        digest.update(raw)
+    for name, seed in pairs:
+        for field in (name, seed):
+            raw = field.encode("utf-8")
+            digest.update(str(len(raw)).encode("ascii"))
+            digest.update(b":")
+            digest.update(raw)
+    return digest.hexdigest()
+
+
+class TaxonomyIndexCache:
+    """Single-entry cache for a taxonomy-derived index/fingerprint.
+
+    Recomputing the content fingerprint joins and hashes every
+    tool text on every request (62% of BM25 hot path at 500
+    tools). This cache skips that while the taxonomy is unchanged:
+    the key is (weakref identity, version_counter, name, version,
+    spec object identities, plugin context). Weakref identity --
+    never bare id() -- so a released taxonomy can never false-hit
+    a new one reusing its id. register/remove/touch bump
+    version_counter and invalidate; in-place spec mutation must
+    call taxonomy.touch() (the documented contract). The content
+    fingerprint itself is still computed on every rebuild and
+    covers the full tool text, so a rebuild can never serve an
+    index built from different text under the same key context.
+    """
+
+    __slots__ = ("_entry",)
+
+    def __init__(self):
+        # (weakref, key, value) swapped as one reference.
+        self._entry = None
+
+    @staticmethod
+    def _key(taxonomy: Taxonomy, context: tuple) -> tuple:
+        return (
+            taxonomy.version_counter,
+            taxonomy.name,
+            taxonomy.version,
+            tuple(id(spec) for spec in taxonomy.all()),
+            context,
+        )
+
+    def lookup(self, taxonomy: Taxonomy, context: tuple):
+        entry = self._entry
+        if entry is None:
+            return None
+        ref, key, value = entry
+        if ref() is taxonomy and key == self._key(taxonomy, context):
+            return value
+        return None
+
+    def store(self, taxonomy: Taxonomy, context: tuple, value) -> None:
+        self._entry = (
+            weakref.ref(taxonomy),
+            self._key(taxonomy, context),
+            value,
+        )
 
 
 def three_state(top_score: float, second_score: float, *,

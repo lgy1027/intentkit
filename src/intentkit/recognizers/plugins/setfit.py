@@ -62,7 +62,9 @@ from ...feedback import build_router_log_entry
 from ...models import Candidate, RecognitionRequest, TraceStep
 from ...taxonomy import Taxonomy
 from ..base import DIRECT_HIT, GRAY_ZONE, LOW_CONFIDENCE, StageResult
-from .common import clean_query, expand_answers, scoped_specs, three_state
+from .common import (
+    TaxonomyIndexCache, clean_query, expand_answers,
+    scoped_specs, three_state)
 
 ARTIFACT_SCHEMA_VERSION = 1
 ROUTER_MODES = ("off", "shadow", "active")
@@ -309,6 +311,21 @@ class SetFitRecognizer:
         # ("error", message). One atomic reference swap.
         self._loaded: Any = None
         self._load_lock = threading.Lock()
+        # Live toolset_hash cache: hashing every tool definition
+        # per request is pure waste while the taxonomy version
+        # is unchanged. Key covers taxonomy identity/version;
+        # the hash itself covers tool text (name/description/
+        # slot names) exactly as toolset_hash defines.
+        self._hash_cache = TaxonomyIndexCache()
+
+    def _live_hash(self, taxonomy: Taxonomy) -> str:
+        context = ("setfit-toolset-v1",)
+        cached = self._hash_cache.lookup(taxonomy, context)
+        if cached is not None:
+            return cached
+        live = toolset_hash(taxonomy.all())
+        self._hash_cache.store(taxonomy, context, live)
+        return live
 
     # -- loading ----------------------------------------------------
 
@@ -416,7 +433,7 @@ class SetFitRecognizer:
                   taxonomy: Taxonomy) -> StageResult:
         start = time.perf_counter()
         mode = self.router_mode
-        live_hash = toolset_hash(taxonomy.all())
+        live_hash = self._live_hash(taxonomy)
         if mode == "off":
             return self._finish(
                 request, LOW_CONFIDENCE, [], mode=mode,

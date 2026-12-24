@@ -29,8 +29,13 @@ from typing import Optional
 from ...models import AUTHORITY_VETO, Candidate, RecognitionRequest
 from ...taxonomy import UNKNOWN, Taxonomy
 from ..base import DIRECT_HIT, GRAY_ZONE, LOW_CONFIDENCE, StageResult
-from .common import expand_answers, scoped_specs, seed_fingerprint
+from .common import (
+    TaxonomyIndexCache, expand_answers, scoped_specs,
+    seed_fingerprint)
 
+# Bump when tokenize() changes: it is part of the index
+# fingerprint context, so old indexes never false-hit.
+TOKENIZER_VERSION = "bm25-tokenize-v1"
 _ASCII_WORD = re.compile(r"[a-z0-9]+")
 _CJK_RUN = re.compile(r"[一-鿿]+")
 
@@ -65,10 +70,21 @@ class BM25Recognizer:
         # and must be calibrated on real logs, not guessed.
         self.unknown_direct_max_score = unknown_direct_max_score
         # (fingerprint, docs, idf, avgdl, anchors) atomic-swap
-        # like embedding.
+        # like embedding. The fingerprint cache skips re-joining
+        # and re-hashing every tool text per request while the
+        # taxonomy version is unchanged.
         self._index: Optional[tuple] = None
+        self._cache = TaxonomyIndexCache()
+
+    def _context(self) -> tuple:
+        return ("bm25", TOKENIZER_VERSION, self.top_k, self.k1,
+                self.b, self.gray_min_score,
+                self.unknown_direct_max_score)
 
     def _index_for(self, taxonomy: Taxonomy) -> tuple:
+        cached = self._cache.lookup(taxonomy, self._context())
+        if cached is not None:
+            return cached
         pairs: list[tuple[str, str]] = []
         anchor_pairs: list[tuple[str, str]] = []
         for spec in taxonomy.all():
@@ -93,9 +109,11 @@ class BM25Recognizer:
                     for alias in aliases),
             ) if p)
             anchor_pairs.append((spec.name, anchor))
-        fingerprint = seed_fingerprint(pairs + anchor_pairs)
+        fingerprint = seed_fingerprint(
+            pairs + anchor_pairs, self._context())
         current = self._index
         if current is not None and current[0] == fingerprint:
+            self._cache.store(taxonomy, self._context(), current)
             return current
         docs = {name: Counter(tokenize(doc)) for name, doc in pairs}
         df: Counter = Counter()
@@ -112,6 +130,7 @@ class BM25Recognizer:
         }
         index = (fingerprint, docs, idf, avgdl, anchors)
         self._index = index  # atomic swap
+        self._cache.store(taxonomy, self._context(), index)
         return index
 
     def recognize(self, request: RecognitionRequest,

@@ -29,6 +29,7 @@ from __future__ import annotations
 import hashlib
 import re
 import threading
+from collections import deque
 
 from ..feedback import record_gate, set_rule_hit_kind
 from ..language import is_negated_before
@@ -136,6 +137,133 @@ def is_strong_hit(candidate) -> bool:
             and not evidence.startswith(("guarded ", "negated: ")))
 
 
+def _all_keyword_df(all_specs: list[IntentSpec]) -> list[dict]:
+    """Cross-intent document frequency per keyword, for all specs.
+
+    Definition (unchanged): df(spec, keyword) counts OTHER specs
+    (different name) where the keyword occurs in one of their
+    keywords/examples, or one of their keywords occurs inside it.
+
+    The naive form is O(specs^2 x keywords x examples) substring
+    scans -- 2.4s cold at 500 tools. This computes the same sets
+    with one Aho-Corasick automaton over the distinct keywords:
+    scanning every keyword/example text once yields, per keyword,
+    the specs whose texts contain it; scanning each keyword once
+    yields the specs owning a keyword contained in it. Union
+    minus same-name specs is exactly the definition, including
+    empty keywords ("" occurs in any text; only "" occurs in "").
+    """
+    patterns: list[str] = []
+    pattern_id: dict[str, int] = {}
+    # Spec sets are int bitmasks: union/count stay fast when a
+    # shared stem is owned by hundreds of specs.
+    owners: list[int] = []          # pattern -> owning spec mask
+    empty_owners = 0                # specs owning the "" keyword
+    specs_with_text = 0             # specs with any keyword/example
+    for i, spec in enumerate(all_specs):
+        bit = 1 << i
+        if spec.keywords or spec.examples:
+            specs_with_text |= bit
+        for keyword in spec.keywords:
+            if keyword == "":
+                empty_owners |= bit
+                continue
+            pid = pattern_id.get(keyword)
+            if pid is None:
+                pid = len(patterns)
+                pattern_id[keyword] = pid
+                patterns.append(keyword)
+                owners.append(0)
+            owners[pid] |= bit
+
+    # Aho-Corasick build: children / fail / output pattern ids.
+    children: list[dict] = [{}]
+    fail = [0]
+    output: list[list] = [[]]
+    for pid, pattern in enumerate(patterns):
+        node = 0
+        for ch in pattern:
+            nxt = children[node].get(ch)
+            if nxt is None:
+                nxt = len(children)
+                children[node][ch] = nxt
+                children.append({})
+                fail.append(0)
+                output.append([])
+            node = nxt
+        output[node].append(pid)
+    queue = deque()
+    for nxt in children[0].values():
+        queue.append(nxt)
+    while queue:
+        node = queue.popleft()
+        for ch, nxt in children[node].items():
+            state = fail[node]
+            while state and ch not in children[state]:
+                state = fail[state]
+            fail[nxt] = children[state].get(ch, 0)
+            output[nxt] = output[nxt] + output[fail[nxt]]
+            queue.append(nxt)
+
+    def scan(text: str, matched: set) -> None:
+        state = 0
+        for ch in text:
+            nxt = children[state].get(ch)
+            while nxt is None and state:
+                state = fail[state]
+                nxt = children[state].get(ch)
+            state = nxt or 0
+            if output[state]:
+                matched.update(output[state])
+
+    # pattern_matches[pid]: keywords occurring inside this keyword.
+    # Scanning a spec's own keyword texts would recompute exactly
+    # this, so occurs_in reuses it instead of rescanning.
+    pattern_matches: list[set] = []
+    for pattern in patterns:
+        matched: set = set()
+        scan(pattern, matched)
+        pattern_matches.append(matched)
+    # contained[pid]: specs owning a keyword that occurs inside
+    # this keyword ("" keyword owners count for every keyword).
+    contained: list[int] = []
+    for matched in pattern_matches:
+        specs_hit = empty_owners
+        for pid in matched:
+            specs_hit |= owners[pid]
+        contained.append(specs_hit)
+    # occurs_in[pid]: specs whose keyword/example text contains it.
+    occurs_in: list[int] = [0] * len(patterns)
+    for pid, matched in enumerate(pattern_matches):
+        for qid in matched:
+            occurs_in[qid] |= owners[pid]
+    for i, spec in enumerate(all_specs):
+        seen: set = set()
+        for text in spec.examples:
+            if text:
+                scan(text, seen)
+        bit = 1 << i
+        for pid in seen:
+            occurs_in[pid] |= bit
+
+    same_name: dict[str, int] = {}
+    for i, spec in enumerate(all_specs):
+        same_name[spec.name] = same_name.get(spec.name, 0) | (1 << i)
+    result: list[dict] = []
+    for i, spec in enumerate(all_specs):
+        excluded = same_name[spec.name]
+        df: dict[str, int] = {}
+        for keyword in spec.keywords:
+            if keyword == "":
+                mask = specs_with_text | empty_owners
+            else:
+                pid = pattern_id[keyword]
+                mask = occurs_in[pid] | contained[pid]
+            df[keyword] = (mask & ~excluded).bit_count()
+        result.append(df)
+    return result
+
+
 class _SpecIndex:
     """Precomputed per-spec matching data (audit #15): exact-example
     set, substring-eligible examples, lowercased keywords, and each
@@ -146,19 +274,23 @@ class _SpecIndex:
     __slots__ = ("spec", "exact", "substring_examples", "keywords",
                  "keyword_df")
 
-    def __init__(self, spec: IntentSpec, all_specs: list[IntentSpec]):
+    def __init__(self, spec: IntentSpec, all_specs: list[IntentSpec],
+                 keyword_df: dict | None = None):
         self.spec = spec
         self.exact = frozenset(spec.examples)
         self.substring_examples = [e for e in spec.examples if len(e) >= 2]
         self.keywords = [(k, k.lower()) for k in spec.keywords]
-        self.keyword_df = {}
-        for keyword in spec.keywords:
-            self.keyword_df[keyword] = sum(
-                1 for other in all_specs
-                if other.name != spec.name and (
-                    any(keyword in k or k in keyword
-                        for k in other.keywords)
-                    or any(keyword in e for e in other.examples)))
+        if keyword_df is None:
+            # Standalone construction: same definition, one spec.
+            keyword_df = {}
+            for keyword in spec.keywords:
+                keyword_df[keyword] = sum(
+                    1 for other in all_specs
+                    if other.name != spec.name and (
+                        any(keyword in k or k in keyword
+                            for k in other.keywords)
+                        or any(keyword in e for e in other.examples)))
+        self.keyword_df = keyword_df
 
 
 class RuleRecognizer:
@@ -226,8 +358,10 @@ class RuleRecognizer:
         # "off" intents route through the main backend only; their
         # weak rules must not misfire. Guarded/exact intents stay
         # in the index with restricted scoring (see recognize()).
+        dfs = _all_keyword_df(all_specs)
         index = [
-            _SpecIndex(spec, all_specs) for spec in all_specs
+            _SpecIndex(spec, all_specs, dfs[i])
+            for i, spec in enumerate(all_specs)
             if spec.fast_path_level != "off"
         ]
         with self._index_lock:

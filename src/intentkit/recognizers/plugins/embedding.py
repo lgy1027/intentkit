@@ -34,8 +34,12 @@ from ...models import Candidate, RecognitionRequest
 from ...taxonomy import Taxonomy
 from ..base import LOW_CONFIDENCE, StageResult
 from .common import (
-    clean_query, expand_answers, scoped_specs, seed_fingerprint,
-    seed_texts, three_state)
+    TaxonomyIndexCache, clean_query, expand_answers, scoped_specs,
+    seed_fingerprint, seed_texts, three_state)
+
+# Bump when clean_query()/seed_texts() semantics change: part of
+# the index fingerprint context.
+TOKENIZER_VERSION = "embedding-seeds-v1"
 
 EmbedFn = Callable[[list[str]], list[list[float]]]
 
@@ -117,20 +121,34 @@ class EmbeddingRecognizer:
         # assignment so concurrent readers always see a consistent
         # index, never a half-built one.
         self._index: Optional[tuple[str, _Index]] = None
+        self._cache = TaxonomyIndexCache()
+
+    def _context(self) -> tuple:
+        # Embedder identity: swapping the embed function must
+        # never serve vectors from the previous model.
+        return ("embedding", TOKENIZER_VERSION, id(self._embed),
+                self.top_k, self.direct_threshold,
+                self.gray_threshold, self.direct_margin)
 
     def _index_for(self, taxonomy: Taxonomy) -> _Index:
+        cached = self._cache.lookup(taxonomy, self._context())
+        if cached is not None:
+            return cached
         pairs: list[tuple[str, str]] = []
         for spec in taxonomy.all():
             for seed in seed_texts(spec):
                 pairs.append((spec.name, seed))
-        fingerprint = seed_fingerprint(pairs)
+        fingerprint = seed_fingerprint(pairs, self._context())
         current = self._index
         if current is not None and current[0] == fingerprint:
+            self._cache.store(
+                taxonomy, self._context(), current[1])
             return current[1]
         texts = [seed for _name, seed in pairs]
         vectors = self._embed(texts) if texts else []
         index = _Index(pairs, vectors)
         self._index = (fingerprint, index)  # atomic swap
+        self._cache.store(taxonomy, self._context(), index)
         return index
 
     def recognize(self, request: RecognitionRequest,
