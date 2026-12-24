@@ -26,7 +26,7 @@ import re
 from collections import Counter
 from typing import Optional
 
-from ...models import Candidate, RecognitionRequest
+from ...models import AUTHORITY_VETO, Candidate, RecognitionRequest
 from ...taxonomy import UNKNOWN, Taxonomy
 from ..base import DIRECT_HIT, GRAY_ZONE, LOW_CONFIDENCE, StageResult
 from .common import expand_answers, scoped_specs, seed_fingerprint
@@ -165,7 +165,9 @@ class BM25Recognizer:
             if not anchored:
                 return StageResult(
                     candidates=[Candidate(UNKNOWN, 0.9, self.name,
-                                          f"bm25={top_score:.3f}")],
+                                          f"bm25={top_score:.3f}",
+                                          authority=AUTHORITY_VETO,
+                                          authority_reason="bm25_unknown_direct")],
                     decision=DIRECT_HIT)
             return StageResult(
                 decision=LOW_CONFIDENCE,

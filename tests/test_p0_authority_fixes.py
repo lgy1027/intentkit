@@ -6,7 +6,8 @@
    with its min_score bar.
 4. direct_hit trusts the plugin decision (raw scores are not
    comparable with policy bars); only missing-slot/confirm gates.
-5. Imported tools default risk="high" with a metadata warning.
+5. Imported tools default risk="low"; import_tools(risk=...) or a
+   tool-declared risk can raise the level explicitly.
 6. Negated confirm replies ("确定不要") never execute.
 """
 import unittest
@@ -112,20 +113,25 @@ class TestBackendFailureCap(unittest.TestCase):
                          Action.CLARIFY)
 
     def test_failure_keeps_high_risk_confirm_gate(self):
+        # P0-A: backend failure caps authority at clarify even for
+        # high-risk -- the user must first confirm the intent, then
+        # the high-risk confirm gate applies on the next round.
         engine = Engine(
             tools_taxonomy(t1={"risk": "high"}),
             coarse_retriever=Coarse([Candidate("t1", 0.9, "coarse")]),
             recognizer=Backend(RuntimeError("down")))
         self.assertEqual(engine.recognize("做第一件事").action,
-                         Action.CONFIRM)
+                         Action.CLARIFY)
 
     def test_no_backend_deployment_not_capped(self):
-        # recognizer=None is a deployment choice, not a failure.
+        # recognizer=None is a deployment choice, not a failure --
+        # but a gray_zone coarse candidate still only nominates:
+        # without an LLM to disambiguate it may ask, not execute.
         engine = Engine(
             tools_taxonomy(),
             coarse_retriever=Coarse([Candidate("t1", 0.78, "coarse")]))
         self.assertEqual(engine.recognize("做第一件事").action,
-                         Action.EXECUTE)
+                         Action.CLARIFY)
 
 
 class TestRestrictHardFilter(unittest.TestCase):
@@ -216,19 +222,51 @@ class TestDirectHitTrust(unittest.TestCase):
 
 
 class TestImportRiskDefault(unittest.TestCase):
-    def test_imported_tools_default_high_with_warning(self):
+    def test_imported_tools_default_low_without_risk_warning(self):
         tax = import_tools([
             {"name": "delete_user", "description": "删除用户"},
             {"name": "make_payment", "description": "付款"},
             {"name": "web_search", "description": "搜索"},
         ])
         for spec in tax.all():
-            self.assertEqual(spec.risk, "high", spec.name)
-            warnings = spec.metadata.get("import_warnings") or []
-            self.assertTrue(any("risk" in w for w in warnings), spec.name)
+            self.assertEqual(spec.risk, "low", spec.name)
+            self.assertNotIn("import_warnings", spec.metadata)
 
-    def test_imported_tool_confirms_before_execute(self):
-        tax = import_tools([{"name": "make_payment", "description": "付款"}])
+    def test_import_risk_parameter_sets_undeclared_tools(self):
+        for risk in ("low", "medium", "high"):
+            tax = import_tools(
+                [{"name": "web_search", "description": "搜索"}],
+                risk=risk)
+            self.assertEqual(tax.get("web_search").risk, risk)
+
+    def test_tool_declared_risk_wins_over_import_default(self):
+        tax = import_tools([
+            {"name": "make_payment", "description": "付款",
+             "risk": "high"},
+            {"type": "function", "function": {
+                "name": "send_email", "description": "发送邮件",
+                "risk": "medium", "parameters": {}}},
+            {"name": "web_search", "description": "搜索"},
+        ], risk="low")
+        self.assertEqual(tax.get("make_payment").risk, "high")
+        self.assertEqual(tax.get("send_email").risk, "medium")
+        self.assertEqual(tax.get("web_search").risk, "low")
+
+    def test_invalid_import_or_declared_risk_rejected(self):
+        with self.assertRaisesRegex(ValueError, "import risk"):
+            import_tools(
+                [{"name": "web_search", "description": "搜索"}],
+                risk="critical")
+        with self.assertRaisesRegex(ValueError, "tool 'make_payment' risk"):
+            import_tools([{
+                "name": "make_payment", "description": "付款",
+                "risk": "critical",
+            }])
+
+    def test_imported_high_risk_tool_confirms_before_execute(self):
+        tax = import_tools(
+            [{"name": "make_payment", "description": "付款"}],
+            risk="high")
         engine = Engine(tax, recognizer=Backend(stage(("make_payment", 0.95))))
         self.assertEqual(engine.recognize("付款").action, Action.CONFIRM)
 

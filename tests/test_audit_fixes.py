@@ -145,9 +145,17 @@ class TestConfirmMatching(unittest.TestCase):
             self.assertNotEqual(r.action, Action.EXECUTE, text)
 
     def test_plain_affirmations_still_confirm(self):
-        for text in ("好的。", "确认", "可以", "嗯", "就这个"):
+        for text in ("好的。", "确认", "可以", "就这个"):
             r = self.engine.recognize(text, state=dict(self.state))
             self.assertEqual(r.action, Action.EXECUTE, text)
+
+    def test_weak_affirm_reasks_high_risk(self):
+        # P0-A weak-affirm grading: "嗯" is acknowledgement noise,
+        # not an explicit yes for a high-risk confirm. Pending
+        # state is kept and re-asked, never executed.
+        r = self.engine.recognize("嗯", state=dict(self.state))
+        self.assertEqual(r.action, Action.CONFIRM)
+        self.assertIn("pending_confirm", r.next_state["context"])
 
     def test_denials_cancel(self):
         for text in ("不要", "不行", "算了", "好像不要了"):
@@ -420,9 +428,10 @@ class TestCandidateNormalization(unittest.TestCase):
             Candidate("a", 0.7), Candidate("c", float("nan")),
             Candidate("d", 1.5),
         ])
-        self.assertEqual([c.intent for c in stage.candidates], ["d", "a", "b"])
-        self.assertEqual(stage.candidates[0].confidence, 1.0)
-        self.assertEqual(stage.candidates[1].confidence, 0.9)
+        # Fail-closed (2026-12-24): out-of-range 1.5 is dropped,
+        # never clamped to 1.0.
+        self.assertEqual([c.intent for c in stage.candidates], ["a", "b"])
+        self.assertEqual(stage.candidates[0].confidence, 0.9)
 
     def test_unknown_first_near_tie_adopts_real_intent(self):
         def fake_llm(system, user):

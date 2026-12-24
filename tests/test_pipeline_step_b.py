@@ -120,7 +120,7 @@ class TestSeedFingerprint(unittest.TestCase):
 class TestThreeStateEngineRouting(unittest.TestCase):
     def _engine(self, coarse, llm, taxonomy=None):
         return Engine(taxonomy or make_taxonomy(),
-                      recognizer=LLMRecognizer(llm, routing="off"),
+                      recognizer=LLMRecognizer(llm),
                       coarse_retriever=coarse)
 
     def test_direct_hit_skips_llm(self):
@@ -202,12 +202,15 @@ class TestThreeStateEngineRouting(unittest.TestCase):
                                 Candidate("intent_3", 0.9, "leaky")],
                     decision=DIRECT_HIT)
 
-        llm = CountingLLM()
+        llm = CountingLLM("intent_3")
         engine = self._engine(Leaky(), llm)
         r = engine.recognize(
             "办理第3号业务吧",
             allowed_intents=[f"intent_{i}" for i in range(12)
                              if i != 9])
+        # Runner-up must not inherit DIRECT_HIT (2026-12-24):
+        # degrade to LLM review, which selects intent_3.
+        self.assertEqual(len(llm.calls), 1)
         self.assertEqual(r.intent, "intent_3")
         self.assertTrue(any("WARNING" in t.detail for t in r.trace))
 
@@ -228,7 +231,7 @@ class TestThreeStateEngineRouting(unittest.TestCase):
 
         llm = CountingLLM("intent_1")
         engine = Engine(make_taxonomy(5),
-                        recognizer=LLMRecognizer(llm, routing="off"),
+                        recognizer=LLMRecognizer(llm),
                         coarse_retriever=Counting())
         r = engine.recognize("办理第1号业务吧")
         self.assertEqual(len(seen), 1)          # gate scoring ran

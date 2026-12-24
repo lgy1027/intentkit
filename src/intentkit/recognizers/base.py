@@ -18,7 +18,13 @@ import math
 from dataclasses import dataclass, field
 from typing import Any, Optional, Protocol, runtime_checkable
 
-from ..models import Candidate, RecognitionRequest, TraceStep
+from ..models import (
+    AUTHORITY_LEVELS,
+    AUTHORITY_NOMINATE_ONLY,
+    Candidate,
+    RecognitionRequest,
+    TraceStep,
+)
 from ..taxonomy import Taxonomy
 
 
@@ -38,14 +44,25 @@ def normalize_candidates(candidates: Any) -> list[Candidate]:
         conf = cand.confidence
         if isinstance(conf, bool) or not isinstance(conf, (int, float)):
             continue
-        if not math.isfinite(conf):
+        if not math.isfinite(conf) or conf < 0.0 or conf > 1.0:
+            # Fail-closed: invalid scores are dropped, never
+            # clamped into a high-confidence candidate.
             continue
         cand = Candidate(
             intent=cand.intent,
-            confidence=max(0.0, min(1.0, float(conf))),
+            confidence=float(conf),
             source=cand.source if isinstance(cand.source, str) else "",
             evidence=cand.evidence if isinstance(cand.evidence, str) else "",
             slots=cand.slots if isinstance(cand.slots, dict) else {},
+            # Unspecified (None) stays unspecified for the engine
+            # grant decision; an invalid value is explicit junk and
+            # caps at nominate_only, never upgrades (P0-A).
+            authority=(cand.authority
+                       if cand.authority is None
+                       or cand.authority in AUTHORITY_LEVELS
+                       else AUTHORITY_NOMINATE_ONLY),
+            authority_reason=(cand.authority_reason
+                              if isinstance(cand.authority_reason, str) else ""),
         )
         prev = best.get(cand.intent)
         if prev is None or cand.confidence > prev.confidence:

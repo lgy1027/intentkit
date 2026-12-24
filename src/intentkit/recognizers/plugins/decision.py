@@ -19,6 +19,7 @@ and self-hosted model is a base-URL change.
 from __future__ import annotations
 
 import json
+import math
 import urllib.request
 from typing import Any, Callable, Optional
 
@@ -127,8 +128,13 @@ class DecisionModelRecognizer:
                 p = float(prob)
             except (TypeError, ValueError):
                 continue
+            # Fail-closed: NaN/inf/out-of-range probability is a
+            # plugin fault. Clamping NaN with max/min yields 1.0
+            # and would launder garbage into a direct hit.
+            if not math.isfinite(p) or p < 0.0 or p > 1.0:
+                continue
             candidates.append(
-                Candidate(name, max(0.0, min(1.0, p)), self.name,
+                Candidate(name, p, self.name,
                           "decision model probability")
             )
         if not candidates and intent_answer.get("choice"):
@@ -138,11 +144,12 @@ class DecisionModelRecognizer:
                 try:
                     conf = float(intent_answer.get("confidence", 0.5))
                 except (TypeError, ValueError):
-                    conf = 0.5
-                candidates.append(
-                    Candidate(choice, max(0.0, min(1.0, conf)),
-                              self.name, "decision model choice")
-                )
+                    conf = float("nan")
+                if math.isfinite(conf) and 0.0 <= conf <= 1.0:
+                    candidates.append(
+                        Candidate(choice, conf,
+                                  self.name, "decision model choice")
+                    )
         candidates.sort(key=lambda c: c.confidence, reverse=True)
         ranked = [c for c in candidates if c.intent != UNKNOWN]
         top = ranked[0].confidence if ranked else 0.0

@@ -30,6 +30,7 @@ BERT classifier) must honour:
 from __future__ import annotations
 
 import hashlib
+import math
 import re
 
 from ...language import clean_query  # noqa: F401  (re-export)
@@ -85,7 +86,15 @@ def seed_fingerprint(pairs: list[tuple[str, str]]) -> str:
 def three_state(top_score: float, second_score: float, *,
                 direct_threshold: float, gray_threshold: float,
                 direct_margin: float) -> str:
-    """Plugin-side three-state call from its own raw scores."""
+    """Plugin-side three-state call from its own raw scores.
+
+    Fail-closed: a non-finite score is a plugin fault, never a
+    direct hit (max/min clamping would launder NaN into 1.0)."""
+    if not (math.isfinite(top_score) and math.isfinite(second_score)
+            and math.isfinite(direct_threshold)
+            and math.isfinite(gray_threshold)
+            and math.isfinite(direct_margin)):
+        return LOW_CONFIDENCE
     if top_score >= direct_threshold and \
             top_score - second_score >= direct_margin:
         return DIRECT_HIT
@@ -104,5 +113,8 @@ def expand_answers(ranked_pairs, top_k: int, min_score: float) -> dict:
     tail = [
         {"intent": name, "score": round(float(score), 6)}
         for name, score in ranked_pairs[top_k:2 * top_k]
+        if isinstance(score, (int, float)) and math.isfinite(score)
     ]
-    return {"expand": {"tail": tail, "min_score": float(min_score)}}
+    bar = float(min_score) if isinstance(min_score, (int, float)) \
+        and math.isfinite(min_score) else 1.0
+    return {"expand": {"tail": tail, "min_score": bar}}

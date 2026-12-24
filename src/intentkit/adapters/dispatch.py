@@ -38,10 +38,14 @@ class Dispatcher:
             raise LookupError("no escalate/fallback handler for action=Action.ESCALATE")
         if result.action in (Action.CLARIFY, Action.CONFIRM) and self.clarify:
             return self.clarify(result, context)
-        # Only EXECUTE may run a handler: a FALLBACK/HUMAN result can
-        # carry an intent name (cancelled/unfulfilled queue item) and
-        # must never execute it.
+        # Re-check at dispatch time (TOCTOU): the result may have
+        # been mutated since recognize() returned it. Only a result
+        # that still says EXECUTE, with a non-empty intent and dict
+        # slots, may run a handler -- a FALLBACK/HUMAN result can
+        # carry an intent name and must never execute it, and a
+        # slots value swapped for a non-dict must not reach a tool.
         if result.action == Action.EXECUTE and result.intent \
+                and isinstance(result.slots, dict) \
                 and result.intent in self.handlers:
             return self.handlers[result.intent](result, context)
         if self.fallback:
@@ -49,36 +53,19 @@ class Dispatcher:
         raise LookupError(f"no handler for intent={result.intent!r} action={result.action}")
 
     def dispatch_all(self, result: RecognitionResult, context: Any = None):
-        """Dispatch a compound result's sub-intents in queue order.
+        """Dispatch a single-intent result.
 
-        Returns [(sub_intent, handler_return), ...]. EXECUTE items run
-        their handler; the first CLARIFY/CONFIRM item goes to the
-        clarify handler and dispatch stops there (later items wait in
-        the queue state); FALLBACK items go to the fallback handler as
-        explicit unfulfilled requests and dispatch continues past them.
-        Single-intent results behave like dispatch()."""
-        if len(result.intents) <= 1 or result.action == Action.ESCALATE:
-            if result.intents and result.intents[0].action == result.action:
-                sub = result.intents[0]
-            else:
-                sub = SubIntentResult(
-                    id="turn-1", action=result.action, intent=result.intent,
-                    confidence=result.confidence, slots=result.slots, slots_raw=result.slots_raw,
-                    slot_sources=result.slot_sources, missing_slots=result.missing_slots,
-                    clarify_question=result.clarify_question,
-                )
-            return [(sub, self.dispatch(result, context))]
-        outcomes = []
-        for sub in result.intents or []:
-            view = RecognitionResult(
-                intent=sub.intent, confidence=sub.confidence,
-                action=sub.action, slots=sub.slots,
-                slots_raw=sub.slots_raw, missing_slots=sub.missing_slots,
-                intents=[sub], clarify_question=sub.clarify_question,
-                candidates=result.candidates, slot_sources=sub.slot_sources,
-                next_state=result.next_state, metadata=result.metadata,
+        Returns [(sub_intent, handler_return)]. Compound requests
+        are not split by the framework -- they arrive as
+        Action.ESCALATE for the host to orchestrate -- so this is
+        dispatch() plus the result's single sub-intent entry."""
+        if result.intents and result.intents[0].action == result.action:
+            sub = result.intents[0]
+        else:
+            sub = SubIntentResult(
+                id="turn-1", action=result.action, intent=result.intent,
+                confidence=result.confidence, slots=result.slots, slots_raw=result.slots_raw,
+                slot_sources=result.slot_sources, missing_slots=result.missing_slots,
+                clarify_question=result.clarify_question,
             )
-            outcomes.append((sub, self.dispatch(view, context)))
-            if sub.action in (Action.ESCALATE, Action.CLARIFY, Action.CONFIRM):
-                break
-        return outcomes
+        return [(sub, self.dispatch(result, context))]

@@ -1,8 +1,26 @@
 """Cascade: cheap stages first, expensive stage only for the long tail.
 
-Each stage has an accept bar (confidence + margin). Clear it and we stop;
-miss it and the next stage runs. If no stage clears its bar, the best
-result seen so far wins and the policy decides clarify vs fallback.
+Two kinds of stage share one chain:
+
+- Three-state coarse plugins (``decision`` set): thresholds belong to
+  the plugin, raw scores are incomparable across plugins, so the
+  cascade never re-judges a raw score against ``accept_confidence``.
+  ``direct_hit`` stops the chain and passes through as-is;
+  ``gray_zone`` / ``low_confidence`` run the next stage when there is
+  one, and the final result carries the last decision any stage made.
+- Ordinary recognizers (``decision=None``): legacy accept bar --
+  clear ``accept_confidence`` + ``accept_margin`` and we stop, miss
+  it and the next stage runs.
+
+``slots`` / ``answers`` / ``slots_raw`` merge across stages (later
+stage wins per key) and ``multi`` is OR-ed, so nothing a stage
+reported is dropped -- including a stage with no candidates but a
+decision and/or answers (e.g. BM25 low_confidence + expand tail).
+A decision stage's candidates supersede earlier ones even when
+empty: the decision and its candidate set are one conclusion, and
+pairing a later ``direct_hit`` with an earlier stage's Top-K would
+let the engine direct-hit a tool the deciding plugin never named.
+An ordinary stage with no candidates keeps the earlier candidates.
 """
 from __future__ import annotations
 
@@ -11,12 +29,13 @@ from dataclasses import dataclass
 
 from ...models import RecognitionRequest, TraceStep
 from ...taxonomy import Taxonomy
-from ..base import Recognizer, StageResult
+from ..base import DIRECT_HIT, Recognizer, StageResult
 
 
 @dataclass
 class Stage:
     recognizer: Recognizer
+    # Legacy accept bar, ordinary (decision=None) stages only.
     accept_confidence: float = 0.85
     accept_margin: float = 0.10
 
@@ -33,7 +52,19 @@ class CascadeRecognizer:
         # Trace is per-call, carried in the StageResult (audit #15):
         # no shared mutable state, safe under concurrent recognize().
         trace: list[TraceStep] = []
-        best = StageResult()
+        candidates = []
+        decision = None
+        answers: dict = {}
+        slots: dict = {}
+        slots_raw: dict = {}
+        multi = False
+
+        def build() -> StageResult:
+            return StageResult(
+                candidates=candidates, decision=decision,
+                answers=answers, slots=slots, slots_raw=slots_raw,
+                trace=trace, multi=multi,
+            )
 
         for stage in self.stages:
             start = time.perf_counter()
@@ -45,32 +76,38 @@ class CascadeRecognizer:
                     stage=stage.recognizer.name,
                     detail=(
                         f"top={top.intent} conf={top.confidence:.3f} "
-                        f"margin={result.margin():.3f}"
-                        if top else "no candidates"
+                        f"margin={result.margin():.3f} "
+                        f"decision={result.decision}"
+                        if top else
+                        f"no candidates decision={result.decision}"
                     ),
                     latency_ms=round(latency, 2),
                 )
             )
-            if result.candidates:
-                # A later stage only runs because earlier ones were not
-                # confident enough, so its judgment supersedes theirs --
-                # including an explicit "unknown". Slots merge across stages.
-                merged = {**best.slots, **result.slots}
-                best = StageResult(
-                    candidates=result.candidates, slots=merged,
-                    trace=trace + list(result.trace),
-                )
-            elif result.slots:
-                best.slots = {**result.slots, **best.slots}
-                best.trace = trace + list(result.trace)
-            else:
-                best.trace = trace + list(result.trace)
+            trace.extend(result.trace)
 
+            if result.candidates or result.decision is not None:
+                # A later stage only runs because earlier ones were
+                # not decisive, so its judgment supersedes theirs --
+                # including an explicit "unknown" and including a
+                # decision stage's empty candidate set.
+                candidates = result.candidates
+            if result.decision is not None:
+                decision = result.decision
+            answers = {**answers, **result.answers}
+            slots = {**slots, **result.slots}
+            slots_raw = {**slots_raw, **result.slots_raw}
+            multi = multi or result.multi
+
+            if result.decision == DIRECT_HIT:
+                return build()
+            if result.decision is not None:
+                continue  # gray / low: next stage may do better
             if (
                 top
                 and top.confidence >= stage.accept_confidence
                 and result.margin() >= stage.accept_margin
             ):
-                return best
+                return build()
 
-        return best
+        return build()

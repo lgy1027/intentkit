@@ -45,9 +45,22 @@ except Exception:  # pragma: no cover - exercised by absence
     _np = None
 
 
+def _finite_vec(vec) -> tuple:
+    """Fail-closed vector sanitation: any non-finite component
+    makes the whole vector zero (score 0), never NaN-as-1.0."""
+    try:
+        out = tuple(float(v) for v in vec)
+    except (TypeError, ValueError):
+        return ()
+    if not out or not all(math.isfinite(v) for v in out):
+        return tuple(0.0 for _ in out)
+    return out
+
+
 def _normalized(vec) -> tuple:
+    vec = _finite_vec(vec)
     norm = math.sqrt(sum(v * v for v in vec))
-    if norm == 0:
+    if norm == 0 or not math.isfinite(norm):
         return tuple(0.0 for _ in vec)
     return tuple(v / norm for v in vec)
 
@@ -65,7 +78,8 @@ class _Index:
         self.matrix = None
         self.vectors = None
         if _np is not None and vectors:
-            mat = _np.asarray(vectors, dtype=_np.float32)
+            mat = _np.asarray([_finite_vec(v) for v in vectors],
+                              dtype=_np.float32)
             norms = _np.linalg.norm(mat, axis=1, keepdims=True)
             norms[norms == 0] = 1.0
             # C-contiguous float32: the per-query dot is one matmul.
@@ -137,7 +151,12 @@ class EmbeddingRecognizer:
             intent = index.names[row]
             # Raw cosine kept on the candidate for trace/calibration;
             # it is a ranking score, not a calibrated probability.
-            score = max(0.0, min(1.0, float(score)))
+            # Non-finite cosine is a fault: drop it, never clamp
+            # NaN into 1.0 (max/min with NaN yields the bound).
+            score = float(score)
+            if not math.isfinite(score):
+                continue
+            score = max(0.0, min(1.0, score))
             current = best.get(intent)
             if current is None or score > current.confidence:
                 best[intent] = Candidate(

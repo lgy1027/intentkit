@@ -14,6 +14,7 @@ import asyncio
 import contextvars
 import copy
 import inspect
+import math
 import threading
 import time
 import warnings
@@ -26,6 +27,7 @@ from .context import (
     apply_defaults,
     apply_inheritable,
     build_result,
+    resolve_relative_slots,
     slot_question,
     slot_raw_strings,
 )
@@ -41,12 +43,17 @@ from .feedback import (
 )
 from .importer import import_tools
 from .models import (
+    AUTHORITY_DIRECT,
+    AUTHORITY_NEEDS_REVIEW,
+    AUTHORITY_NOMINATE_ONLY,
+    AUTHORITY_VETO,
     Action,
     Candidate,
     IntentSpec,
     RecognitionRequest,
     RecognitionResult,
     TraceStep,
+    downgrade_authority,
 )
 from .normalize import normalize_value
 from .policy import DecisionPolicy
@@ -64,6 +71,7 @@ from .recognizers.rule import RuleRecognizer
 from .slots import (
     extract_slots_detailed,
     ground_backend_slots,
+    has_correction,
     missing_required,
     validate_slots,
 )
@@ -605,6 +613,102 @@ class Engine:
         )
         return request, flat_state, envelope_info, notes, reset_reason
 
+
+    def _authorize_final(
+        self, req: RecognitionRequest, result: RecognitionResult,
+        prior_flat: dict[str, Any],
+    ) -> RecognitionResult:
+        """Single final authorization choke point (audit 2026-12-24).
+
+        Every pipeline path -- context, rule, coarse, LLM, slot
+        fill, disambiguation -- passes here before sealing.
+        Authority is monotonic: transformations may only keep or
+        lower it, so an EXECUTE whose candidate is not direct is
+        downgraded here however it was produced. Fail-closed on
+        invalid confidence, disallowed intent, missing required
+        slots, and ungrounded required enum/bool slots."""
+        if result.action not in (Action.EXECUTE, Action.CONFIRM):
+            return result
+        spec = self.taxonomy.get(result.intent) if result.intent else None
+        cand = next((c for c in result.candidates
+                     if c.intent == result.intent), None)
+        authority = cand.authority if cand is not None else None
+
+        def downgrade(action, question, reason, missing=None):
+            trace = [*result.trace,
+                     TraceStep("authorize", f"{reason} -> {action.value}")]
+            return build_result(
+                spec=spec if action != self.policy.fallback_action else None,
+                confidence=result.confidence
+                if math.isfinite(result.confidence) else 0.0,
+                action=action, candidates=result.candidates,
+                slots=result.slots if spec is not None else {},
+                missing=missing or [], question=question,
+                source=result.source, trace=trace,
+                prior_state=prior_flat, clarify_text=req.text,
+                slots_raw=result.slots_raw,
+                slot_sources=result.slot_sources,
+                now_ts=self.now_fn().timestamp(),
+                metadata={"authorize_downgrade": reason})
+
+        if spec is None or not req.allows(spec.name):
+            return downgrade(self.policy.fallback_action, None,
+                             "intent unavailable/disallowed")
+        if not math.isfinite(result.confidence) \
+                or not 0.0 <= result.confidence <= 1.0:
+            return downgrade(self.policy.fallback_action, None,
+                             "invalid confidence")
+        if authority == AUTHORITY_VETO:
+            return downgrade(self.policy.fallback_action, None,
+                             "veto authority")
+        clean = validate_slots(spec, apply_defaults(spec, result.slots))
+        missing = missing_required(spec, clean)
+        # Required enum/bool slots need a recorded source
+        # (rule/llm-grounded/inherited/user); a value with no
+        # provenance is a hallucination until proven otherwise.
+        for sl in spec.required_slots():
+            if (sl.choices or sl.type == "boolean") \
+                    and sl.name in clean and sl.name not in missing:
+                src = (result.slot_sources or {}).get(sl.name)
+                prior_slots = {}
+                for key in ("slots", "pending_confirm", "inheritable_slots"):
+                    val = prior_flat.get(key)
+                    if isinstance(val, dict):
+                        prior_slots.update(
+                            val.get("slots") if key == "pending_confirm"
+                            and isinstance(val.get("slots"), dict) else val)
+                has_source = (isinstance(src, dict)
+                              and bool(src.get("source"))) \
+                    or sl.name in prior_slots
+                is_default = (sl.allow_default
+                              and clean.get(sl.name) == sl.default)
+                if not has_source and not is_default:
+                    missing.append(sl.name)
+        if missing:
+            return downgrade(Action.CLARIFY,
+                             slot_question(spec, missing),
+                             "missing/ungrounded required slots",
+                             missing=missing)
+        if result.action == Action.CONFIRM:
+            return result
+        # EXECUTE from here: only direct authority may execute.
+        if authority == AUTHORITY_NEEDS_REVIEW:
+            return downgrade(Action.CONFIRM,
+                             f"确认要执行「{spec.label}」吗?",
+                             "needs_review authority")
+        if authority != AUTHORITY_DIRECT:
+            return downgrade(Action.CLARIFY,
+                             f"你是想「{spec.label}」吗?",
+                             "non-direct authority")
+        prior_pending = (prior_flat.get("pending_confirm") or {})
+        confirmed = prior_pending.get("intent") == spec.name
+        if not confirmed and self.policy.needs_confirm(
+                spec, result.confidence):
+            return downgrade(Action.CONFIRM,
+                             f"确认要执行「{spec.label}」吗?",
+                             "high-risk confirm owed")
+        return result
+
     def _seal_result(
         self,
         result: RecognitionResult,
@@ -620,12 +724,18 @@ class Engine:
         elif reset_reason:
             result.metadata["state_reset_reason"] = reset_reason
 
-        # Enforce ReplayGuard on high-risk pending_confirm -> execute
+        # Single-consumption confirm: one logical pending_confirm
+        # (stable confirm_id across re-asks/forked copies) executes
+        # at most once, at any risk level.
         if (result.action == Action.EXECUTE and result.intent
                 and result.intent in pending_confirm_intents(prior_flat)):
             spec = self.taxonomy.get(result.intent)
-            if spec is not None and spec.risk == "high" and self._replay_guard is not None:
-                nonce = prior_env.get("nonce")
+            if spec is not None and self._replay_guard is not None:
+                pending = prior_flat.get("pending_confirm") or {}
+                nonce = pending.get("confirm_id") or prior_env.get("nonce")
+                if self._state_codec.secret_set and not isinstance(
+                        prior_env.get("nonce"), str):
+                    nonce = None
                 exp = prior_env.get("exp")
                 ttl = max(1.0, float(exp - self._state_now_fn())) if isinstance(exp, (int, float)) else (
                     self._pending_confirm_ttl_seconds or 300.0
@@ -633,7 +743,7 @@ class Engine:
                 blocked = False
                 if self._state_codec.secret_set and not isinstance(nonce, str):
                     blocked = True
-                elif isinstance(nonce, str) and not self._replay_guard.consume(f"{self._namespace}:{nonce}", ttl):
+                elif isinstance(nonce, str) and not self._replay_guard.consume(f"{self._namespace}:confirm:{nonce}", ttl):
                     blocked = True
                 if blocked:
                     result.trace.append(TraceStep("replay_guard", "nonce replay blocked -> fallback"))
@@ -674,8 +784,6 @@ class Engine:
         history: Optional[list[dict]] = None,
         state: Optional[dict[str, Any]] = None,
         metadata: Optional[dict[str, Any]] = None,
-        multi_intent: Optional[bool] = None,
-        residual_probe: Optional[bool] = None,
         allowed_intents: Optional[Any] = None,
         namespace: Optional[str] = None,
     ) -> RecognitionResult:
@@ -693,6 +801,7 @@ class Engine:
                 text, history, state, metadata, allowed_intents)
             with llm_call_budget(self._call_budget_limit()) as budget:
                 result = self._run_pipeline(req, flat_state)
+            result = self._authorize_final(req, result, flat_state)
             result.metadata["llm_calls"] = budget.used if budget else 0
             sealed = self._seal_result(result, flat_state, env_info, notes, reset_reason)
             sealed.turn_id = current_turn_id()
@@ -709,8 +818,6 @@ class Engine:
         history: Optional[list[dict]] = None,
         metadata: Optional[dict[str, Any]] = None,
         timeout: Optional[float] = None,
-        multi_intent: Optional[bool] = None,
-        residual_probe: Optional[bool] = None,
         allowed_intents: Optional[Any] = None,
         namespace: Optional[str] = None,
     ) -> RecognitionResult:
@@ -729,6 +836,7 @@ class Engine:
             eff_timeout = self.backend_timeout if timeout is None else (timeout if timeout > 0 else None)
             with llm_call_budget(self._call_budget_limit()) as budget:
                 result = await self._run_pipeline_async(req, flat_state, eff_timeout)
+            result = self._authorize_final(req, result, flat_state)
             result.metadata["llm_calls"] = budget.used if budget else 0
             sealed = self._seal_result(result, flat_state, env_info, notes, reset_reason)
             sealed.turn_id = current_turn_id()
@@ -897,7 +1005,14 @@ class Engine:
             if c.intent not in (UNKNOWN, NONE_OF_ABOVE) and req.allows(c.intent)
         ]
         top_c = allowed_cands[0] if allowed_cands else None
-        if coarse_stage.decision == DIRECT_HIT and top_c is not None:
+        # DIRECT_HIT belongs to the plugin's actual top candidate.
+        # If allowed_intents excluded it, the runner-up must not
+        # inherit the verdict: degrade to gray-zone backend review.
+        original_top = coarse_stage.top()
+        direct_eligible = (
+            top_c is not None and original_top is not None
+            and original_top.intent == top_c.intent)
+        if coarse_stage.decision == DIRECT_HIT and direct_eligible:
             spec = self.taxonomy.get(top_c.intent)
             if spec is not None:
                 keep_review = False
@@ -911,10 +1026,11 @@ class Engine:
                             keep_review = True
                 if not keep_review:
                     return None, self._step3_and_5_fixed_tool(
-                        req, allowed_cands, top_c.source or "coarse", trace,
+                        req, self._stamp_direct(allowed_cands, "coarse_direct_hit", expected=top_c.intent),
+                        top_c.source or "coarse", trace,
                         trusted_direct=True)
         restrict = None
-        if coarse_stage.decision in (DIRECT_HIT, GRAY_ZONE):
+        if coarse_stage.decision in (DIRECT_HIT, GRAY_ZONE) and allowed_cands:
             restrict = self._boost_rule_candidates(
                 req, [c.intent for c in allowed_cands], fast_stage, trace)
         return restrict, None
@@ -962,6 +1078,7 @@ class Engine:
         slots, inherited_names = apply_inheritable(spec, slots, req.state, now_ts=now.timestamp())
         for k in inherited_names:
             sources[k] = {"source": "inherited", "raw_span": str(slots[k])}
+        slots, sources = resolve_relative_slots(spec, req.text, slots, sources, req.state)
         slots = validate_slots(spec, apply_defaults(spec, slots))
         missing = missing_required(spec, slots)
 
@@ -984,9 +1101,11 @@ class Engine:
                     grounded, _g_raw, _dropped = ground_backend_slots(
                         spec, f_slots, f_raw, req.text, self.now_fn())
                     for k, v in grounded.items():
-                        if k not in slots:
+                        # Explicit correction: grounded backend
+                        # value wins over the stale rule value.
+                        if k not in slots or has_correction(req.text):
                             slots[k] = v
-                            sources[k] = {"source": "llm", "raw_span": req.text}
+                            sources[k] = {"source": "llm", "raw_span": _g_raw.get(k, req.text)}
                     slots = validate_slots(spec, apply_defaults(spec, slots))
                     missing = missing_required(spec, slots)
             except Exception as exc:
@@ -1018,6 +1137,11 @@ class Engine:
         if spec is not None and not req.allows(spec.name):
             spec = None
         labels = {s.name: s.label for s in self.taxonomy.all()}
+        if trusted_direct and spec is not None and candidates and \
+                candidates[0].authority != AUTHORITY_DIRECT:
+            # Explicit nominate/needs_review/veto beats any direct
+            # claim: fall through to the policy cap.
+            trusted_direct = False
         if trusted_direct and spec is not None:
             # Plugin direct_hit: raw scores are plugin-owned and
             # incomparable with policy bars (SetFit direct 0.26 <
@@ -1049,7 +1173,7 @@ class Engine:
             trace.append(TraceStep("step5", "execute capped to clarify: backend failure"))
         options = None
         if action == Action.CLARIFY and self.policy.is_ambiguous(candidates):
-            options = [c.intent for c in candidates if c.intent not in (UNKNOWN, NONE_OF_ABOVE)][:2]
+            options = [c.intent for c in candidates if c.intent not in (UNKNOWN, NONE_OF_ABOVE) and c.authority != AUTHORITY_VETO][:2]
         elif spec is not None and not missing and action == Action.EXECUTE and self.policy.needs_confirm(spec, confidence):
             action = Action.CONFIRM
             question = f"确认要执行「{spec.label}」吗?"
@@ -1074,6 +1198,7 @@ class Engine:
         trace: list[TraceStep],
         restrict: Optional[list[str]] = None,
         cap_execute: bool = False,
+        grant_reason: Optional[str] = None,
     ) -> RecognitionResult:
         stage_cands = stage.candidates
         if restrict is not None:
@@ -1090,7 +1215,16 @@ class Engine:
                 trace.append(TraceStep(
                     "step4",
                     f"restrict filtered {len(stage.candidates) - len(stage_cands)} out-of-subset candidate(s)"))
+        if cap_execute:
+            stage_cands = self._cap_authority(
+                stage_cands, AUTHORITY_NOMINATE_ONLY, "backend_failure_cap")
         cands = self._decision_candidates(req, stage_cands, trace)
+        if grant_reason and not cap_execute:
+            # Grant only after restrict/allowed filtering and
+            # calibration: the first ELIGIBLE candidate re-runs
+            # full policy (margin/threshold/authority) in step 5;
+            # runners-up never inherit a filtered top's grant.
+            cands = self._grant_unspecified(cands, grant_reason)
         top = next((c for c in cands if c.intent not in (UNKNOWN, NONE_OF_ABOVE)), None)
         if top is None:
             return self._step5_gate(req, cands, None, 0.0, {}, {}, {}, [], source, trace)
@@ -1107,13 +1241,14 @@ class Engine:
             grounded, _g_raw, _dropped = ground_backend_slots(
                 spec, stage.slots, stage.slots_raw, req.text, self.now_fn())
             for k, v in grounded.items():
-                if k not in slots:
+                if k not in slots or has_correction(req.text):
                     slots[k] = v
-                    sources[k] = {"source": "llm", "raw_span": req.text}
+                    sources[k] = {"source": "llm", "raw_span": _g_raw.get(k, req.text)}
         now = self.now_fn()
         slots, inherited_names = apply_inheritable(spec, slots, req.state, now_ts=now.timestamp())
         for k in inherited_names:
             sources[k] = {"source": "inherited", "raw_span": str(slots[k])}
+        slots, sources = resolve_relative_slots(spec, req.text, slots, sources, req.state)
         slots = validate_slots(spec, apply_defaults(spec, slots))
         missing = missing_required(spec, slots)
         now = self.now_fn()
@@ -1156,6 +1291,66 @@ class Engine:
                     and self.taxonomy.get(name) is not None:
                 names.append(name)
         return names
+
+    @staticmethod
+    def _stamp_direct(candidates: list[Candidate], reason: str,
+                      expected: Optional[str] = None) -> list[Candidate]:
+        """Grant direct authority to the top real candidate only.
+
+        Called solely on paths that already earned it: rule
+        accepts() and coarse plugin direct_hit. Every other
+        candidate keeps its (default nominate_only) authority."""
+        out = []
+        stamped = False
+        for c in candidates:
+            # Explicit nominate/needs_review/veto is never upgraded,
+            # even on a direct path -- the contradiction resolves
+            # conservatively in policy.
+            if not stamped and c.intent not in (UNKNOWN, NONE_OF_ABOVE) \
+                    and (expected is None or c.intent == expected) \
+                    and c.authority in (None, AUTHORITY_DIRECT):
+                c = Candidate(
+                    c.intent, c.confidence, c.source, c.evidence,
+                    slots=dict(c.slots), authority=AUTHORITY_DIRECT,
+                    authority_reason=reason)
+                stamped = True
+            out.append(c)
+        return out
+
+    @staticmethod
+    def _cap_authority(candidates: list[Candidate], cap: str,
+                       reason: str) -> list[Candidate]:
+        """Downgrade-only cap (backend failure / budget): weak
+        evidence may ask, never execute."""
+        return [
+            Candidate(
+                c.intent, c.confidence, c.source, c.evidence,
+                slots=dict(c.slots),
+                authority=downgrade_authority(c.authority, cap),
+                authority_reason=(reason if downgrade_authority(c.authority, cap) != c.authority
+                                  else c.authority_reason))
+            for c in candidates
+        ]
+
+    @staticmethod
+    def _grant_unspecified(candidates: list[Candidate],
+                           reason: str) -> list[Candidate]:
+        """Host-installation grant: only the backend's top real
+        candidate may be granted direct; runners-up keep their
+        authority so filtering the top cannot promote them.
+        Explicit nominate_only/needs_review/veto is preserved."""
+        out = []
+        granted = False
+        for c in candidates:
+            if not granted and c.intent not in (UNKNOWN, NONE_OF_ABOVE):
+                granted = True
+                if c.authority is None:
+                    c = Candidate(
+                        c.intent, c.confidence, c.source, c.evidence,
+                        slots=dict(c.slots), authority=AUTHORITY_DIRECT,
+                        authority_reason=reason)
+            out.append(c)
+        return out
 
     @staticmethod
     def _stage_source(stage: StageResult, default: str) -> str:
@@ -1247,15 +1442,26 @@ class Engine:
     ) -> list[str]:
         if fast_stage is None:
             return restrict
-        boosted = [
-            c.intent for c in fast_stage.candidates
-            if c.intent not in (UNKNOWN, NONE_OF_ABOVE)
-            and req.allows(c.intent)
-            and c.intent not in restrict
-        ]
+        # Bounded boost: rule保送 may add candidates, but the LLM
+        # pool stays a constant-size funnel (<=16) regardless of
+        # taxonomy size; vetoed candidates never boost in.
+        room = max(0, 16 - len(restrict))
+        ranked = sorted(
+            (c for c in fast_stage.candidates
+             if c.intent not in (UNKNOWN, NONE_OF_ABOVE)
+             and req.allows(c.intent)
+             and c.intent not in restrict
+             and c.authority != AUTHORITY_VETO
+             and math.isfinite(c.confidence)),
+            key=lambda c: c.confidence, reverse=True)
+        boosted = [c.intent for c in ranked[:room]]
         if boosted:
             restrict = [*restrict, *boosted]
             trace.append(TraceStep("step2", f"boosted_by=rule {boosted}"))
+        if len(ranked) > len(boosted):
+            trace.append(TraceStep(
+                "step2",
+                f"boost_capped dropped={len(ranked) - len(boosted)}"))
         return restrict
 
     def _run_pipeline(self, req: RecognitionRequest, flat_state: dict[str, Any]) -> RecognitionResult:
@@ -1272,7 +1478,7 @@ class Engine:
             spec = self.taxonomy.get(top.intent) if top else None
             if spec is not None and req.allows(spec.name):
                 return self._step3_and_5_fixed_tool(
-                    req, fast_stage.candidates,
+                    req, self._stamp_direct(fast_stage.candidates, "rule_accepts", expected=top.intent),
                     "rule", trace,
                 )
 
@@ -1285,7 +1491,9 @@ class Engine:
 
         if self.recognizer is None:
             best_stage = coarse_stage if (coarse_stage and coarse_stage.candidates) else (fast_stage or StageResult())
-            return self._finalize_backend_stage(req, best_stage, "rule", trace)
+            return self._finalize_backend_stage(
+                req, best_stage, "rule", trace,
+                grant_reason="rule_no_backend" if best_stage is fast_stage else None)
 
         t0 = time.perf_counter()
         try:
@@ -1330,7 +1538,9 @@ class Engine:
         backend_src = (final_top.source if final_top and final_top.source else None) or getattr(self.recognizer, "name", "llm")
         if self.escalate_multi and llm_stage.multi:
             return self._build_escalate_result(req, llm_stage, coarse_stage, backend_src, trace, restrict=restrict)
-        return self._finalize_backend_stage(req, llm_stage, backend_src, trace, restrict=restrict)
+        return self._finalize_backend_stage(
+            req, llm_stage, backend_src, trace, restrict=restrict,
+            grant_reason="host_recognizer")
 
     async def _run_pipeline_async(
         self,
@@ -1349,7 +1559,7 @@ class Engine:
             spec = self.taxonomy.get(top.intent) if top else None
             if spec is not None and req.allows(spec.name):
                 return self._step3_and_5_fixed_tool(
-                    req, fast_stage.candidates,
+                    req, self._stamp_direct(fast_stage.candidates, "rule_accepts", expected=top.intent),
                     "rule", trace,
                 )
 
@@ -1361,7 +1571,9 @@ class Engine:
 
         if self.recognizer is None:
             best_stage = coarse_stage if (coarse_stage and coarse_stage.candidates) else (fast_stage or StageResult())
-            return self._finalize_backend_stage(req, best_stage, "rule", trace)
+            return self._finalize_backend_stage(
+                req, best_stage, "rule", trace,
+                grant_reason="rule_no_backend" if best_stage is fast_stage else None)
 
         t0 = time.perf_counter()
         try:
@@ -1411,4 +1623,6 @@ class Engine:
         backend_src = (final_top.source if final_top and final_top.source else None) or getattr(self.recognizer, "name", "llm")
         if self.escalate_multi and llm_stage.multi:
             return self._build_escalate_result(req, llm_stage, coarse_stage, backend_src, trace, restrict=restrict)
-        return self._finalize_backend_stage(req, llm_stage, backend_src, trace, restrict=restrict)
+        return self._finalize_backend_stage(
+            req, llm_stage, backend_src, trace, restrict=restrict,
+            grant_reason="host_recognizer")

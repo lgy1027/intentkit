@@ -13,7 +13,14 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Optional
 
-from .models import Action, Candidate, IntentSpec
+from .models import (
+    AUTHORITY_NEEDS_REVIEW,
+    AUTHORITY_DIRECT,
+    AUTHORITY_VETO,
+    Action,
+    Candidate,
+    IntentSpec,
+)
 from .taxonomy import NONE_OF_ABOVE, UNKNOWN
 
 
@@ -59,7 +66,9 @@ class DecisionPolicy:
         """Top two real intents too close to call (audit #9: the engine
         uses this to save disambiguation state and to ask about the
         ambiguity before asking about missing slots)."""
-        ranked = [c for c in candidates if c.intent not in (UNKNOWN, NONE_OF_ABOVE)]
+        ranked = [c for c in candidates
+                  if c.intent not in (UNKNOWN, NONE_OF_ABOVE)
+                  and c.authority != AUTHORITY_VETO]
         if len(ranked) < 2:
             return False
         top = ranked[0]
@@ -113,14 +122,26 @@ class DecisionPolicy:
         if top.confidence < self.clarify_threshold:
             return self.fallback_action, None, []
 
-        # Ambiguous: runner-up too close -> let the user disambiguate
-        if self.is_ambiguous(candidates):
-            q = f"你是想「{label(top.intent)}」，还是「{label(ranked[1].intent)}」?"
-            return Action.CLARIFY, q, selected
+        # Authority cap BEFORE ambiguity: a vetoed candidate must
+        # never reach the user as a disambiguation option (picking
+        # it from a menu would launder veto into execute).
+        if top.authority == AUTHORITY_VETO:
+            return self.fallback_action, None, []
 
+        # Ambiguous: runner-up too close -> let the user disambiguate.
+        # Vetoed runners-up are not options.
+        eligible = [c for c in ranked if c.authority != AUTHORITY_VETO]
+        if len(eligible) >= 2 and self.is_ambiguous(candidates):
+            q = f"你是想「{label(eligible[0].intent)}」，还是「{label(eligible[1].intent)}」?"
+            return Action.CLARIFY, q, selected
         if missing_slots:
             names = "、".join(missing_slots)
             return Action.CLARIFY, f"还需要补充:{names}", selected
+        if top.authority != AUTHORITY_DIRECT and top.authority != AUTHORITY_NEEDS_REVIEW:
+            # nominate_only or unspecified: may only ask.
+            return Action.CLARIFY, f"你是想「{label(top.intent)}」吗?", selected
+        if top.authority == AUTHORITY_NEEDS_REVIEW:
+            return Action.CONFIRM, f"确认要执行「{spec.label}」吗?", selected
 
         if self.needs_confirm(spec, top.confidence):
             return Action.CONFIRM, f"确认要执行「{spec.label}」吗?", selected

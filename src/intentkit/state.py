@@ -80,7 +80,7 @@ class SessionState:
             return cls(), "malformed context namespace"
 
         _str_keys = ("active_intent", "awaiting_slot", "origin_text", "clarify_question", "last_intent")
-        _dict_keys = ("slots", "pending_confirm", "slot_sources", "inheritable_slots")
+        _dict_keys = ("slots", "pending_confirm", "slot_sources", "inheritable_slots", "slot_ledger")
         _list_keys = ("missing_slots",)
         _num_keys = ("attempts", "confidence", "inheritable_ts")
         for key in _str_keys:
@@ -179,15 +179,30 @@ class StateCodec:
 
 
 def schema_hash(taxonomy: Any) -> str:
-    """Hash of the structural contract: sorted intent name + risk + slot contract."""
+    """Hash of the structural contract: intent name + risk + tool
+    reference + slot contract (type/required/choices/aliases/
+    pattern/default/unit/constraints). Examples/descriptions are
+    recognition material, not contract, and stay out -- appending
+    examples must not invalidate live sessions; changing what a
+    pending confirm would execute must."""
     contract = []
     for spec in sorted(taxonomy.all(), key=lambda s: s.name):
         slots = []
         for slot in sorted(spec.slots, key=lambda s: s.name):
+            aliases = getattr(slot, "choice_aliases", None) or {}
             entry = [
                 slot.name, slot.type, bool(slot.required),
                 bool(slot.soft_required),
                 sorted(slot.choices) if slot.choices else None,
+                sorted((k, sorted(v)) for k, v in aliases.items())
+                if isinstance(aliases, dict) and aliases else None,
+                getattr(slot, "pattern", None),
+                getattr(slot, "default", None)
+                if isinstance(getattr(slot, "default", None),
+                              (str, int, float, bool)) else None,
+                bool(getattr(slot, "allow_default", False)),
+                getattr(slot, "unit", None),
+                bool(getattr(slot, "inheritable", False)),
             ]
             constraints = [
                 getattr(slot, key, None)
@@ -196,7 +211,7 @@ def schema_hash(taxonomy: Any) -> str:
             if any(c is not None for c in constraints):
                 entry.append(constraints)
             slots.append(entry)
-        contract.append([spec.name, spec.risk, slots])
+        contract.append([spec.name, spec.risk, getattr(spec, "tool", None), slots])
     payload = json.dumps(
         contract, ensure_ascii=False, sort_keys=True, separators=(",", ":")
     ).encode("utf-8")

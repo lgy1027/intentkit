@@ -345,7 +345,9 @@ class TestDisplayNameAudit17(unittest.TestCase):
         tax = music_taxonomy()
         spec = tax.get("apply_refund")
         action, question, _ = DecisionPolicy().decide(
-            [Candidate("apply_refund", 0.8, "llm")], spec, [])
+            [Candidate("apply_refund", 0.8, "llm",
+                       authority="direct", authority_reason="llm_classify")],
+            spec, [])
         self.assertEqual(action, Action.CONFIRM)
         self.assertIn("申请退款", question)
         self.assertNotIn("apply_refund", question)
