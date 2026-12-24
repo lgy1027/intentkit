@@ -223,7 +223,6 @@ class Engine:
         self._attach_handlers(initial)
         self._snapshot = initial
         self._history: list[NamespaceSnapshot] = []
-        self._enrich_keys: dict[str, str] = {}
 
     def _serving_snapshot(self) -> NamespaceSnapshot:
         active = _ACTIVE_SNAPSHOT.get()
@@ -463,23 +462,43 @@ class Engine:
                     if new_raw is None:
                         continue
                     ckey = enrich_cache_key(new_raw, enrich_prompt_version)
-                    new_keys[spec.name] = ckey
+                    # Fingerprints live on the snapshot that built
+                    # the artifact (prev), never engine-global:
+                    # rollback reinstalls that snapshot, so its
+                    # fingerprints roll back with it.
                     if (spec.name in prev.enrich_artifacts
-                            and self._enrich_keys.get(spec.name) == ckey):
+                            and prev.enrich_keys.get(spec.name) == ckey):
                         apply_enrich_artifact(spec, prev.enrich_artifacts[spec.name])
+                        new_keys[spec.name] = ckey
                     else:
                         uncached_specs.append(spec)
                 if uncached_specs and enrich_chat is not None:
                     from .tools.enrich import enrich_taxonomy
-                    sub_tax = Taxonomy(uncached_specs, name=merged.name)
+                    # Enrich in the FULL merged taxonomy, targeting
+                    # only the uncached intents: example/keyword/
+                    # pattern collision checks and the LOO gate see
+                    # every cached intent, so a new tool cannot
+                    # exact-collide with a cached one unseen.
                     try:
-                        report = enrich_taxonomy(sub_tax, enrich_chat)
+                        report = enrich_taxonomy(
+                            merged, enrich_chat,
+                            intents=[s.name for s in uncached_specs])
                     except Exception as exc:
                         raise ReloadError(f"enrich failed: {exc}") from exc
                     if not report.gate_passed or any(r.status == "failed" for r in report.intents):
                         raise ReloadError("enrich gate failed")
+                    # Only a successful enrich earns the fingerprint;
+                    # an unenriched reload (no chat) must not poison
+                    # the cache with an empty artifact.
+                    for spec in uncached_specs:
+                        new_keys[spec.name] = enrich_cache_key(
+                            schemas[spec.name], enrich_prompt_version)
             else:
-                new_keys = dict(self._enrich_keys)
+                # Taxonomy/feedback reloads rebuild artifacts from
+                # non-tool material; old fingerprints no longer
+                # describe them, so they are invalidated rather
+                # than carried.
+                new_keys = {}
 
             if fb:
                 for intent_name, ex_list in fb.items():
@@ -494,9 +513,9 @@ class Engine:
             cand = build_snapshot(
                 self._namespace, self._next_version, base, merged,
                 tool_schemas=schemas, feedback_examples=fb,
+                enrich_keys=new_keys,
             )
             self._next_version += 1
-            self._enrich_keys = new_keys
             self._install_snapshot(cand)
             return cand
 
@@ -521,6 +540,8 @@ class Engine:
                 if len(self._history) < steps:
                     raise ReloadError(f"cannot rollback {steps} step(s): only {len(self._history)} snapshot(s)")
                 target = self._history[-steps]
+            # Enrich fingerprints are snapshot-bound, so they roll
+            # back with the artifacts they describe.
             reinstalled = target.with_version(self._next_version)
             self._next_version += 1
             self._install_snapshot(reinstalled)

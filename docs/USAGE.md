@@ -701,7 +701,11 @@ enrichment 的意图默认不覆盖（`only_missing=True`）。异步版
 ### 9.4 sync_tools：增量同步
 
 加 / 删工具时只 enrich 新意图，老意图人工素材不动，删掉的工具
-对应意图一并清理；无 `chat_fn` 时结构照常同步并 warning：
+对应意图一并清理；无 `chat_fn` 时结构照常同步并 warning。
+`risk` 是工具契约不是素材：同步时与描述/槽位原子刷新——工具
+声明的 `risk` 优先，未声明的取 `sync_tools(..., risk=...)`
+默认值（默认 `"high"`，执行前先 confirm；工具集确认无害才显式
+传 `risk="low"`），等级变化记 warning：
 
 ```python
 from intentkit.tools import sync_tools

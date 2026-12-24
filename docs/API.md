@@ -195,7 +195,7 @@ result = await engine.recognize_async(text, state=None, timeout=None, ...)
 
 **热更新**：`engine.reload(tools=...)` 旁路构建校验后原子发布，
 在飞请求用入场快照服务完；门禁失败抛 `ReloadError`，活快照不受影响。
-`engine.rollback()` 回滚（每空间保留 5 版）。
+`engine.rollback()` 回滚（每空间保留 5 版；enrich 缓存指纹随快照一并回滚，不会把旧版 examples 配到新版描述上；增量 enrich 在全量意图上查碰撞，只 enrich 未缓存意图）。
 
 **多租户**：`register_tools(tools, namespace="a")` / `load_namespace(...)`
 在一个 Engine 托管多个隔离空间（taxonomy/哈希/日志隔离，后端与 policy 共享）。

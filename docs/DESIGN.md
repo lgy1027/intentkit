@@ -666,8 +666,13 @@ prod-canary 灰度），`register_tools(tools, namespace=...)` /
 GC。同 ns 的 reload/rollback 持 per-ns 写锁串行化。
 `registry_version` 每次安装必递增（回滚也递增、不复用旧号），
 与 `schema_hash` 解耦（ADR-9）。保留最近 5 个快照，
-`engine.rollback()` O(1) 指针切回、不重跑构建/enrich；回滚恢复
-旧 schema_hash 时，故障版 state 自然命中 schema_drift 平滑重置。
+`engine.rollback()` O(1) 指针切回、不重跑构建/enrich；enrich
+缓存指纹绑在快照上随回滚一并恢复（此前指纹是 Engine 全局量，
+rollback 后再 reload 新版会把旧版 examples 静默配到新版描述）；
+增量 enrich 在全量合并 taxonomy 上跑、只 enrich 未缓存意图，
+碰撞/门禁看得见已缓存意图；无 chat 的未 enrich reload 不写
+指纹、不毒化缓存。回滚恢复旧 schema_hash 时，故障版 state
+自然命中 schema_drift 平滑重置。
 日志回流回灌示例走 reload 热更新，不重启闭环。
 
 ## 7. 状态机

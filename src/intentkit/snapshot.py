@@ -81,16 +81,25 @@ def extract_enrich_artifact(spec: IntentSpec) -> dict[str, Any]:
     fresh base schema, so a contract change can never be masked
     by a cached artifact."""
     aliases = {}
+    slot_patterns = {}
     for slot in spec.slots:
         if slot.choice_aliases:
             aliases[slot.name] = {
                 code: list(surfaces)
                 for code, surfaces in slot.choice_aliases.items()}
+        if slot.pattern:
+            slot_patterns[slot.name] = slot.pattern
     return {
         "examples": list(spec.examples),
         "keywords": list(spec.keywords),
         "patterns": list(spec.patterns),
         "rule_fast_path": spec.rule_fast_path,
+        # The description carries the generated boundary clause;
+        # the cache key already pins the raw tool schema, so
+        # restoring it can never pair a stale clause with a
+        # changed tool definition.
+        "description": spec.description,
+        "slot_patterns": slot_patterns,
         "choice_aliases": aliases,
         "metadata": {
             k: copy.deepcopy(v) for k, v in spec.metadata.items()
@@ -109,11 +118,21 @@ def apply_enrich_artifact(spec: IntentSpec,
         for item in artifact.get(field_name) or []:
             if item not in current:
                 current.append(item)
-    if spec.rule_fast_path is True and \
+    # The graded level comes from the artifact when the base is
+    # at an import/default level (True or "exact"); an explicit
+    # guarded/off base decision is never overridden.
+    if spec.rule_fast_path in (True, "exact") and \
             artifact.get("rule_fast_path") is not None:
         spec.rule_fast_path = artifact["rule_fast_path"]
+    if artifact.get("description"):
+        spec.description = artifact["description"]
+    slot_patterns = artifact.get("slot_patterns") or {}
     aliases = artifact.get("choice_aliases") or {}
     for slot in spec.slots:
+        # Enrich only ever fills an empty slot pattern; a pattern
+        # from the fresh schema always wins.
+        if not slot.pattern and slot_patterns.get(slot.name):
+            slot.pattern = slot_patterns[slot.name]
         for code, surfaces in (aliases.get(slot.name) or {}).items():
             if slot.choices and code in slot.choices:
                 merged = slot.choice_aliases.setdefault(code, [])
@@ -205,6 +224,12 @@ class NamespaceSnapshot:
         default_factory=dict)
     enrich_artifacts: Mapping[str, Mapping[str, Any]] = field(
         default_factory=dict)
+    # intent name -> enrich cache fingerprint the artifact above
+    # was built under. Bound to the snapshot, never engine-global:
+    # rollback reinstalls the target's fingerprints with its
+    # artifacts, so a later reload can never pair one version's
+    # description with another version's examples.
+    enrich_keys: Mapping[str, str] = field(default_factory=dict)
     # intent name -> raw tool schema as registered (cache-key
     # input for the next reload; None for taxonomy-sourced spaces).
     tool_schemas: Mapping[str, Any] = field(default_factory=dict)
@@ -253,6 +278,7 @@ def build_snapshot(
     *,
     tool_schemas: Optional[Mapping[str, Any]] = None,
     feedback_examples: Optional[Mapping[str, Any]] = None,
+    enrich_keys: Optional[Mapping[str, str]] = None,
 ) -> NamespaceSnapshot:
     """Validate + freeze a merged candidate into a snapshot.
 
@@ -296,6 +322,7 @@ def build_snapshot(
         base_taxonomy=_freeze_taxonomy(base_taxonomy),
         compiled_patterns=MappingProxyType(compiled),
         enrich_artifacts=MappingProxyType(artifacts),
+        enrich_keys=MappingProxyType(dict(enrich_keys or {})),
         tool_schemas=MappingProxyType(
             copy.deepcopy(dict(tool_schemas or {}))),
         feedback_examples=MappingProxyType(feedback),

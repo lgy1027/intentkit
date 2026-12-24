@@ -1417,12 +1417,23 @@ async def enrich_taxonomy_async(
 
 def _sync_structure(
     taxonomy: Taxonomy, tools: Union[Iterable[dict], dict],
+    risk: str = "high",
 ) -> SyncReport:
     """Add/remove/refresh intents to match the tool list. Kept
-    intents keep examples/keywords/patterns/risk/display_name/
-    metadata; description/tool/slots refresh from the tool schema
-    (slot pattern/prompt/display_name preserved by slot name)."""
-    draft = import_tools(tools, name=taxonomy.name, version=taxonomy.version)
+    intents keep examples/keywords/patterns/display_name/
+    metadata; description/tool/slots/risk refresh atomically
+    from the tool schema (slot pattern/prompt/display_name
+    preserved by slot name). Risk is part of the tool contract,
+    not enrichment: a tool that declares ``risk`` refreshes to
+    the declared level in the same sync that refreshes its
+    description/slots, and a tool that declares none takes the
+    ``risk`` default (``"high"`` -- confirm before execute --
+    unless the host explicitly passes a lower default for a
+    known-harmless toolset). The whole draft is imported and
+    validated before any intent is touched, so a malformed tool
+    list changes nothing."""
+    draft = import_tools(tools, name=taxonomy.name,
+                         version=taxonomy.version, risk=risk)
     report = SyncReport()
     draft_names = set(draft.names())
     for name in taxonomy.names():
@@ -1462,6 +1473,14 @@ def _sync_structure(
                 f"refreshed, enrichment kept -- re-run enrich with "
                 f"only_missing=False if phrasing changed")
             existing.description = spec.description
+        if existing.risk != spec.risk:
+            report.warnings.append(
+                f"{spec.name}: risk refreshed {existing.risk} -> "
+                f"{spec.risk} on sync (tool-declared risk, or the "
+                f"sync default when the tool declares none)"
+                + ("; executions now confirm first"
+                   if spec.risk == "high" else ""))
+            existing.risk = spec.risk
         existing.tool = spec.tool
         existing.slots = spec.slots
     taxonomy.touch()
@@ -1477,13 +1496,18 @@ def sync_tools(
     gate_threshold: float = 0.8,
     disable_rule_on_gate_fail: bool = True,
     system_prompt: Optional[str] = None,
+    risk: str = "high",
 ) -> SyncReport:
     """Incremental tool change: add new tools' intents (and enrich
     only those), delete removed tools' intents, leave kept intents'
-    enrichment untouched. Without ``chat`` the structure still syncs
-    and new intents stay unenriched (LLM backend only) -- flagged in
-    warnings, never silent."""
-    report = _sync_structure(taxonomy, tools)
+    enrichment untouched. Kept intents' ``risk`` refreshes with
+    the rest of the tool contract: tool-declared risk wins, a
+    tool declaring none takes ``risk`` (default ``"high"`` --
+    confirm before execute; pass ``risk="low"`` only for a
+    toolset the host knows is harmless). Without ``chat`` the
+    structure still syncs and new intents stay unenriched (LLM
+    backend only) -- flagged in warnings, never silent."""
+    report = _sync_structure(taxonomy, tools, risk=risk)
     if enrich and report.added:
         if chat is None:
             report.warnings.append(
@@ -1508,9 +1532,10 @@ async def sync_tools_async(
     gate_threshold: float = 0.8,
     disable_rule_on_gate_fail: bool = True,
     system_prompt: Optional[str] = None,
+    risk: str = "high",
 ) -> SyncReport:
     """Async twin of sync_tools."""
-    report = _sync_structure(taxonomy, tools)
+    report = _sync_structure(taxonomy, tools, risk=risk)
     if enrich and report.added:
         if chat is None and async_chat is None:
             report.warnings.append(
