@@ -29,7 +29,7 @@ from dataclasses import dataclass
 
 from ...models import RecognitionRequest, TraceStep
 from ...taxonomy import Taxonomy
-from ..base import DIRECT_HIT, Recognizer, StageResult
+from ..base import DIRECT_HIT, Recognizer, StageResult, validate_stage_result
 
 
 @dataclass
@@ -68,7 +68,19 @@ class CascadeRecognizer:
 
         for stage in self.stages:
             start = time.perf_counter()
-            result = stage.recognizer.recognize(request, taxonomy)
+            try:
+                result = validate_stage_result(
+                    stage.recognizer.recognize(request, taxonomy))
+            except Exception:
+                result = None
+            if result is None:
+                # Junk/exploding stage: empty stage, chain continues
+                # (a later stage may still decide).
+                trace.append(TraceStep(
+                    stage=getattr(stage.recognizer, "name", "stage"),
+                    detail="junk/error stage -> empty",
+                    latency_ms=round((time.perf_counter() - start) * 1000, 2)))
+                continue
             latency = (time.perf_counter() - start) * 1000
             top = result.top()
             trace.append(

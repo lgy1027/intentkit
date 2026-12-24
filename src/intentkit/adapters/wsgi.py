@@ -21,7 +21,7 @@ from typing import Callable
 from ..engine import Engine
 
 
-def make_wsgi_app(engine: Engine) -> Callable:
+def make_wsgi_app(engine: Engine, max_body_bytes: int = 1_048_576) -> Callable:
     if not engine.state_secret_set:
         secret = os.environ.get("INTENTKIT_STATE_SECRET", "")
         if secret:
@@ -47,18 +47,52 @@ def make_wsgi_app(engine: Engine) -> Callable:
         if path == "/recognize" and method == "POST":
             try:
                 length = int(environ.get("CONTENT_LENGTH") or 0)
-                data = json.loads(environ["wsgi.input"].read(length) or b"{}")
+            except (TypeError, ValueError):
+                return respond({"error": "invalid content length"},
+                               "400 Bad Request")
+            if length < 0:
+                return respond({"error": "invalid content length"},
+                               "400 Bad Request")
+            if length > max_body_bytes:
+                return respond({"error": "body too large"},
+                               "413 Payload Too Large")
+            try:
+                raw = environ["wsgi.input"].read(length) or b"{}"
+                if len(raw) > max_body_bytes:
+                    return respond({"error": "body too large"},
+                                   "413 Payload Too Large")
+                data = json.loads(raw)
             except (ValueError, json.JSONDecodeError):
                 return respond({"error": "invalid JSON"}, "400 Bad Request")
             if not isinstance(data, dict) or not isinstance(data.get("text"), str) \
                     or not data["text"].strip():
                 return respond({"error": "text is required"}, "400 Bad Request")
-            result = engine.recognize(
-                data["text"],
-                history=data.get("history"),
-                state=data.get("state"),
-                metadata=data.get("metadata"),
-            )
+            history = data.get("history")
+            state = data.get("state")
+            if history is not None and not isinstance(history, list):
+                return respond({"error": "history must be an array"},
+                               "400 Bad Request")
+            if state is not None and not isinstance(state, dict):
+                return respond({"error": "state must be an object"},
+                               "400 Bad Request")
+            # Client metadata is untrusted: only the documented
+            # session_id passes through. allowed_intents /
+            # _escalate_multi / arbitrary keys never reach the
+            # engine from the wire.
+            metadata = {}
+            raw_meta = data.get("metadata")
+            if isinstance(raw_meta, dict):
+                sid = raw_meta.get("session_id")
+                if isinstance(sid, str) and len(sid) <= 128:
+                    metadata["session_id"] = sid
+            try:
+                result = engine.recognize(
+                    data["text"], history=history, state=state,
+                    metadata=metadata or None,
+                )
+            except Exception:
+                return respond({"error": "internal error"},
+                               "500 Internal Server Error")
             return respond(result.to_dict())
         return respond({"error": "not found"}, "404 Not Found")
 

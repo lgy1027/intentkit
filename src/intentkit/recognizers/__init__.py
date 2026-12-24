@@ -12,6 +12,7 @@ from .base import (
     FastPathRecognizer,
     Recognizer,
     StageResult,
+    validate_stage_result,
 )
 from .llm import AsyncChatFn, CallBudgetExceeded, ChatFn, LLMRecognizer
 from .rule import RuleRecognizer
@@ -30,4 +31,5 @@ __all__ = [
     "Recognizer",
     "RuleRecognizer",
     "StageResult",
+    "validate_stage_result",
 ]

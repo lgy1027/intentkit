@@ -126,11 +126,19 @@ def clean_query(text: str) -> str:
 # value was a locked-eval mis-execution slice. "加到5个" is an
 # absolute target, not a delta, and is excluded.
 _RELATIVE_DELTA_RE = re.compile(
-    r"(再加|多加|加上|增加|(?<!参)加|多|再来|添)"
+    r"(再加|多加|加上|增加|(?<!参)加|(?<![最至])多|再来|添)"
     r"(?!到)\s*(\d+(?:\.\d+)?[万亿]?|[零〇一二两三四五六七八九十百千万亿点]+)"
-    r"|(减少|减去|少了|少|减)"
+    r"|(减少|减去|少了|(?<![最至])少|减)"
     r"(?!到)\s*(\d+(?:\.\d+)?[万亿]?|[零〇一二两三四五六七八九十百千万亿点]+)"
 )
+# Comparison contexts are bounds, not deltas: "至少/最多/最少/至多/
+# 不少于/不多于/超过/少于 N" and "N 以上/以下" state a limit the
+# absolute value must satisfy; resolving them against a baseline
+# (至少5人 -> base-5) corrupts the slot. The lookbehinds above
+# cover 最/至 directly before 多/少; the scan below skips any
+# remaining match whose number is bound by a comparison suffix.
+_COMPARISON_SUFFIX_RE = re.compile(r"\s*(以上|以下|以内|以外|起)")
+_MAX_DELTA = 1e15
 
 
 def parse_relative_delta(text: str) -> Optional[tuple[float, str]]:
@@ -139,16 +147,17 @@ def parse_relative_delta(text: str) -> Optional[tuple[float, str]]:
     Only the first delta expression counts; callers resolve it
     against a ledger baseline and clarify when there is none --
     the delta must never be bound as an absolute slot value."""
-    m = _RELATIVE_DELTA_RE.search(text or "")
-    if not m:
-        return None
     from .normalize import parse_chinese_number
 
-    if m.group(2) is not None:
-        sign, num = 1.0, m.group(2)
-    else:
-        sign, num = -1.0, m.group(4)
-    value = parse_chinese_number(num)
-    if value is None or value == 0:
-        return None
-    return sign * value, m.group(0)
+    for m in _RELATIVE_DELTA_RE.finditer(text or ""):
+        if _COMPARISON_SUFFIX_RE.match(text, m.end()):
+            continue
+        if m.group(2) is not None:
+            sign, num = 1.0, m.group(2)
+        else:
+            sign, num = -1.0, m.group(4)
+        value = parse_chinese_number(num)
+        if value is None or value == 0 or abs(value) > _MAX_DELTA:
+            continue
+        return sign * value, m.group(0)
+    return None

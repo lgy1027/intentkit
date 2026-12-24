@@ -234,6 +234,12 @@ def resolve_relative_slots(
             out_sources.pop(slot.name, None)
         return out_slots, out_sources
     resolved = float(base) + delta
+    if not math.isfinite(resolved) or abs(resolved) > 1e15:
+        # Precision-destroying magnitude: drop back to missing
+        # and clarify instead of filling an unrepresentable value.
+        out_slots.pop(slot.name, None)
+        out_sources.pop(slot.name, None)
+        return out_slots, out_sources
     if slot.type == "integer" or float(resolved).is_integer():
         resolved = int(resolved)
     out_slots[slot.name] = resolved
@@ -486,7 +492,14 @@ class ContextHandler:
         """Detect a clear high-confidence switch to another allowed intent via fast_path."""
         if self.fast_path is None:
             return None
-        stage = self.fast_path.recognize(request, self.taxonomy)
+        try:
+            from .recognizers.base import validate_stage_result
+            stage = validate_stage_result(
+                self.fast_path.recognize(request, self.taxonomy))
+        except Exception:
+            return None
+        if stage is None:
+            return None
         # An explicit topic change plus a new rule candidate is enough to
         # leave slot filling. The normal pipeline still decides the action.
         if (request.state.get("clarify_kind") == "slot_fill"

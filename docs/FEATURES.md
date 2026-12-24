@@ -458,7 +458,7 @@ async def main():
   `recognize()`（引擎降级为规则候选，不崩）。自定义后端实现
   `recognize_async()` 即可被直接 await，只实现同步 `recognize()`
   的后端会被卸载到线程。
-- 超时语义：`timeout` 约束每次主后端调用（单次参数 >
+- 超时语义：`timeout` 是每轮总预算（deadline 贯穿 context/fast/coarse 同步段与主后端调用；单次参数 >
   `Engine(backend_timeout=...)` 默认；`timeout<=0` 关闭）。
   超时不抛异常给调用方：本轮降级为规则候选结果，trace 记录
   `backend timeout ...; using fast-path candidates`。

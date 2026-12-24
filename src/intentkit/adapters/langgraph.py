@@ -65,7 +65,7 @@ def make_async_triage_node(
     engine: Engine, timeout: Optional[float] = None
 ) -> Callable[[dict], Awaitable[dict]]:
     """Async node for LangGraph's async runtime (ainvoke / astream).
-    ``timeout`` bounds the main-backend call; on timeout the node
+    ``timeout`` is the per-turn total budget; on timeout the node
     still returns a decision from rule candidates (see
     Engine.recognize_async)."""
     async def triage(state: dict) -> dict:
@@ -84,10 +84,21 @@ def make_router(
 ) -> Callable[[dict], str]:
     """Conditional-edge function: pure, reads state, returns node name."""
     def route(state: dict) -> str:
-        if state.get("intent_action") == "escalate":
+        # Only an explicit execute may route to a tool node. State
+        # is checkpoint-merged host data: a residual intent with a
+        # fallback/human/missing action must never reach execution
+        # (fail-closed to __fallback__ / default).
+        action = state.get("intent_action")
+        if action == "execute":
+            return mapping.get(state.get("intent") or "", default)
+        if action == "escalate":
             return mapping.get("__escalate__", mapping.get("__fallback__", default))
-        if state.get("intent_action") in ("clarify", "confirm"):
-            return mapping.get("__clarify__", default)
-        return mapping.get(state.get("intent") or "", default)
+        if action in ("clarify", "confirm"):
+            return mapping.get(
+                "__clarify__", mapping.get("__fallback__", default))
+        if action == "human":
+            return mapping.get(
+                "__human__", mapping.get("__fallback__", default))
+        return mapping.get("__fallback__", default)
 
     return route

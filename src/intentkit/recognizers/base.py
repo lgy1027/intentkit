@@ -128,6 +128,37 @@ class StageResult:
         return self.candidates[0].confidence - self.candidates[1].confidence
 
 
+DEFAULT_MAX_STAGE_CANDIDATES = 16
+
+
+def validate_stage_result(
+    stage: Any, max_candidates: int = DEFAULT_MAX_STAGE_CANDIDATES,
+) -> Optional[StageResult]:
+    """Unified plugin-boundary gate for every recognizer stage.
+
+    Returns a rebuilt StageResult (candidates re-normalized and
+    capped, dict fields copied) or None when the plugin returned
+    junk (non-StageResult). Rebuilding matters: a plugin that
+    mutates ``stage.candidates`` after construction bypasses
+    ``__post_init__`` normalization, so construction-time checks
+    alone let NaN candidates through. The cap keeps the funnel
+    constant-size: a coarse plugin returning the whole taxonomy
+    must not stuff every tool into the LLM prompt."""
+    if not isinstance(stage, StageResult):
+        return None
+    cap = max(1, int(max_candidates))
+    return StageResult(
+        candidates=normalize_candidates(stage.candidates)[:cap],
+        decision=stage.decision,
+        answers=dict(stage.answers) if isinstance(stage.answers, dict) else {},
+        slots=dict(stage.slots) if isinstance(stage.slots, dict) else {},
+        slots_raw=(dict(stage.slots_raw)
+                   if isinstance(stage.slots_raw, dict) else {}),
+        trace=list(stage.trace) if isinstance(stage.trace, list) else [],
+        multi=bool(stage.multi),
+    )
+
+
 @runtime_checkable
 class Recognizer(Protocol):
     name: str

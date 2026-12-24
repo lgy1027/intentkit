@@ -220,7 +220,8 @@ else:                                        # fallback
 | `history` | `list[{"role","content"}]` | 否 | 最近几轮对话,给主后端作上下文。补槽/确认不依赖它,靠 `state` |
 | `metadata` | `dict` | 否 | 调用方透传:`session_id` 等会进日志;`allowed_intents` 可作为白名单入口。MCP 形态不暴露此字段 |
 
-异步版另有 `timeout`(秒):约束每次主后端调用,单次参数优先于
+异步版另有 `timeout`(秒):每轮总预算(deadline),context/fast/coarse
+同步段与每次主后端调用共享,单次参数优先于
 `Engine(backend_timeout=...)`,`timeout<=0` 关闭。超时不抛异常,
 本轮降级为规则候选结果,trace 里有记录;`CancelledError` 一律向
 上传播。同步版没有超时(同步调用无法抢占),要在 `chat_fn` /
@@ -489,11 +490,11 @@ graph.add_conditional_edges("triage", make_router({
 graph.add_node("triage", make_async_triage_node(engine, timeout=3.0))
 ```
 
-注意 router 的语义:clarify/confirm → `mapping["__clarify__"]`
-(没写则 default);其余按 `intent` 查表,查不到走 default。
-它**不**区分 fallback/human——需要转人工节点时,自己写一个
-读 `state["intent_action"]` 的条件边函数,或在 default 节点里
-再分流。复合队列的逐项执行也不在 router 里:下游节点读
+注意 router 的语义:只有 `intent_action == "execute"` 按
+`intent` 查表进工具节点;clarify/confirm → `mapping["__clarify__"]`,
+escalate → `__escalate__`,human → `__human__`,fallback/缺失/未知
+action 一律 `__fallback__` 或 default(fail-closed,残留 intent
+不会把非执行轮次路由去执行)。复合队列的逐项执行也不在 router 里:下游节点读
 `state["intents"]` 按 §3.1 的顺序处理,`intent_state` 必须原样
 留在图状态里,下一轮 triage 节点自动接续补槽/确认/队列。
 

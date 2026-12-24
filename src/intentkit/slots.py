@@ -535,8 +535,10 @@ def extract_slots_detailed(
             # (文档DOC602): extraction searches inside an
             # utterance, word boundaries only hurt here.
             pattern = pattern.replace(r"\b", "")
-            m = compile_pattern(pattern).search(text)
-            if m:
+            # Scan every match position: a negated/protected first
+            # match ("不要查AB123456，查CD654321") must not hide a
+            # later valid one.
+            for m in compile_pattern(pattern).finditer(text):
                 named = m.groupdict().get(slot.name)
                 if named:
                     group: Optional[int | str] = slot.name
@@ -547,16 +549,20 @@ def extract_slots_detailed(
                 else:
                     group = 0
                     value = m.group(0)
-                if value:
-                    raw, span = value.strip(), m.span(group)
-                    if (_inside_protected(span, protected)
-                            or _crosses_alnum_boundary(text, span)):
-                        raw, span = None, None
-                    elif (slot.type in ("number", "integer", "money")
-                            and m.group(0).strip() == raw
-                            and not _bare_number_ok(slot, text, span, awaiting_slot, spec)):
-                        # A pattern matching only digits gives no binding evidence.
-                        raw, span = None, None
+                if not value:
+                    continue
+                cand_raw, cand_span = value.strip(), m.span(group)
+                if (_inside_protected(cand_span, protected)
+                        or _crosses_alnum_boundary(text, cand_span)
+                        or _mention_negated(text, cand_span[0])):
+                    continue
+                if (slot.type in ("number", "integer", "money")
+                        and m.group(0).strip() == cand_raw
+                        and not _bare_number_ok(slot, text, cand_span, awaiting_slot, spec)):
+                    # A pattern matching only digits gives no binding evidence.
+                    continue
+                raw, span = cand_raw, cand_span
+                break
         if raw is None and slot.pattern:
             # A reply may use a relative date while the tool expects ISO text.
             # Only accept the normalized form if it satisfies the declared pattern.
@@ -940,6 +946,30 @@ def ground_backend_slots(
         compact = re.sub(r"\s+", "", str(fragment)).lower()
         return bool(compact) and compact in compact_text
 
+    # Compact-text index -> original-text index, so a whitespace-
+    # insensitive match can still be checked for a negated mention.
+    _compact_index = [i for i, ch in enumerate(text)
+                      if not ch.isspace()]
+
+    def in_text_unnegated(fragment: Any) -> bool:
+        """Fragment occurs in the text at least once un-negated.
+        Membership alone is not grounding for plain/string slots
+        either: "不要去北京" must not ground city=北京 (the enum
+        path already required this; string/typed paths did not)."""
+        compact = re.sub(r"\s+", "", str(fragment)).lower()
+        if not compact:
+            return False
+        start = 0
+        while True:
+            idx = compact_text.find(compact, start)
+            if idx < 0:
+                return False
+            orig = _compact_index[idx] if idx < len(_compact_index) \
+                else len(text)
+            if not _mention_negated(text, orig):
+                return True
+            start = idx + len(compact)
+
     def sliced(fragment: Any) -> bool:
         """Backend value cut out of a protected entity / across an
         alphanumeric boundary (score=9900 from WO9900, ticket=工单WO).
@@ -954,6 +984,14 @@ def ground_backend_slots(
         idx = text.find(frag)
         if idx < 0:
             return False
+        # Single CJK char cut out of a longer word （京 from 北京）:
+        # adjacent CJK on either side means it was sliced, not
+        # said as a value. A bare one-char reply still grounds.
+        if len(frag) == 1 and re.search(r"[\u4e00-\u9fff]", frag):
+            before = text[idx - 1] if idx > 0 else ""
+            after = text[idx + 1] if idx + 1 < len(text) else ""
+            if re.search(r"[\u4e00-\u9fff]", before + after):
+                return True
         span = (idx, idx + len(frag))
         return (_inside_protected(span, protected)
                 or _crosses_alnum_boundary(text, span))
@@ -1059,7 +1097,7 @@ def ground_backend_slots(
                     max(b for _, b in spans) >= len(core):
                 dropped.append(name)
                 continue
-        if raw is not None and in_text(raw):
+        if raw is not None and in_text_unnegated(raw):
             if slot.choices:
                 # Raw/value must agree: raw=经济舱 cannot ground
                 # value=business.
@@ -1075,8 +1113,18 @@ def ground_backend_slots(
             elif slot.type not in ("string", "enum"):
                 normalized, ok = normalize_value(
                     slot.type, raw, now)
-                kept[name] = normalized if ok else value
-            elif in_text(value):
+                if ok:
+                    kept[name] = normalized
+                elif in_text_unnegated(value):
+                    # Raw fragment does not parse as the slot type:
+                    # trust the backend value only when the value
+                    # itself is said in the text, never on an
+                    # unparseable raw alone (raw=abc, amount=500).
+                    kept[name] = value
+                else:
+                    dropped.append(name)
+                    continue
+            elif in_text_unnegated(value):
                 kept[name] = value
             else:
                 dropped.append(name)
@@ -1095,7 +1143,7 @@ def ground_backend_slots(
             else:
                 dropped.append(name)
             continue
-        if in_text(value):
+        if in_text_unnegated(value):
             kept[name] = value
             continue
         if slot.type not in ("string", "enum"):

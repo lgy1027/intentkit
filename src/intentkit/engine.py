@@ -68,6 +68,7 @@ from .recognizers.base import (
     StageResult,
     normalize_candidates,
     validate_calibrated_candidates,
+    validate_stage_result,
 )
 from .recognizers.llm import llm_call_budget
 from .recognizers.rule import RuleRecognizer
@@ -140,11 +141,15 @@ class Engine:
         retrieval_min_tools: int = 8,
         coarse_retriever: Optional[Recognizer] = None,
         escalate_multi: bool = False,
+        max_stage_candidates: int = 16,
     ):
         if int(retrieval_min_tools) < 1:
             raise ValueError("retrieval_min_tools must be >= 1")
         if max_llm_calls is not None and max_llm_calls < 0:
             raise ValueError("max_llm_calls must be >= 0 or None")
+        if int(max_stage_candidates) < 1:
+            raise ValueError("max_stage_candidates must be >= 1")
+        self.max_stage_candidates = int(max_stage_candidates)
         if not isinstance(namespace, str) or not namespace.strip():
             raise ValueError("namespace must be a non-empty string")
 
@@ -363,6 +368,7 @@ class Engine:
             retrieval_min_tools=self.retrieval_min_tools,
             coarse_retriever=self.coarse_retriever,
             escalate_multi=self.escalate_multi,
+            max_stage_candidates=self.max_stage_candidates,
         )
         space._secret_overridden = state_secret is not _UNSET
         if tool_schemas:
@@ -889,8 +895,13 @@ class Engine:
             req, flat_state, env_info, notes, reset_reason = self._prepare_inputs(
                 text, history, state, metadata, allowed_intents)
             eff_timeout = self.backend_timeout if timeout is None else (timeout if timeout > 0 else None)
+            # Per-turn total budget (deadline), not per backend call:
+            # context/fast/coarse sync segments and every backend
+            # call share it, so a slow plugin cannot stack timeouts.
+            deadline = (asyncio.get_running_loop().time() + eff_timeout
+                        if eff_timeout else None)
             with llm_call_budget(self._call_budget_limit()) as budget:
-                result = await self._run_pipeline_async(req, flat_state, eff_timeout)
+                result = await self._run_pipeline_async(req, flat_state, deadline)
             result = self._authorize_final(req, result, flat_state)
             result.metadata["llm_calls"] = budget.used if budget else 0
             sealed = self._seal_result(result, flat_state, env_info, notes, reset_reason)
@@ -920,10 +931,34 @@ class Engine:
                 backend = ({}, {})
         return self._context.finish_slot_fill(req, pending, backend)
 
+    @staticmethod
+    def _remaining(deadline: Optional[float]) -> Optional[float]:
+        if deadline is None:
+            return None
+        return max(0.0, deadline - asyncio.get_running_loop().time())
+
     async def _step0_context_async(
-        self, req: RecognitionRequest, flat_state: dict[str, Any], timeout: Optional[float],
+        self, req: RecognitionRequest, flat_state: dict[str, Any],
+        deadline: Optional[float],
     ) -> Optional[RecognitionResult]:
-        pending = self._context.handle(req, flat_state)
+        # context.handle is sync plugin-adjacent work (fast_path
+        # escape check): run it off-loop under the turn deadline.
+        # A timed-out worker thread cannot be killed; its result
+        # is discarded and the turn falls back without executing.
+        try:
+            coro = asyncio.to_thread(self._context.handle, req, flat_state)
+            remaining = self._remaining(deadline)
+            pending = await (asyncio.wait_for(coro, remaining)
+                             if remaining is not None else coro)
+        except asyncio.TimeoutError:
+            return build_result(
+                spec=None, confidence=0.0,
+                action=self.policy.fallback_action,
+                candidates=[], slots={}, missing=[], question=None,
+                source="context",
+                trace=[TraceStep(
+                    "context", "timeout -> fallback (state preserved)")],
+                prior_state=flat_state, clarify_text=req.text)
         if not isinstance(pending, PendingFill):
             return pending
         fill_async = getattr(self.recognizer, "fill_slots_async", None)
@@ -933,20 +968,81 @@ class Engine:
             args = (req, pending.spec, pending.targets)
             try:
                 coro = fill_async(*args) if fill_async else asyncio.to_thread(fill, *args)
-                backend = await asyncio.wait_for(coro, timeout) if timeout else await coro
+                remaining = self._remaining(deadline)
+                backend = await (asyncio.wait_for(coro, remaining)
+                                 if remaining is not None else coro)
             except Exception:
                 backend = ({}, {})
         return self._context.finish_slot_fill(req, pending, backend)
+
+    async def _step1_fast_path_async(
+        self, req: RecognitionRequest, trace: list[TraceStep],
+        deadline: Optional[float],
+    ) -> Optional[StageResult]:
+        if self.fast_path is None:
+            return None
+        local_trace: list[TraceStep] = []
+        try:
+            coro = asyncio.to_thread(
+                self._step1_fast_path, req, local_trace)
+            remaining = self._remaining(deadline)
+            stage = await (asyncio.wait_for(coro, remaining)
+                           if remaining is not None else coro)
+        except asyncio.TimeoutError:
+            trace.append(TraceStep(
+                "rule", "timeout -> empty stage (worker discarded)"))
+            return StageResult()
+        trace.extend(local_trace)
+        return stage
+
+    async def _step2_coarse_async(
+        self, req: RecognitionRequest, trace: list[TraceStep],
+        deadline: Optional[float],
+    ) -> Optional[StageResult]:
+        if self.coarse_retriever is None:
+            return None
+        local_trace: list[TraceStep] = []
+        try:
+            coro = asyncio.to_thread(
+                self._step2_coarse, req, local_trace)
+            remaining = self._remaining(deadline)
+            stage = await (asyncio.wait_for(coro, remaining)
+                           if remaining is not None else coro)
+        except asyncio.TimeoutError:
+            trace.append(TraceStep(
+                "step2", "timeout -> low_confidence (worker discarded)"))
+            return StageResult(decision=LOW_CONFIDENCE)
+        trace.extend(local_trace)
+        return stage
 
     def _step1_fast_path(self, req: RecognitionRequest, trace: list[TraceStep]) -> Optional[StageResult]:
         if self.fast_path is None:
             return None
         t0 = time.perf_counter()
-        stage = self.fast_path.recognize(req, self.taxonomy)
+        try:
+            stage = validate_stage_result(
+                self.fast_path.recognize(req, self.taxonomy),
+                self.max_stage_candidates)
+        except Exception as exc:
+            ms = (time.perf_counter() - t0) * 1000
+            trace.append(TraceStep(
+                "rule", f"error={type(exc).__name__} -> empty stage", ms))
+            return StageResult()
         ms = (time.perf_counter() - t0) * 1000
+        if stage is None:
+            trace.append(TraceStep("rule", "junk stage -> empty stage", ms))
+            return StageResult()
         top = stage.top()
         trace.append(TraceStep("rule", f"top={top.intent if top else None} conf={top.confidence if top else 0:.3f}", ms))
         return stage
+
+    def _fast_accepts(self, stage: StageResult) -> bool:
+        """accepts() is plugin code too: an exception or junk
+        verdict means not decisive, never a crashed turn."""
+        try:
+            return bool(self.fast_path.accepts(stage))
+        except Exception:
+            return False
 
     def _scoped_count(self, req: RecognitionRequest) -> int:
         return sum(1 for s in self.taxonomy.all() if req.allows(s.name))
@@ -961,8 +1057,14 @@ class Engine:
             return None
         t0 = time.perf_counter()
         try:
-            stage = self.coarse_retriever.recognize(req, self.taxonomy)
+            stage = validate_stage_result(
+                self.coarse_retriever.recognize(req, self.taxonomy),
+                self.max_stage_candidates)
             ms = (time.perf_counter() - t0) * 1000
+            if stage is None:
+                trace.append(TraceStep(
+                    "step2", "junk stage -> low_confidence", ms))
+                return StageResult(decision=LOW_CONFIDENCE)
             top = stage.top()
             trace.append(TraceStep(
                 "step2",
@@ -1365,7 +1467,7 @@ class Engine:
                     and name not in names and req.allows(name) \
                     and self.taxonomy.get(name) is not None:
                 names.append(name)
-        return names
+        return names[:self.max_stage_candidates]
 
     @staticmethod
     def _stamp_direct(candidates: list[Candidate], reason: str,
@@ -1476,8 +1578,8 @@ class Engine:
             return await self.recognizer.recognize_async(eff_req, sub_tax)
         return await asyncio.to_thread(self._call_recognizer, req, restrict)
 
-    @staticmethod
     def _build_escalate_result(
+        self,
         req: RecognitionRequest,
         llm_stage: StageResult,
         coarse_stage: Optional[StageResult],
@@ -1495,7 +1597,7 @@ class Engine:
                 c for c in coarse_stage.candidates
                 if c.intent not in (UNKNOWN, NONE_OF_ABOVE) and req.allows(c.intent)
             )
-        cands = normalize_candidates(merged)
+        cands = normalize_candidates(merged)[:self.max_stage_candidates]
         trace.append(TraceStep("step5", f"action=escalate reason=multi_intent candidates={len(cands)}"))
         return RecognitionResult(
             intent=None,
@@ -1508,8 +1610,8 @@ class Engine:
             metadata={"escalate_reason": "multi_intent"},
         )
 
-    @staticmethod
     def _boost_rule_candidates(
+        self,
         req: RecognitionRequest,
         restrict: list[str],
         fast_stage: Optional[StageResult],
@@ -1518,9 +1620,9 @@ class Engine:
         if fast_stage is None:
             return restrict
         # Bounded boost: rule保送 may add candidates, but the LLM
-        # pool stays a constant-size funnel (<=16) regardless of
+        # pool stays a constant-size funnel (<= max_stage_candidates) regardless of
         # taxonomy size; vetoed candidates never boost in.
-        room = max(0, 16 - len(restrict))
+        room = max(0, self.max_stage_candidates - len(restrict))
         ranked = sorted(
             (c for c in fast_stage.candidates
              if c.intent not in (UNKNOWN, NONE_OF_ABOVE)
@@ -1548,7 +1650,7 @@ class Engine:
         trace: list[TraceStep] = []
         # Step 1: exact rules
         fast_stage = self._step1_fast_path(req, trace)
-        if fast_stage is not None and self.fast_path.accepts(fast_stage):
+        if fast_stage is not None and self._fast_accepts(fast_stage):
             top = fast_stage.top()
             spec = self.taxonomy.get(top.intent) if top else None
             if spec is not None and req.allows(spec.name):
@@ -1572,7 +1674,11 @@ class Engine:
 
         t0 = time.perf_counter()
         try:
-            llm_stage = self._call_recognizer(req, restrict)
+            llm_stage = validate_stage_result(
+                self._call_recognizer(req, restrict),
+                self.max_stage_candidates)
+            if llm_stage is None:
+                raise TypeError("backend returned junk stage")
         except Exception as exc:
             trace.append(TraceStep("llm", f"error ({type(exc).__name__}) -> fallback", (time.perf_counter() - t0) * 1000))
             best_stage = coarse_stage if (coarse_stage and coarse_stage.candidates) else (fast_stage or StageResult())
@@ -1597,7 +1703,11 @@ class Engine:
             if tail:
                 trace.append(TraceStep("expand", f"expanded=true tail={len(tail)}"))
                 try:
-                    llm_stage = self._call_recognizer(req, list(tail))
+                    llm_stage = validate_stage_result(
+                        self._call_recognizer(req, list(tail)),
+                        self.max_stage_candidates)
+                    if llm_stage is None:
+                        raise TypeError("backend returned junk stage")
                     restrict = list(tail)
                 except Exception as exc:
                     trace.append(TraceStep("expand", f"error ({type(exc).__name__}) -> fallback"))
@@ -1621,15 +1731,15 @@ class Engine:
         self,
         req: RecognitionRequest,
         flat_state: dict[str, Any],
-        timeout: Optional[float],
+        deadline: Optional[float],
     ) -> RecognitionResult:
-        ctx_res = await self._step0_context_async(req, flat_state, timeout)
+        ctx_res = await self._step0_context_async(req, flat_state, deadline)
         if ctx_res is not None:
             return ctx_res
 
         trace: list[TraceStep] = []
-        fast_stage = self._step1_fast_path(req, trace)
-        if fast_stage is not None and self.fast_path.accepts(fast_stage):
+        fast_stage = await self._step1_fast_path_async(req, trace, deadline)
+        if fast_stage is not None and self._fast_accepts(fast_stage):
             top = fast_stage.top()
             spec = self.taxonomy.get(top.intent) if top else None
             if spec is not None and req.allows(spec.name):
@@ -1638,7 +1748,7 @@ class Engine:
                     "rule", trace,
                 )
 
-        coarse_stage = self._step2_coarse(req, trace)
+        coarse_stage = await self._step2_coarse_async(req, trace, deadline)
         restrict, terminal = self._coarse_outcome(
             req, flat_state, coarse_stage, fast_stage, trace)
         if terminal is not None:
@@ -1653,7 +1763,13 @@ class Engine:
         t0 = time.perf_counter()
         try:
             coro = self._call_recognizer_async(req, restrict)
-            llm_stage = await (asyncio.wait_for(coro, timeout=timeout) if timeout else coro)
+            remaining = self._remaining(deadline)
+            llm_stage = validate_stage_result(
+                await (asyncio.wait_for(coro, timeout=remaining)
+                       if remaining is not None else coro),
+                self.max_stage_candidates)
+            if llm_stage is None:
+                raise TypeError("backend returned junk stage")
         except Exception as exc:
             reason = "timeout" if isinstance(exc, asyncio.TimeoutError) else f"error ({type(exc).__name__})"
             trace.append(TraceStep("llm", f"{reason} -> fallback", (time.perf_counter() - t0) * 1000))
@@ -1681,7 +1797,13 @@ class Engine:
                 trace.append(TraceStep("expand", f"expanded=true tail={len(tail)}"))
                 try:
                     exp_coro = self._call_recognizer_async(req, list(tail))
-                    llm_stage = await (asyncio.wait_for(exp_coro, timeout=timeout) if timeout else exp_coro)
+                    remaining = self._remaining(deadline)
+                    llm_stage = validate_stage_result(
+                        await (asyncio.wait_for(exp_coro, timeout=remaining)
+                               if remaining is not None else exp_coro),
+                        self.max_stage_candidates)
+                    if llm_stage is None:
+                        raise TypeError("backend returned junk stage")
                     restrict = list(tail)
                 except Exception as exc:
                     reason = "timeout" if isinstance(exc, asyncio.TimeoutError) else f"error ({type(exc).__name__})"

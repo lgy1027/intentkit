@@ -421,9 +421,12 @@ def merge_into_dataset(
     for row in rows:
         if not isinstance(row, dict) or not row.get("text"):
             continue
-        shadow = row.get("_shadow") or {}
+        shadow = row.get("_shadow")
+        if not isinstance(shadow, dict):
+            shadow = {}
         if shadow.get("needs_review") \
-                or shadow.get("split") == "locked_candidate":
+                or shadow.get("split") in (
+                    "locked_candidate", "locked", "new_locked"):
             report.skipped += 1
             continue
         clean = _clean_example(row)

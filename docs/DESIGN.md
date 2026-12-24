@@ -124,7 +124,7 @@ result = engine.recognize("晴天", state=result.next_state)
 | `metadata` | `dict` | | 可选元数据。框架识别的键：`session_id`（日志回流时关联会话）、`allowed_intents`（白名单的 metadata 入口）；其余键框架不解释，随请求传给后端 |
 | `allowed_intents` | `list[str]` | | 本轮可用意图白名单（RBAC/登录态/流程阶段裁剪）。prompt 拼装前过滤，白名单外意图不可达 |
 | `namespace` | `str` | | 目标 namespace（多租户硬隔离，§6.1）。不传落 `"default"`；未注册抛 `NamespaceNotFoundError`，不静默回退到别的租户注册表 |
-| `timeout` | `float` | | 仅 `recognize_async`：单次主后端调用超时（秒）。`None` 用 `Engine(backend_timeout=...)`，`<=0` 关闭。超时不抛异常，本轮降级为规则候选并写 trace；`CancelledError` 一律向上传播 |
+| `timeout` | `float` | | 仅 `recognize_async`：每轮总预算超时（秒，deadline 贯穿同步段与主后端调用）。`None` 用 `Engine(backend_timeout=...)`，`<=0` 关闭。超时不抛异常，本轮降级为规则候选并写 trace；`CancelledError` 一律向上传播 |
 
 输入是防御性处理的：`text` 非字符串会被转成字符串，`history`/`state`/
 `metadata` 类型不对时按空处理，不崩。state 的格式与签名校验见 §2.3、§9.1。

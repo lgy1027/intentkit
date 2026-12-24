@@ -324,7 +324,8 @@ LLM 后端走 `INTENTKIT_LLM_*` 环境变量（未设则规则+BM25 粗筛）。
 | `replay_guard` | 内存实现 | 高风险确认防重放；`None` 关闭 |
 | `max_text_chars` | `2000` | 输入硬上限 |
 | `max_llm_calls` | 按路由派生 | 每轮 LLM 调用硬上限，超限显式降级 |
-| `backend_timeout` | `None` | 异步主后端默认超时（秒） |
+| `backend_timeout` | `None` | 异步每轮总预算默认超时（秒） |
+| `max_stage_candidates` | `16` | 每阶段候选上限（插件边界 cap，防粗筛撑爆 LLM 漏斗） |
 | `now_fn` / `state_now_fn` | 本地时钟 | 相对时间参考 / 信封过期时钟（测试固定用） |
 | `log_sink` / `mask_fn` | `None` | 日志回流 / 脱敏 |
 | `escape_phrases` | 内置 15 词 | 控制面逃生词覆盖（pending 态新命令信号；taxonomy 探针不受影响） |

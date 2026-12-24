@@ -162,15 +162,26 @@ MaskFn = Callable[[str], str]
 # (the annotator can tell a phone/order slot existed) while the
 # value itself is unrecoverable -- such rows still count for
 # tool-hit (intent/action) review, not for slot-exact gold.
+# Bounded quantifiers throughout: unbounded [\w.+-]+@... is
+# quadratic on long word-char runs (50k chars -> seconds), and
+# default_mask caps input length before any pattern runs.
+_MASK_MAX_CHARS = 8192
 _MASK_PATTERNS = (
     # email / url (query strings routinely carry tokens)
-    (re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+"), "[email]"),
-    (re.compile(r"https?://\S+"), "[url]"),
+    (re.compile(r"[\w.+-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63}){1,4}"),
+     "[email]"),
+    (re.compile(r"https?://\S{1,2048}"), "[url]"),
+    # scheme-less www URL (bare domains without www/path survive:
+    # they are usually mentions, not token carriers)
+    (re.compile(r"www\.[\w-]{1,63}(?:\.[\w-]{1,63}){1,4}"
+                r"(?:/\S{0,2048})?"), "[url]"),
     # CN resident id: 17 digits + check char (before phone/long-run)
     (re.compile(r"(?<!\d)\d{17}[\dXx](?!\d)"), "[id]"),
-    # CN mobile, optional +86 and space/dash grouping
-    (re.compile(r"(?<!\d)(?:\+?86[ -]?)?1[3-9]\d(?:[ -]?\d){8}"
+    # CN mobile, optional +86 and space/dash/dot grouping
+    (re.compile(r"(?<!\d)(?:\+?86[ .-]?)?1[3-9]\d(?:[ .-]?\d){8}"
                 r"(?!\d)"), "[phone]"),
+    # CN landline with area code (010-12345678)
+    (re.compile(r"(?<!\d)0\d{2,3}[- ]\d{7,8}(?!\d)"), "[phone]"),
     # alphanumeric id token carrying >=6 digits (order/ticket ids);
     # short codes like flight CA1832 survive
     (re.compile(r"(?<![A-Za-z0-9])[A-Za-z]{1,4}[-_]?\d{6,}"
@@ -200,8 +211,15 @@ def default_mask(text: str) -> str:
     value for annotation should keep its format (e.g. last 4)
     deliberately, not drop masking."""
     out = text or ""
+    truncated = len(out) > _MASK_MAX_CHARS
+    if truncated:
+        # Length cap: shadow rows are utterances/slot values, not
+        # documents. The tail is dropped, never logged unmasked.
+        out = out[:_MASK_MAX_CHARS]
     for pattern, placeholder in _MASK_PATTERNS:
         out = pattern.sub(placeholder, out)
+    if truncated:
+        out += "[truncated]"
     return out
 
 

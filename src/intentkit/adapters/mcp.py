@@ -110,13 +110,31 @@ class MCPServer:
         self.name = name
         self.version = version
 
-    def handle(self, message: dict) -> Optional[dict]:
-        """Handle one JSON-RPC message; None means notification, no reply."""
-        method = message.get("method", "")
+    def handle(self, message: Any) -> Optional[dict]:
+        """Handle one JSON-RPC message; None means notification, no reply.
+
+        Malformed messages (non-dict, non-str method, non-dict
+        params, bool id) get a -32600 error when they carry a
+        usable id and are dropped otherwise -- a bad line must
+        never kill the stdio loop."""
+        if not isinstance(message, dict):
+            return None
         msg_id = message.get("id")
+        if isinstance(msg_id, bool) or not isinstance(
+                msg_id, (str, int, float, type(None))):
+            return None
+        method = message.get("method", "")
+        if not isinstance(method, str):
+            if msg_id is None:
+                return None
+            return self._error(msg_id, -32600, "invalid request")
         if msg_id is None or method.startswith("notifications/"):
             return None
-        params = message.get("params") or {}
+        params = message.get("params")
+        if params is None:
+            params = {}
+        if not isinstance(params, dict):
+            return self._error(msg_id, -32600, "invalid params")
         try:
             if method == "initialize":
                 result = {
@@ -137,19 +155,33 @@ class MCPServer:
                 "content": [{"type": "text", "text": str(exc)}],
                 "isError": True,
             }
+        except Exception:
+            # Engine/internal failure: generic error, no internal
+            # exception text leaked to the client, loop survives.
+            return self._error(msg_id, -32603, "internal error")
         return {"jsonrpc": "2.0", "id": msg_id, "result": result}
 
     def _call_tool(self, params: dict) -> dict:
         name = params.get("name")
-        args = params.get("arguments") or {}
+        args = params.get("arguments")
+        if args is None:
+            args = {}
+        if not isinstance(args, dict):
+            raise _ToolError("arguments must be an object")
+        if not isinstance(name, str):
+            raise _ToolError("tool name must be a string")
         if name == "recognize":
             text = args.get("text")
             if not isinstance(text, str) or not text.strip():
                 raise _ToolError("recognize requires a non-empty `text` string")
+            history = args.get("history")
+            state = args.get("state")
+            if history is not None and not isinstance(history, list):
+                raise _ToolError("history must be an array")
+            if state is not None and not isinstance(state, dict):
+                raise _ToolError("state must be an object")
             payload = self.engine.recognize(
-                text,
-                history=args.get("history"),
-                state=args.get("state"),
+                text, history=history, state=state,
             ).to_dict()
         elif name == "list_intents":
             payload = self.engine.taxonomy.to_dict()
@@ -186,7 +218,10 @@ def serve_stdio(server: MCPServer, stdin: TextIO, stdout: TextIO) -> None:
             message = json.loads(line)
         except json.JSONDecodeError:
             continue  # not ours to answer; a parse error has no id to echo
-        response = server.handle(message)
+        try:
+            response = server.handle(message)
+        except Exception:
+            continue  # one bad line never kills the loop
         if response is not None:
             stdout.write(json.dumps(response, ensure_ascii=False) + "\n")
             stdout.flush()
