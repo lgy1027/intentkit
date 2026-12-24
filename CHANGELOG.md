@@ -30,6 +30,7 @@
 
 ### Fixed
 
+- **voice 填充词补槽（思思定 B 为主 A 封闭类）**：聚焦补槽 free_text 短回复带开放类填充残留（去深圳/嗯就晴天/客厅的/嗯从天津走）不再整句绑定脏值直达执行——改走 LLM fill，只绑原文子串接地的值，抽不出/未接地/LLM 失败一律 clarify 不绑脏值；干净短回复仍直绑零调用；封闭类语气词（嗯/啊/哦/呃/那个）确定性剥离，无 LLM 后端时降级绑剥离后回复；槽位账本 evidence 存原始回复、value 存归一化值。voice dev 误执行 9/223→1/223（剩可选槽口径例），槽位 148→156/184。
 - **残余四项（思思确认）**：`enrich_candidates` 查 `_shadow`/`_feedback` provenance，无条件拒绝 locked_candidate / locked / new_locked 与未标完 shadow 行回灌 taxonomy 示例（此前 merge 侧守、enrich 侧漏，locked 行可污染教材），不变量测试锁定；MCP stdio 单行上限默认 1Mi 字符可配置（`serve_stdio(max_line_chars=...)` / `--max-line-chars`），超限不解析不截断、回 -32600 后继续下一行，防单行内存 DoS；async 同步段改有界线程池（`Engine(async_max_workers=8)`，namespace 共享，同步 `chat_fn` 同池）+ 协作式取消（`cancel_requested()`）+ 超时结果过期作废 + 排队任务跳过，Python 线程不强杀、迟到结果永不执行。
 
 - **整体审视 P1（第三批）**：相对量排除比较语境（至少/最多/最少/至多/以上/以下不再当 delta，超大 delta 拒绝）；grounding 补严（string/typed 否定提及不接地、单字切片不接地、typed raw 不可解析不再信 backend value、pattern 遍历全部匹配位置跳过否定首匹配）；插件边界统一 `validate_stage_result`（fast/coarse/main/cascade/context 同一道门：junk/异常 fail-closed 不崩整轮、构造后 mutate 的 NaN 候选被重构丢弃、候选 cap `Engine(max_stage_candidates=16)` 防粗筛撑爆漏斗、expand tail 同 cap）；async `timeout` 改每轮总预算 deadline（context/fast/coarse 同步段进线程池受同一 deadline 约束，超时降级不执行，语义变更见 INTEGRATION §2.1）；适配器修复（MCP 畸形消息 -32600/丢弃不杀 stdio loop、内部错误 -32603 不泄异常文本；WSGI body 上限 1MiB/负 length 400、metadata 只放行 `session_id`；LangGraph router 只有 execute 进工具节点，fallback/human/缺失 action fail-closed）；shadow 脱敏补漏（点分手机号、www URL、座机、长度上限 8192 + 有界量化防二次复杂度），merge 拦 locked 行回流。

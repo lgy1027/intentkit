@@ -453,19 +453,55 @@ class PendingFill:
     detailed: dict[str, tuple[Any, Any, tuple[int, int]]]
     targets: list[str]
     reply: Optional[str]
+    # Filler-marked reply (去深圳/就晴天/客厅的): the whole reply
+    # must not bind as the value. Only a grounded backend extract
+    # binds; backend failure/empty clarifies. No backend at all
+    # degrades to binding the closed-stripped reply.
+    reply_needs_backend: bool = False
+
+
+# Closed-class interjections: finite set, safe to strip
+# deterministically (A). Open-class residue (prepositions,
+# verb remnants, possessive suffix) is never stripped by table --
+# it marks the reply for LLM fill instead (B), because the table
+# would grow into maintaining a language and mis-strip entities
+# that legitimately contain those characters.
+_CLOSED_FILLER_PREFIX = ("那个", "嗯", "啊", "哦", "呃")
+
+
+def _strip_closed_fillers(value: str) -> str:
+    changed = True
+    while changed and len(value) > 1:
+        changed = False
+        for prefix in _CLOSED_FILLER_PREFIX:
+            if value.startswith(prefix) and len(value) > len(prefix):
+                value = value[len(prefix):].strip()
+                changed = True
+                break
+    return re.sub(r"(?<=.)[吧啊呀呢哦]$", "", value).strip()
+
+
+def _filler_marked(value: str) -> bool:
+    """Open-class residue still attached to a short plain reply:
+    leading preposition/verb remnant or possessive suffix. This
+    only routes to LLM fill; it never edits the value."""
+    return bool(re.match(r"^(?:去|到|就|在|从)(?=.)", value)
+                or re.search(r"(?<=.)的$", value))
 
 
 def _plain_reply(text: str) -> Optional[str]:
     """Conservative whole-value fallback for an explicitly requested free-text field."""
-    value = text.strip().rstrip("。！!")
+    value = _strip_closed_fillers(text.strip().rstrip("。！!"))
     if not re.fullmatch(r"[\w .'-]{1,32}", value):
         return None
     if not value.startswith(("就选", "就用", "选")) and classify_confirm_reply(value, strict=False):
         return None
-    if re.search(r"到|然后|同时|以及|还有|帮我|我要|^取消|^算了", value):
+    # Internal 到 is a route phrase （北京到上海）, not a value;
+    # leading 到 is filler residue handled by LLM fill.
+    if re.search(r".到|然后|同时|以及|还有|帮我|我要|^取消|^算了", value):
         return None
     value = re.sub(r"^(?:就选|就用|选|用|是)(?=.)", "", value).strip()
-    return re.sub(r"(?<=.)[吧啊呀呢哦]$", "", value).strip() or None
+    return _strip_closed_fillers(value) or None
 
 
 class ContextHandler:
@@ -820,9 +856,15 @@ class ContextHandler:
                 if spans and min(a for a, _ in spans) == 0 and \
                         max(b for _, b in spans) >= len(core):
                     reply = None
-            if reply and re.fullmatch(r"[\u4e00-\u9fff]{1,4}|[A-Za-z0-9_-]{1,24}", reply):
+            if reply and re.fullmatch(r"[\u4e00-\u9fff]{1,4}|[A-Za-z0-9_-]{1,24}", reply) \
+                    and not _filler_marked(reply):
+                # Clean short reply binds directly, no backend call.
+                # A filler-marked one keeps its targets so LLM fill
+                # extracts the grounded value instead.
                 targets = []
-        return PendingFill(spec, now, detailed, targets, reply)
+        return PendingFill(spec, now, detailed, targets, reply,
+                           reply_needs_backend=bool(
+                               reply and _filler_marked(reply)))
 
     def finish_slot_fill(
         self, request: RecognitionRequest, fill: PendingFill,
@@ -849,13 +891,26 @@ class ContextHandler:
                     continue
                 new_slots[name] = value
                 fragment = fragments.get(name, value)
+                if name == awaiting:
+                    # Ledger evidence is the raw reply; the slot
+                    # value is the grounded extract from it.
+                    fragment = request.text.strip()
                 new_sources[name] = {"source": "llm", "raw_span": fragment}
                 if fragment != value:
                     new_raw[name] = fragment
-        if not new_slots and fill.reply:
+        # Whole-reply fallback binds only a clean reply. A
+        # filler-marked reply whose backend extract failed or
+        # came back ungrounded clarifies -- binding the dirty
+        # whole is the voice mis-execution this guards. Backend
+        # None means no fill capability at all: degrade to the
+        # closed-stripped reply instead of clarify-looping.
+        if not new_slots and fill.reply and (
+                not fill.reply_needs_backend or backend is None):
             new_slots[awaiting] = fill.reply
-            new_raw[awaiting] = fill.reply
-            new_sources[awaiting] = {"source": "user_clarify", "raw_span": fill.reply}
+            new_raw[awaiting] = request.text.strip()
+            new_sources[awaiting] = {
+                "source": "user_clarify",
+                "raw_span": request.text.strip()}
 
         merged_raw, merged_sources = resolve_relative_slots(
             spec, request.text, {**prior_slots, **new_slots},
