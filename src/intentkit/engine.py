@@ -1641,6 +1641,85 @@ class Engine:
                 f"boost_capped dropped={len(ranked) - len(boosted)}"))
         return restrict
 
+
+    def _fast_terminal(self, req, fast_stage, trace):
+        """Shared sync/async: decisive fast stage -> fixed-tool
+        result, else None (pipeline continues to coarse)."""
+        if fast_stage is not None and self._fast_accepts(fast_stage):
+            top = fast_stage.top()
+            spec = self.taxonomy.get(top.intent) if top else None
+            if spec is not None and req.allows(spec.name):
+                return self._step3_and_5_fixed_tool(
+                    req, self._stamp_direct(
+                        fast_stage.candidates, "rule_accepts",
+                        expected=top.intent),
+                    "rule", trace)
+        return None
+
+    def _pre_backend(self, req, flat_state, fast_stage, coarse_stage,
+                     trace):
+        """Shared sync/async Step-2 outcome: (restrict, terminal).
+        Terminal covers unknown short-circuit, coarse direct hit,
+        and the no-backend rule/coarse finalize."""
+        restrict, terminal = self._coarse_outcome(
+            req, flat_state, coarse_stage, fast_stage, trace)
+        if terminal is not None:
+            return restrict, terminal
+        if self.recognizer is None:
+            best_stage = (coarse_stage
+                          if (coarse_stage and coarse_stage.candidates)
+                          else (fast_stage or StageResult()))
+            return restrict, self._finalize_backend_stage(
+                req, best_stage, "rule", trace,
+                grant_reason=("rule_no_backend"
+                              if best_stage is fast_stage else None))
+        return restrict, None
+
+    def _backend_error_result(self, req, coarse_stage, fast_stage,
+                              trace):
+        """Shared sync/async backend failure degradation."""
+        best_stage = (coarse_stage
+                      if (coarse_stage and coarse_stage.candidates)
+                      else (fast_stage or StageResult()))
+        return self._finalize_backend_stage(
+            req, best_stage, self._stage_source(best_stage, "rule"),
+            trace, cap_execute=True)
+
+    def _llm_stage_gate(self, req, llm_stage, coarse_stage, fast_stage,
+                        trace, ms):
+        """Shared sync/async post-backend gate: returns a terminal
+        result when the backend stage is empty (degrade to
+        coarse/fast candidates, capped), else None after tracing
+        the top candidate."""
+        if llm_stage.trace:
+            trace.extend(llm_stage.trace)
+        if not llm_stage.candidates and (
+                (coarse_stage and coarse_stage.candidates)
+                or (fast_stage and fast_stage.candidates)):
+            return self._backend_error_result(
+                req, coarse_stage, fast_stage, trace)
+        top_l = llm_stage.top()
+        trace.append(TraceStep(
+            "llm",
+            f"top={top_l.intent if top_l else None} "
+            f"conf={top_l.confidence if top_l else 0:.3f}", ms))
+        return None
+
+    def _finalize_llm_stage(self, req, llm_stage, coarse_stage, trace,
+                            restrict):
+        """Shared sync/async tail: escalate handoff or finalize."""
+        final_top = llm_stage.top()
+        backend_src = (
+            (final_top.source if final_top and final_top.source else None)
+            or getattr(self.recognizer, "name", "llm"))
+        if self.escalate_multi and llm_stage.multi:
+            return self._build_escalate_result(
+                req, llm_stage, coarse_stage, backend_src, trace,
+                restrict=restrict)
+        return self._finalize_backend_stage(
+            req, llm_stage, backend_src, trace, restrict=restrict,
+            grant_reason="host_recognizer")
+
     def _run_pipeline(self, req: RecognitionRequest, flat_state: dict[str, Any]) -> RecognitionResult:
         # Step 0: context short-circuit
         ctx_res = self._step0_context(req, flat_state)
@@ -1650,27 +1729,16 @@ class Engine:
         trace: list[TraceStep] = []
         # Step 1: exact rules
         fast_stage = self._step1_fast_path(req, trace)
-        if fast_stage is not None and self._fast_accepts(fast_stage):
-            top = fast_stage.top()
-            spec = self.taxonomy.get(top.intent) if top else None
-            if spec is not None and req.allows(spec.name):
-                return self._step3_and_5_fixed_tool(
-                    req, self._stamp_direct(fast_stage.candidates, "rule_accepts", expected=top.intent),
-                    "rule", trace,
-                )
-
-        # Step 2: coarse retrieval
-        coarse_stage = self._step2_coarse(req, trace)
-        restrict, terminal = self._coarse_outcome(
-            req, flat_state, coarse_stage, fast_stage, trace)
+        terminal = self._fast_terminal(req, fast_stage, trace)
         if terminal is not None:
             return terminal
 
-        if self.recognizer is None:
-            best_stage = coarse_stage if (coarse_stage and coarse_stage.candidates) else (fast_stage or StageResult())
-            return self._finalize_backend_stage(
-                req, best_stage, "rule", trace,
-                grant_reason="rule_no_backend" if best_stage is fast_stage else None)
+        # Step 2: coarse retrieval
+        coarse_stage = self._step2_coarse(req, trace)
+        restrict, terminal = self._pre_backend(
+            req, flat_state, fast_stage, coarse_stage, trace)
+        if terminal is not None:
+            return terminal
 
         t0 = time.perf_counter()
         try:
@@ -1681,20 +1749,14 @@ class Engine:
                 raise TypeError("backend returned junk stage")
         except Exception as exc:
             trace.append(TraceStep("llm", f"error ({type(exc).__name__}) -> fallback", (time.perf_counter() - t0) * 1000))
-            best_stage = coarse_stage if (coarse_stage and coarse_stage.candidates) else (fast_stage or StageResult())
-            return self._finalize_backend_stage(
-                req, best_stage, self._stage_source(best_stage, "rule"), trace,
-                cap_execute=True)
+            return self._backend_error_result(
+                req, coarse_stage, fast_stage, trace)
         ms = (time.perf_counter() - t0) * 1000
-        if llm_stage.trace:
-            trace.extend(llm_stage.trace)
-        if not llm_stage.candidates and ((coarse_stage and coarse_stage.candidates) or (fast_stage and fast_stage.candidates)):
-            best_stage = coarse_stage if (coarse_stage and coarse_stage.candidates) else fast_stage
-            return self._finalize_backend_stage(
-                req, best_stage, self._stage_source(best_stage, "rule"), trace,
-                cap_execute=True)
+        terminal = self._llm_stage_gate(
+            req, llm_stage, coarse_stage, fast_stage, trace, ms)
+        if terminal is not None:
+            return terminal
         top_l = llm_stage.top()
-        trace.append(TraceStep("llm", f"top={top_l.intent if top_l else None} conf={top_l.confidence if top_l else 0:.3f}", ms))
 
         # Optional 1-shot none_of_above tail expansion
         if (top_l is not None and top_l.intent == NONE_OF_ABOVE
@@ -1719,13 +1781,8 @@ class Engine:
                     trace.append(TraceStep("expand", "empty result -> fallback"))
                     return self._finalize_backend_stage(req, StageResult(), "llm", trace)
 
-        final_top = llm_stage.top()
-        backend_src = (final_top.source if final_top and final_top.source else None) or getattr(self.recognizer, "name", "llm")
-        if self.escalate_multi and llm_stage.multi:
-            return self._build_escalate_result(req, llm_stage, coarse_stage, backend_src, trace, restrict=restrict)
-        return self._finalize_backend_stage(
-            req, llm_stage, backend_src, trace, restrict=restrict,
-            grant_reason="host_recognizer")
+        return self._finalize_llm_stage(
+            req, llm_stage, coarse_stage, trace, restrict)
 
     async def _run_pipeline_async(
         self,
@@ -1739,26 +1796,15 @@ class Engine:
 
         trace: list[TraceStep] = []
         fast_stage = await self._step1_fast_path_async(req, trace, deadline)
-        if fast_stage is not None and self._fast_accepts(fast_stage):
-            top = fast_stage.top()
-            spec = self.taxonomy.get(top.intent) if top else None
-            if spec is not None and req.allows(spec.name):
-                return self._step3_and_5_fixed_tool(
-                    req, self._stamp_direct(fast_stage.candidates, "rule_accepts", expected=top.intent),
-                    "rule", trace,
-                )
-
-        coarse_stage = await self._step2_coarse_async(req, trace, deadline)
-        restrict, terminal = self._coarse_outcome(
-            req, flat_state, coarse_stage, fast_stage, trace)
+        terminal = self._fast_terminal(req, fast_stage, trace)
         if terminal is not None:
             return terminal
 
-        if self.recognizer is None:
-            best_stage = coarse_stage if (coarse_stage and coarse_stage.candidates) else (fast_stage or StageResult())
-            return self._finalize_backend_stage(
-                req, best_stage, "rule", trace,
-                grant_reason="rule_no_backend" if best_stage is fast_stage else None)
+        coarse_stage = await self._step2_coarse_async(req, trace, deadline)
+        restrict, terminal = self._pre_backend(
+            req, flat_state, fast_stage, coarse_stage, trace)
+        if terminal is not None:
+            return terminal
 
         t0 = time.perf_counter()
         try:
@@ -1773,21 +1819,15 @@ class Engine:
         except Exception as exc:
             reason = "timeout" if isinstance(exc, asyncio.TimeoutError) else f"error ({type(exc).__name__})"
             trace.append(TraceStep("llm", f"{reason} -> fallback", (time.perf_counter() - t0) * 1000))
-            best_stage = coarse_stage if (coarse_stage and coarse_stage.candidates) else (fast_stage or StageResult())
-            return self._finalize_backend_stage(
-                req, best_stage, self._stage_source(best_stage, "rule"), trace,
-                cap_execute=True)
+            return self._backend_error_result(
+                req, coarse_stage, fast_stage, trace)
 
         ms = (time.perf_counter() - t0) * 1000
-        if llm_stage.trace:
-            trace.extend(llm_stage.trace)
-        if not llm_stage.candidates and ((coarse_stage and coarse_stage.candidates) or (fast_stage and fast_stage.candidates)):
-            best_stage = coarse_stage if (coarse_stage and coarse_stage.candidates) else fast_stage
-            return self._finalize_backend_stage(
-                req, best_stage, self._stage_source(best_stage, "rule"), trace,
-                cap_execute=True)
+        terminal = self._llm_stage_gate(
+            req, llm_stage, coarse_stage, fast_stage, trace, ms)
+        if terminal is not None:
+            return terminal
         top_l = llm_stage.top()
-        trace.append(TraceStep("llm", f"top={top_l.intent if top_l else None} conf={top_l.confidence if top_l else 0:.3f}", ms))
 
         # Optional 1-shot none_of_above tail expansion
         if (top_l is not None and top_l.intent == NONE_OF_ABOVE
@@ -1816,10 +1856,5 @@ class Engine:
                     trace.append(TraceStep("expand", "empty result -> fallback"))
                     return self._finalize_backend_stage(req, StageResult(), "llm", trace)
 
-        final_top = llm_stage.top()
-        backend_src = (final_top.source if final_top and final_top.source else None) or getattr(self.recognizer, "name", "llm")
-        if self.escalate_multi and llm_stage.multi:
-            return self._build_escalate_result(req, llm_stage, coarse_stage, backend_src, trace, restrict=restrict)
-        return self._finalize_backend_stage(
-            req, llm_stage, backend_src, trace, restrict=restrict,
-            grant_reason="host_recognizer")
+        return self._finalize_llm_stage(
+            req, llm_stage, coarse_stage, trace, restrict)

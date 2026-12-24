@@ -70,10 +70,6 @@ def is_cancel(text: str) -> bool:
 WEAK_AFFIRM_WORDS = frozenset({"嗯", "恩", "嗯嗯", "恩恩", "好"})
 
 
-def is_weak_affirm(text: str) -> bool:
-    return (text or "").strip().strip(_STRIP_PUNCT).lower() in WEAK_AFFIRM_WORDS
-
-
 def classify_confirm_reply(text: str, *, strict: bool = True) -> Optional[str]:
     """Classify a reply to a confirmation prompt: 'confirm' | 'reject' | 'cancel' | None.
 

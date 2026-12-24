@@ -117,26 +117,6 @@ def evidence_hit_kind(evidence: str) -> str:
     return "none"
 
 
-def is_strong_hit(candidate) -> bool:
-    """Internal "strong different-intent signal" test for probe /
-    switch decisions. Historically proxied by confidence >= 0.86
-    (the old one-keyword score); since a lone keyword is capped
-    at SINGLE_KEYWORD_CAP for execution purposes, the score no
-    longer encodes signal strength -- the evidence kind does.
-    A capped, unguarded single keyword is a strong *signal*
-    (it may switch/split/probe) while remaining unable to
-    execute on its own. Guarded and negated hits never count.
-    """
-    if candidate is None:
-        return False
-    if candidate.confidence >= 0.86:
-        return True
-    evidence = candidate.evidence or ""
-    return (candidate.confidence >= SINGLE_KEYWORD_CAP
-            and evidence_hit_kind(evidence) == "single_kw"
-            and not evidence.startswith(("guarded ", "negated: ")))
-
-
 def _all_keyword_df(all_specs: list[IntentSpec]) -> list[dict]:
     """Cross-intent document frequency per keyword, for all specs.
 

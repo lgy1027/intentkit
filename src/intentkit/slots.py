@@ -499,16 +499,6 @@ def extract_slots(
             extract_slots_detailed(spec, text, now).items()}
 
 
-def extract_slots_with_spans(
-    spec: IntentSpec, text: str, now: Optional[datetime] = None
-) -> dict[str, tuple[Any, tuple[int, int]]]:
-    """Like extract_slots, but also returns where each value was found.
-    The context layer uses the spans to tell "the reply IS the value"
-    apart from "a value happens to appear inside a new command"."""
-    return {name: (value, span) for name, (value, _raw, span) in
-            extract_slots_detailed(spec, text, now).items()}
-
-
 def extract_slots_detailed(
     spec: IntentSpec, text: str, now: Optional[datetime] = None,
     *, awaiting_slot: Optional[str] = None,
@@ -767,40 +757,6 @@ def _constraint_ok(slot, value: Any) -> bool:
     return True
 
 
-def normalize_slots(
-    spec: IntentSpec,
-    slots: dict[str, Any],
-    now: Optional[datetime] = None,
-) -> tuple[dict[str, Any], dict[str, Any], list[str]]:
-    """Normalize typed values in a slot dict.
-
-    Returns (slots, slots_raw, failed): slots_raw holds the original
-    wording only where normalization changed the value; failed lists
-    typed slots whose value could not be normalized (kept as-is)."""
-    declared = {s.name: s for s in spec.slots}
-    out: dict[str, Any] = {}
-    raw_changed: dict[str, Any] = {}
-    failed: list[str] = []
-    for name, value in slots.items():
-        slot = declared.get(name)
-        if slot is not None and slot.choices:
-            code = slot.canonical_choice(value)
-            out[name] = code if code is not None else value
-            if code is not None and code != value:
-                raw_changed[name] = value
-            continue
-        if slot is None or slot.type in ("string", "enum"):
-            out[name] = value
-            continue
-        normalized, ok = normalize_value(slot.type, value, now)
-        out[name] = normalized
-        if not ok:
-            failed.append(name)
-        elif normalized != value or type(normalized) is not type(value):
-            raw_changed[name] = value
-    return out, raw_changed, failed
-
-
 def validate_slots(spec: IntentSpec, slots: dict[str, Any]) -> dict[str, Any]:
     """Drop slots that are not declared, not plain scalars, empty, or
     outside allowed choices. Enum aliases normalize to their code
@@ -888,23 +844,6 @@ def hard_validate_value(slot, value: Any,
     elif not isinstance(value, (str, int, float)):
         return False
     return _constraint_ok(slot, value)
-
-
-def validate_llm_fill(spec: IntentSpec, filled: dict[str, Any],
-                      now: Optional[datetime] = None
-                      ) -> tuple[dict[str, Any], list[str]]:
-    """Hard-validate a single-schema LLM fill: returns
-    (kept, dropped_names). Only declared slots survive."""
-    declared = {s.name: s for s in spec.slots}
-    kept: dict[str, Any] = {}
-    dropped: list[str] = []
-    for name, value in (filled or {}).items():
-        slot = declared.get(name)
-        if slot is None or not hard_validate_value(slot, value, now):
-            dropped.append(name)
-        else:
-            kept[name] = value
-    return kept, dropped
 
 
 def missing_required(spec: IntentSpec, slots: dict[str, Any]) -> list[str]:
