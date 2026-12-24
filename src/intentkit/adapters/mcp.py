@@ -46,6 +46,7 @@ from typing import Any, Optional, TextIO
 from ..engine import Engine
 from ..recognizers import LLMRecognizer
 from ..taxonomy import Taxonomy
+from ._json_depth import text_depth_exceeded, value_depth_exceeded
 
 PROTOCOL_VERSION = "2024-11-05"
 DEFAULT_MAX_LINE_CHARS = 1024 * 1024
@@ -124,6 +125,10 @@ class MCPServer:
         if isinstance(msg_id, bool) or not isinstance(
                 msg_id, (str, int, float, type(None))):
             return None
+        if value_depth_exceeded(message):
+            if msg_id is None:
+                return None
+            return self._error(msg_id, -32600, "message nested too deeply")
         method = message.get("method", "")
         if not isinstance(method, str):
             if msg_id is None:
@@ -265,9 +270,15 @@ def serve_stdio(
         line = raw.strip()
         if not line:
             continue
+        if text_depth_exceeded(line):
+            stdout.write(json.dumps(
+                MCPServer._error(None, -32600, "message nested too deeply"),
+                ensure_ascii=False) + "\n")
+            stdout.flush()
+            continue
         try:
             message = json.loads(line)
-        except json.JSONDecodeError:
+        except (json.JSONDecodeError, RecursionError):
             continue  # not ours to answer; a parse error has no id to echo
         try:
             response = server.handle(message)

@@ -1766,17 +1766,29 @@ class Engine:
         trace: list[TraceStep],
         restrict: Optional[list[str]] = None,
     ) -> RecognitionResult:
+        # Field whitelist for the host planner: only funnel-
+        # admitted (restrict + allowed_intents), non-veto,
+        # known-taxonomy candidates, re-issued as nominations
+        # with no slots -- ungrounded backend slots and direct
+        # authority never ride the escalate handoff.
+        def admitted(c: Candidate) -> bool:
+            return (c.intent not in (UNKNOWN, NONE_OF_ABOVE)
+                    and req.allows(c.intent)
+                    and (restrict is None or c.intent in restrict)
+                    and c.authority != AUTHORITY_VETO
+                    and c.intent in self.taxonomy)
+
         merged: list[Candidate] = [
-            c for c in llm_stage.candidates
-            if c.intent not in (UNKNOWN, NONE_OF_ABOVE) and req.allows(c.intent)
-            and (restrict is None or c.intent in restrict)
-        ]
+            c for c in llm_stage.candidates if admitted(c)]
         if coarse_stage is not None:
             merged.extend(
-                c for c in coarse_stage.candidates
-                if c.intent not in (UNKNOWN, NONE_OF_ABOVE) and req.allows(c.intent)
-            )
-        cands = normalize_candidates(merged)[:self.max_stage_candidates]
+                c for c in coarse_stage.candidates if admitted(c))
+        cands = [
+            Candidate(c.intent, c.confidence, c.source, c.evidence,
+                      authority=AUTHORITY_NOMINATE_ONLY,
+                      authority_reason="escalate_handoff")
+            for c in normalize_candidates(merged)
+        ][:self.max_stage_candidates]
         trace.append(TraceStep("step5", f"action=escalate reason=multi_intent candidates={len(cands)}"))
         return RecognitionResult(
             intent=None,

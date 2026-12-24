@@ -12,10 +12,15 @@ Two kinds of stage share one chain:
   clear ``accept_confidence`` + ``accept_margin`` and we stop, miss
   it and the next stage runs.
 
-``slots`` / ``answers`` / ``slots_raw`` merge across stages (later
-stage wins per key) and ``multi`` is OR-ed, so nothing a stage
-reported is dropped -- including a stage with no candidates but a
-decision and/or answers (e.g. BM25 low_confidence + expand tail).
+Session isolation between stages: each stage receives its own
+deep copy of the request (a stage mutating state/history/metadata
+cannot pollute the next stage or the caller), and ``slots`` /
+``slots_raw`` belong to the stage whose candidate conclusion
+stands -- when a later stage supersedes the candidates, its
+slots replace the earlier stage's instead of merging, so slots
+extracted under one intent never feed another stage's tool.
+``answers`` still merge (expand tail / extra questions are funnel
+guidance, not session state) and ``multi`` is OR-ed.
 A decision stage's candidates supersede earlier ones even when
 empty: the decision and its candidate set are one conclusion, and
 pairing a later ``direct_hit`` with an earlier stage's Top-K would
@@ -24,6 +29,7 @@ An ordinary stage with no candidates keeps the earlier candidates.
 """
 from __future__ import annotations
 
+import copy
 import time
 from dataclasses import dataclass
 
@@ -70,7 +76,8 @@ class CascadeRecognizer:
             start = time.perf_counter()
             try:
                 result = validate_stage_result(
-                    stage.recognizer.recognize(request, taxonomy))
+                    stage.recognizer.recognize(
+                        _isolated_request(request), taxonomy))
             except Exception:
                 result = None
             if result is None:
@@ -102,13 +109,15 @@ class CascadeRecognizer:
                 # A later stage only runs because earlier ones were
                 # not decisive, so its judgment supersedes theirs --
                 # including an explicit "unknown" and including a
-                # decision stage's empty candidate set.
+                # decision stage's empty candidate set. Slots are
+                # part of that conclusion: replace, never merge
+                # across the stage boundary (session isolation).
                 candidates = result.candidates
+                slots = dict(result.slots)
+                slots_raw = dict(result.slots_raw)
             if result.decision is not None:
                 decision = result.decision
             answers = {**answers, **result.answers}
-            slots = {**slots, **result.slots}
-            slots_raw = {**slots_raw, **result.slots_raw}
             multi = multi or result.multi
 
             if result.decision == DIRECT_HIT:
@@ -123,3 +132,16 @@ class CascadeRecognizer:
                 return build()
 
         return build()
+
+
+def _isolated_request(request: RecognitionRequest) -> RecognitionRequest:
+    """Per-stage deep copy: stage code is plugin code, and a
+    mutation of state/history/metadata must not leak into the
+    next stage's session or back to the caller."""
+    return RecognitionRequest(
+        text=request.text,
+        history=copy.deepcopy(request.history),
+        state=copy.deepcopy(request.state),
+        metadata=copy.deepcopy(request.metadata),
+        allowed_intents=request.allowed_intents,
+    )

@@ -420,7 +420,8 @@ BM25Recognizer(top_k=8, k1=1.5, b=0.75, gray_min_score=1.0,
 EmbeddingRecognizer(embed, top_k=8, direct_threshold=0.80,
                     gray_threshold=0.70, direct_margin=0.05)          # embed: list[str]->向量
 DecisionModelRecognizer(client, top_k=8, direct_threshold=0.85,
-                        gray_threshold=0.40, direct_margin=0.15)      # Jev/Laya 风格
+                        gray_threshold=0.40, direct_margin=0.15,
+                        include_history=True, include_state=False)  # Jev/Laya 风格
 SetFitRecognizer(artifact_dir, top_k=8, threads=1)                    # §6.1
 CascadeRecognizer(stages=[Stage(recognizer, accept_confidence, accept_margin)])
 ```
@@ -430,6 +431,11 @@ CascadeRecognizer(stages=[Stage(recognizer, accept_confidence, accept_margin)])
 阶段报 `direct_hit` 立即停并透传（不再用原始分二次判定），
 `gray_zone`/`low_confidence` 继续下一阶段、最终透传最后一个三态结论；
 无三态的普通阶段沿用 `accept_confidence`/`accept_margin`。
+`DecisionModelRecognizer` 默认不把 dialogue state 发给 client
+（state 含槽位明文与签名）；`include_state=True` 显式开启时
+签名 `_sig` 仍剥离。`CascadeRecognizer` 阶段间 session 隔离：
+每阶段拿请求深拷贝，槽位归作出候选结论的阶段所有、后阶段
+取代时整组替换不跨阶段合并（`answers` 漏斗指引仍合并）。
 
 候选带执行权限 `Candidate.authority`（`direct` / `nominate_only` /
 `needs_review` / `veto`，`None`=未声明）与 `authority_reason`。

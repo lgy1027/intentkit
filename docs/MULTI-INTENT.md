@@ -38,7 +38,7 @@ intentkit（快通道）
 
 ### 设计原则
 - **零额外模型调用**：`multi` 标记只在已经进入 Step 4 的 LLM 调用时顺带输出，不唤醒额外探针，也不在规则层用连接词乱拆。
-- **透传 Top-K 缩小工具面**：`Action.ESCALATE` 返回时将 Step 2 粗筛出的 Top-K 候选一并放入 `result.candidates`，宿主慢通道无需重新把几百个工具全塞进 Planner prompt。
+- **透传 Top-K 缩小工具面**：`Action.ESCALATE` 返回时将 Step 2 粗筛出的 Top-K 候选一并放入 `result.candidates`，宿主慢通道无需重新把几百个工具全塞进 Planner prompt。候选字段白名单：只含漏斗内（restrict + `allowed_intents`）、非 veto、已知工具的提名（`authority=nominate_only`，不带槽位）；`Dispatcher` 对 escalate 拒绝执行 intent handler，规划器拿到的是同口径白名单副本。
 
 ### 已知边界（Known Boundary）
 - **直达路径绕过检测**：`multi` 标记只在请求进入 **Step 4（LLM）** 时才会生成；若某条复合句在 **Step 1（精确规则）** 或 **Step 2（粗筛 `DIRECT_HIT`）** 直接命中并短路，则不会经过 Step 4，因而也不会触发 `Action.ESCALATE`（会按单意图直接处理）。

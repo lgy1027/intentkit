@@ -19,6 +19,7 @@ import warnings
 from typing import Callable
 
 from ..engine import Engine
+from ._json_depth import text_depth_exceeded
 
 
 def make_wsgi_app(engine: Engine, max_body_bytes: int = 1_048_576) -> Callable:
@@ -61,8 +62,11 @@ def make_wsgi_app(engine: Engine, max_body_bytes: int = 1_048_576) -> Callable:
                 if len(raw) > max_body_bytes:
                     return respond({"error": "body too large"},
                                    "413 Payload Too Large")
+                if text_depth_exceeded(raw):
+                    return respond({"error": "JSON nested too deeply"},
+                                   "400 Bad Request")
                 data = json.loads(raw)
-            except (ValueError, json.JSONDecodeError):
+            except (ValueError, json.JSONDecodeError, RecursionError):
                 return respond({"error": "invalid JSON"}, "400 Bad Request")
             if not isinstance(data, dict) or not isinstance(data.get("text"), str) \
                     or not data["text"].strip():

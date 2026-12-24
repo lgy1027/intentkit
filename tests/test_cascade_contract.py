@@ -81,11 +81,13 @@ class TestDecisionPassthrough(unittest.TestCase):
         self.assertEqual(third.calls, 0)
         self.assertEqual(result.decision, DIRECT_HIT)
         self.assertEqual([c.intent for c in result.candidates], ["beta"])
-        # answers/slots merge across stages, later stage wins per key.
+        # answers merge across stages (funnel guidance); slots are
+        # session-isolated: the deciding stage's slots replace the
+        # earlier stage's, never merge across the boundary.
         self.assertEqual(result.answers["expand"],
                          {"tail": [], "min_score": 0.1})
         self.assertEqual(result.answers["keep"], 1)
-        self.assertEqual(result.slots, {"city": "上海", "date": "明天"})
+        self.assertEqual(result.slots, {"city": "上海"})
         self.assertIn("decision=gray_zone", result.trace[0].detail)
         self.assertIn("decision=direct_hit", result.trace[1].detail)
 
@@ -125,7 +127,7 @@ class TestDecisionPassthrough(unittest.TestCase):
 
 
 class TestFieldMerging(unittest.TestCase):
-    def test_slots_raw_and_multi_merge(self):
+    def test_slots_session_isolated_and_multi_merge(self):
         first = Fake("s1", StageResult(
             candidates=[cand(conf=0.40)], decision=GRAY_ZONE,
             slots={"when": "2026-12-25T15:00", "city": "北京"},
@@ -137,10 +139,10 @@ class TestFieldMerging(unittest.TestCase):
             slots_raw={"when": "后天下午三点"},
             multi=False))
         result = run(Stage(first), Stage(second))
-        self.assertEqual(result.slots,
-                         {"when": "2026-12-26T15:00", "city": "北京"})
-        self.assertEqual(result.slots_raw,
-                         {"when": "后天下午三点", "city": "北京"})
+        # Session isolation: stage1's city (extracted under alpha)
+        # must not feed stage2's beta conclusion.
+        self.assertEqual(result.slots, {"when": "2026-12-26T15:00"})
+        self.assertEqual(result.slots_raw, {"when": "后天下午三点"})
         # multi is a detection: a later stage not seeing it does not
         # un-see the earlier one.
         self.assertTrue(result.multi)

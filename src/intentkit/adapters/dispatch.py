@@ -7,7 +7,9 @@ from __future__ import annotations
 
 from typing import Any, Callable, Optional
 
-from ..models import Action, RecognitionResult, SubIntentResult
+from ..models import (
+    AUTHORITY_NOMINATE_ONLY, AUTHORITY_VETO, Action, Candidate,
+    RecognitionResult, SubIntentResult)
 
 Handler = Callable[[RecognitionResult, Any], Any]
 
@@ -31,10 +33,17 @@ class Dispatcher:
 
     def dispatch(self, result: RecognitionResult, context: Any = None) -> Any:
         if result.action == Action.ESCALATE:
+            # Refuse execution: an escalate result never runs an
+            # intent handler, even if mutated to carry an intent
+            # and slots after recognize(). The planner/fallback
+            # handler receives a whitelisted copy (no intent, no
+            # slots, non-veto nominations only, escalate_reason
+            # metadata only).
+            safe = _escalate_whitelist(result)
             if self.escalate:
-                return self.escalate(result, context)
+                return self.escalate(safe, context)
             if self.fallback:
-                return self.fallback(result, context)
+                return self.fallback(safe, context)
             raise LookupError("no escalate/fallback handler for action=Action.ESCALATE")
         if result.action in (Action.CLARIFY, Action.CONFIRM) and self.clarify:
             return self.clarify(result, context)
@@ -59,7 +68,10 @@ class Dispatcher:
         are not split by the framework -- they arrive as
         Action.ESCALATE for the host to orchestrate -- so this is
         dispatch() plus the result's single sub-intent entry."""
-        if result.intents and result.intents[0].action == result.action:
+        if result.action == Action.ESCALATE:
+            # No executable sub-intent on the escalate path.
+            sub = SubIntentResult(id="turn-1", action=Action.ESCALATE)
+        elif result.intents and result.intents[0].action == result.action:
             sub = result.intents[0]
         else:
             sub = SubIntentResult(
@@ -69,3 +81,36 @@ class Dispatcher:
                 clarify_question=result.clarify_question,
             )
         return [(sub, self.dispatch(result, context))]
+
+
+def _escalate_whitelist(result: RecognitionResult) -> RecognitionResult:
+    """Planner-facing copy of an ESCALATE result, fields whitelisted.
+
+    Candidates keep intent/confidence/source/evidence only:
+    slots are stripped (ungrounded on this path), vetoed
+    candidates are dropped, authority is capped at
+    nominate_only so nothing here can be executed as-is."""
+    candidates = []
+    for c in result.candidates or []:
+        if not isinstance(c, Candidate) or not c.intent:
+            continue
+        if c.authority == AUTHORITY_VETO:
+            continue
+        candidates.append(Candidate(
+            c.intent, c.confidence, c.source, c.evidence,
+            authority=AUTHORITY_NOMINATE_ONLY,
+            authority_reason="escalate_handoff"))
+    metadata = {}
+    reason = (result.metadata or {}).get("escalate_reason")
+    if isinstance(reason, str):
+        metadata["escalate_reason"] = reason
+    return RecognitionResult(
+        intent=None,
+        confidence=result.confidence,
+        action=Action.ESCALATE,
+        candidates=candidates,
+        source=result.source,
+        trace=list(result.trace or []),
+        metadata=metadata,
+        turn_id=result.turn_id,
+    )
