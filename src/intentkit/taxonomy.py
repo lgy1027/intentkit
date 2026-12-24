@@ -67,6 +67,11 @@ def _validate_slot(spec: IntentSpec, slot: SlotSpec) -> None:
         raise ValueError(
             f"{owner}: type must be one of {SLOT_TYPES}, got {slot.type!r}"
         )
+    if slot.extraction_kind not in (None, "semantic", "strong"):
+        raise ValueError(
+            f"{owner}: extraction_kind must be 'semantic', 'strong' "
+            f"or null, got {slot.extraction_kind!r}"
+        )
     if slot.type == "enum" and not slot.choices:
         raise ValueError(f"{owner}: type 'enum' requires choices")
     if slot.pattern is not None:

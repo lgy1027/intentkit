@@ -603,6 +603,183 @@ def is_scalar(value: Any) -> bool:
     return False
 
 
+# Parallel alternatives ("经济舱和商务舱都可以" / "明天或后天") name
+# two values for one slot without choosing between them. Binding
+# either by mention order is a coin flip dressed as extraction, so
+# an ambiguous slot drops back to clarify -- for rule extraction
+# and backend values alike. A later explicit selection ("选广州")
+# or correction resolves the ambiguity and is not affected.
+_ALTERNATIVE_RE = re.compile(
+    r"(都可以|都行|任选|随便|或者|还是|或(?!许))")
+_SELECTION_RE = re.compile(r"(选|就要|决定|定为|改成|改为|换成|换到)")
+
+
+def has_selection(text: str) -> bool:
+    """True when the utterance explicitly selects among mentions."""
+    return bool(_SELECTION_RE.search(text or ""))
+
+
+_RESIDUAL_FILLER = (
+    "帮我", "我想", "我要", "请帮", "一下", "请", "的", "了", "吗",
+    "呢", "吧", "啊", "嗯", "就", "是", "去", "到", "从", "在",
+    "给", "把", "个", "首", "想", "要",
+)
+
+
+def has_residual_value_evidence(spec: IntentSpec, text: str) -> bool:
+    """True when the utterance says more than the tool trigger.
+
+    A missing semantic slot justifies an LLM fill call only when
+    some content remains after removing the tool's own declared
+    surface forms (examples / keywords / display name) and closed
+    function words: "播放晴天" leaves 晴天, "我想听歌" and an
+    exact-example trigger leave nothing -- the user never said a
+    value, so clarify without paying for a fill call."""
+    residual = text or ""
+    phrases = [spec.display_name or "", *spec.examples,
+               *spec.keywords]
+    for phrase in sorted({p for p in phrases if p},
+                         key=len, reverse=True):
+        residual = residual.replace(phrase, "")
+    residual = re.sub(r"[\s，。！？!?、；;：:,.~～·…]", "", residual)
+    for filler in _RESIDUAL_FILLER:
+        residual = residual.replace(filler, "")
+    return bool(residual)
+
+
+def _slot_mentions(slot, spec, text, now):
+    """(value, span) for every un-negated mention of one slot."""
+    mentions = []
+    if slot.choices:
+        surfaces = []
+        for choice in slot.choices:
+            surfaces.append((choice, choice))
+            for alias in (slot.choice_aliases or {}).get(choice, []):
+                surfaces.append((alias, choice))
+        surfaces.sort(key=lambda item: -len(item[0]))
+        lowered = text.lower()
+        hits = []
+        for surface, code in surfaces:
+            start = 0
+            while True:
+                idx = lowered.find(surface.lower(), start)
+                if idx < 0:
+                    break
+                if not _mention_negated(text, idx):
+                    hits.append((idx, code, surface))
+                start = idx + len(surface)
+        hits.sort(key=lambda h: (h[0], -len(h[2])))
+        for idx, code, surface in hits:
+            if mentions and idx < mentions[-1][1][1]:
+                continue  # overlapping surface: longest already kept
+            mentions.append((code, (idx, idx + len(surface))))
+        return mentions
+    if slot.pattern:
+        pattern = slot.pattern
+        if pattern.startswith("^") and pattern.endswith("$"):
+            pattern = pattern[1:-1]
+        pattern = pattern.replace(r"\b", "")
+        protected = protected_spans(text, now)
+        for m in compile_pattern(pattern).finditer(text):
+            named = m.groupdict().get(slot.name)
+            if named:
+                group, value = slot.name, named
+            elif m.groups():
+                group, value = 1, m.group(1)
+            else:
+                group, value = 0, m.group(0)
+            if not value:
+                continue
+            span = m.span(group)
+            if (_inside_protected(span, protected)
+                    or _crosses_alnum_boundary(text, span)
+                    or _mention_negated(text, span[0])):
+                continue
+            mentions.append((value.strip(), span))
+        return mentions
+    if slot.type == "boolean":
+        for words, polarity in (
+                (("开启", "打开", "启用", "允许"), True),
+                (("关闭", "关掉", "关上", "禁用", "禁止"), False)):
+            for word in words:
+                start = 0
+                while True:
+                    idx = text.find(word, start)
+                    if idx < 0:
+                        break
+                    negated = _mention_negated(text, idx, tight=False)
+                    mentions.append(
+                        (polarity != negated, (idx, idx + len(word))))
+                    start = idx + len(word)
+        return sorted(mentions, key=lambda item: item[1][0])
+    if slot.type in ("number", "integer", "money"):
+        masked = _mask_spans(text, protected_spans(text, now))
+        for m in _NUMBER_TOKEN.finditer(masked):
+            if _mention_negated(text, m.start()):
+                continue
+            value, ok = normalize_value(slot.type, m.group(), now)
+            if ok and _bare_number_ok(slot, text, m.span(), None, spec):
+                mentions.append((value, m.span()))
+        return mentions
+    if slot.type in ("date", "time", "datetime"):
+        offset = 0
+        while offset < len(text):
+            typed = extract_typed(slot.type, text[offset:], now)
+            if typed is None:
+                break
+            value, _raw, span = typed
+            span = (span[0] + offset, span[1] + offset)
+            if span[1] <= offset:
+                break
+            if not _mention_negated(text, span[0]):
+                mentions.append((value, span))
+            offset = span[1]
+    return mentions
+
+
+def ambiguous_slots(spec: IntentSpec, text: str,
+                    now: Optional[datetime] = None) -> set[str]:
+    """Slots with two distinct values offered as alternatives in
+    one clause and no later explicit selection. Empty unless an
+    alternative marker is present, so the common path pays one
+    regex scan only."""
+    text = text or ""
+    if not _ALTERNATIVE_RE.search(text):
+        return set()
+    clauses = []
+    start = 0
+    for m in _CLAUSE_BOUNDARY_RE.finditer(text):
+        clauses.append((start, m.start()))
+        start = m.end()
+    clauses.append((start, len(text)))
+    ambiguous = set()
+    for slot in spec.slots:
+        mentions = _slot_mentions(slot, spec, text, now)
+        if len({value for value, _span in mentions}) < 2:
+            continue
+        for clause_start, clause_end in clauses:
+            clause = text[clause_start:clause_end]
+            if not _ALTERNATIVE_RE.search(clause):
+                continue
+            in_clause = [value for value, span in mentions
+                         if clause_start <= span[0] < clause_end]
+            if len(set(in_clause)) < 2:
+                continue
+            # A selection after this clause that names a value of
+            # this slot resolves the alternative ("深圳或广州，
+            # 选广州"); without one the slot stays ambiguous.
+            resolved = False
+            for marker in _SELECTION_RE.finditer(text, clause_end):
+                if any(0 <= span[0] - marker.end() <= 6
+                       for _value, span in mentions):
+                    resolved = True
+                    break
+            if not resolved:
+                ambiguous.add(slot.name)
+            break
+    return ambiguous
+
+
 def extract_slots(
     spec: IntentSpec, text: str, now: Optional[datetime] = None
 ) -> dict[str, Any]:
@@ -791,11 +968,14 @@ def extract_slots_detailed(
             for name in owners:
                 if name != keep:
                     found.pop(name, None)
+    # Parallel alternatives bind neither value (see
+    # ambiguous_slots): the slot reads as missing and clarifies.
+    ambiguous = ambiguous_slots(spec, text, now)
     # Schema constraints filter at extraction too: an out-of-range
     # value is missing, not a fill.
     return {
         name: item for name, item in found.items()
-        if _constraint_ok(
+        if name not in ambiguous and _constraint_ok(
             next(s for s in spec.slots if s.name == name), item[0])
     }
 
@@ -1003,6 +1183,44 @@ def ground_backend_slots(
     declared = {s.name: s for s in spec.slots}
     compact_text = re.sub(r"\s+", "", text).lower()
     protected = protected_spans(text, now)
+    # Parallel alternatives: a backend pick between two offered
+    # values is still a guess, however well grounded each side is.
+    ambiguous = ambiguous_slots(spec, text, now)
+
+    def alternative_unresolved(slot, value, raw) -> bool:
+        """Free-text value offered as one side of an alternative
+        ("去深圳或广州都可以") with no later selection of it.
+        Mentions cannot be enumerated for a patternless string
+        slot, so the value's own clause carries the evidence."""
+        if slot.choices or slot.type not in ("string", "enum"):
+            return False
+        frag = str(raw if raw is not None else value).strip()
+        if not frag:
+            return False
+        alternative = _ALTERNATIVE_RE.search(text)
+        if alternative and re.search(
+                _SELECTION_RE.pattern + r"\s*" + re.escape(frag),
+                text[alternative.end():], re.IGNORECASE):
+            return False  # selected by name after the alternative
+        start = 0
+        while True:
+            idx = text.lower().find(frag.lower(), start)
+            if idx < 0:
+                return False
+            start = idx + len(frag)
+            if _mention_negated(text, idx):
+                continue
+            clause_start = max(
+                (m.end() for m in _CLAUSE_BOUNDARY_RE.finditer(
+                    text, 0, idx)), default=0)
+            boundary = _CLAUSE_BOUNDARY_RE.search(text, idx)
+            clause_end = boundary.start() if boundary else len(text)
+            clause = text[clause_start:clause_end]
+            markers = [m for m in _ALTERNATIVE_RE.finditer(clause)
+                       if not (idx - clause_start <= m.start()
+                               < idx - clause_start + len(frag))]
+            if markers:
+                return True
 
     def in_text(fragment: Any) -> bool:
         compact = re.sub(r"\s+", "", str(fragment)).lower()
@@ -1142,6 +1360,10 @@ def ground_backend_slots(
         if slot is None:
             continue
         raw = (backend_raw or {}).get(name)
+        if name in ambiguous \
+                or alternative_unresolved(slot, value, raw):
+            dropped.append(name)
+            continue
         if sliced(raw if raw is not None else value) \
                 or not hard_validate_value(slot, value, now):
             dropped.append(name)

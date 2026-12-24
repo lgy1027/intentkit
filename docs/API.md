@@ -416,7 +416,8 @@ LLM 在子集答 `none_of_above` 且 Rank K+1 达门槛才扩容一次，
 
 ```python
 BM25Recognizer(top_k=8, k1=1.5, b=0.75, gray_min_score=1.0,
-               unknown_direct_max_score=0.0)  # 零依赖，永不 direct 工具；零重叠 direct UNKNOWN
+               unknown_direct_max_score=0.0,
+               unknown_anchor_coverage_min=0.9)  # 零依赖，永不 direct 工具；零重叠且锚点覆盖达标才 direct UNKNOWN
 EmbeddingRecognizer(embed, top_k=8, direct_threshold=0.80,
                     gray_threshold=0.70, direct_margin=0.05)          # embed: list[str]->向量
 DecisionModelRecognizer(client, top_k=8, direct_threshold=0.85,
@@ -427,10 +428,21 @@ CascadeRecognizer(stages=[Stage(recognizer, accept_confidence, accept_margin)])
 ```
 
 默认阈值是各自标定点，换向量器/模型必须重标定。`CascadeRecognizer`
-透传每阶段的三态 `decision`/`answers`（含 expand 尾巴）/`slots_raw`/`multi`：
-阶段报 `direct_hit` 立即停并透传（不再用原始分二次判定），
-`gray_zone`/`low_confidence` 继续下一阶段、最终透传最后一个三态结论；
-无三态的普通阶段沿用 `accept_confidence`/`accept_margin`。
+透传每阶段的三态 `decision`/`answers`（含 expand 尾巴）/`slots_raw`/`multi`，
+冲突按证据强度仲裁、不按位置：工具 `direct_hit` 立即停并透传
+（不再用原始分二次判定）；UNKNOWN `direct_hit`（闲聊结论）不挡
+后续语义插件救援短指令，后续无工具结论时才成立；`gray_zone`
+继续下一阶段并取代旧结论；`low_confidence` 只表示本阶段收窄
+不了，永不抹掉前面的 gray Top-K，其诊断候选（如 shadow 路由）
+不漏进路由。无三态的普通阶段沿用
+`accept_confidence`/`accept_margin`。槽位同理仲裁：语义/自由
+文本槽以接地后的后端值为准（规则只是提名），强格式槽以
+规则值为准，纠正永远胜出。语义/强格式由
+`SlotSpec.extraction_kind`（`semantic`/`strong`）声明——宿主
+手写或 importer 按 schema 声明（`x-extraction-kind` 可覆盖）；
+未声明时引擎按类型/枚举/pattern 形状推断，trace 记
+`declared:`/`inferred:` 依据。并列备选
+（“经济舱和商务舱都可以”）两边都不许替用户选，落 clarify。
 `DecisionModelRecognizer` 默认不把 dialogue state 发给 client
 （state 含槽位明文与签名）；`include_state=True` 显式开启时
 签名 `_sig` 仍剥离。`CascadeRecognizer` 阶段间 session 隔离：

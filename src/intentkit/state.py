@@ -359,6 +359,8 @@ def schema_hash(taxonomy: Any) -> str:
                 getattr(slot, "unit", None),
                 bool(getattr(slot, "inheritable", False)),
             ]
+            if getattr(slot, "extraction_kind", None) is not None:
+                entry.append(slot.extraction_kind)
             constraints = [
                 getattr(slot, key, None)
                 for key in ("minimum", "maximum", "min_length", "max_length")

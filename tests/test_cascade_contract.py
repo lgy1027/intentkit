@@ -112,17 +112,20 @@ class TestDecisionPassthrough(unittest.TestCase):
         self.assertEqual([c.intent for c in result.candidates], ["alpha"])
         self.assertEqual(result.answers, {"expand": EXPAND})
 
-    def test_empty_decision_stage_supersedes_earlier_candidates(self):
-        # Decision + its candidate set are one conclusion: a later
-        # low_confidence with no candidates must not leave the
-        # earlier Top-K paired with its verdict.
+    def test_low_confidence_preserves_earlier_gray_topk(self):
+        # Arbitration (2026-12-25): low_confidence means "cannot
+        # narrow", not "earlier narrowing was wrong". Erasing the
+        # BM25 Top-K because bge fell below its gray floor sent
+        # the LLM the full scope and broke the funnel; the gray
+        # conclusion and its expand tail stand.
         first = Fake("bm25", StageResult(
             candidates=[cand(conf=0.40)], decision=GRAY_ZONE))
         second = Fake("bge", StageResult(
             decision=LOW_CONFIDENCE, answers={"expand": EXPAND}))
         result = run(Stage(first), Stage(second))
-        self.assertEqual(result.decision, LOW_CONFIDENCE)
-        self.assertEqual(result.candidates, [])
+        self.assertEqual(result.decision, GRAY_ZONE)
+        self.assertEqual([c.intent for c in result.candidates],
+                         ["alpha"])
         self.assertEqual(result.answers, {"expand": EXPAND})
 
 

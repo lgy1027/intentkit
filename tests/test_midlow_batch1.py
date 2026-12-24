@@ -95,15 +95,19 @@ class TestCascadeSessionIsolation(unittest.TestCase):
         self.assertEqual(result.slots, {"city": "上海"})
         self.assertEqual(result.slots_raw, {"city": "上海"})
 
-    def test_empty_decision_stage_clears_slots(self):
+    def test_low_confidence_stage_preserves_standing_conclusion(self):
+        # Arbitration (2026-12-25): a low-confidence stage cannot
+        # erase the standing gray conclusion or its slots; only a
+        # gray/direct stage supersedes (session isolation above).
         first = Fake("s1", StageResult(
             candidates=[Candidate("alpha", 0.4, "s1")], decision=GRAY_ZONE,
             slots={"amount": 999}))
         second = Fake("s2", StageResult(decision="low_confidence"))
         result = CascadeRecognizer([Stage(first), Stage(second)]).recognize(
             RecognitionRequest(text="x"), TAX)
-        self.assertEqual(result.candidates, [])
-        self.assertEqual(result.slots, {})
+        self.assertEqual([c.intent for c in result.candidates],
+                         ["alpha"])
+        self.assertEqual(result.slots, {"amount": 999})
 
     def test_stage_mutation_does_not_pollute_next_stage_or_caller(self):
         seen = {}

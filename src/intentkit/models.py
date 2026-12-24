@@ -150,6 +150,14 @@ class SlotSpec:
     # slot only when the schema itself declares the unit that
     # follows it (or a label/awaiting prompt anchors it).
     unit: Optional[str] = None
+    # Arbitration contract for rule-vs-backend slot conflicts:
+    # "semantic" = rule extraction is only a nomination, grounded
+    # backend value wins; "strong" = deterministic format, rule
+    # value wins. Declared by host/importer; None = engine infers
+    # from type/choices/pattern shape and records the inference
+    # in trace. The declaration, not the regex's looks, is the
+    # contract when present.
+    extraction_kind: Optional[str] = None
 
     @property
     def blocking(self) -> bool:
@@ -217,12 +225,13 @@ class SlotSpec:
             "max_length": self.max_length,
             "inheritable": self.inheritable,
             "unit": self.unit,
+            "extraction_kind": self.extraction_kind,
         }
         # Slim export: omit every empty/default-valued field;
         # from_dict restores the dataclass defaults, so the
         # round-trip is equivalent with a much smaller file.
         for key in ("description", "display_name", "pattern",
-                    "choices", "prompt", "unit"):
+                    "choices", "prompt", "unit", "extraction_kind"):
             if not d.get(key):
                 d.pop(key, None)
         # Numeric bounds / schema default: 0 and False are real

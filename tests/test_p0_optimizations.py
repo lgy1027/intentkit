@@ -25,7 +25,8 @@ def taxonomy(n=10):
                         description="播放歌曲", examples=["播放晴天", "我想听歌"],
                         keywords=["播放", "听歌"],
                         slots=[SlotSpec("song", required=True, free_text=True)])]
-    specs += [IntentSpec(name=f"tool_{i}", description=f"功能{i}",
+    specs += [IntentSpec(name=f"tool_{i}", display_name=f"功能{i}",
+                         description=f"功能{i}", keywords=["业务"],
                          examples=[f"办理第{i}号业务"]) for i in range(n)]
     return Taxonomy(specs)
 

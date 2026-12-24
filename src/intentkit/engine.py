@@ -83,6 +83,8 @@ from .slots import (
     extract_slots_detailed,
     ground_backend_slots,
     has_correction,
+    has_residual_value_evidence,
+    has_selection,
     missing_required,
     slot_source,
     validate_slots,
@@ -1237,6 +1239,13 @@ class Engine:
                 f"decision={stage.decision} top={top.intent if top else None} conf={top.confidence if top else 0:.3f}",
                 ms,
             ))
+            answers = stage.answers if isinstance(
+                stage.answers, dict) else {}
+            if "anchor_coverage" in answers:
+                trace.append(TraceStep(
+                    "step2",
+                    f"anchor_coverage={answers['anchor_coverage']} "
+                    f"uncovered={answers.get('anchor_uncovered') or []}"))
             return stage
         except Exception as exc:
             ms = (time.perf_counter() - t0) * 1000
@@ -1403,6 +1412,76 @@ class Engine:
         ]
         return normalize_candidates(self._apply_calibrator(scoped, trace)) if self.calibrator else scoped
 
+    @staticmethod
+    def _slot_kind(slot) -> tuple[bool, str]:
+        """(is_semantic, basis) for rule-vs-backend arbitration.
+
+        A declared ``extraction_kind`` is the contract and wins
+        outright. Undeclared slots fall back to inference --
+        typed values, enum choices and anchored/format-shaped
+        patterns (order ids) are strong; literal-alternation
+        patterns ("(深圳|广州)") are semantic nominations -- and
+        the basis string records which path decided, so shadow
+        data can measure how often inference is load-bearing."""
+        declared = getattr(slot, "extraction_kind", None)
+        if declared in ("semantic", "strong"):
+            return declared == "semantic", f"declared:{declared}"
+        if slot.choices or slot.type not in ("string", "enum"):
+            return False, "inferred:strong"
+        pattern = slot.pattern or ""
+        if pattern.startswith("^") and pattern.endswith("$"):
+            return False, "inferred:strong"
+        if any(marker in pattern for marker in (
+                r"\d", "[A-Za-z]", "[0-9]", "[a-z]", "[A-Z]")):
+            return False, "inferred:strong"
+        return True, "inferred:semantic"
+
+    @classmethod
+    def _is_semantic_slot(cls, slot) -> bool:
+        return cls._slot_kind(slot)[0]
+
+    def _merge_grounded_slots(
+        self, spec, text, slots, sources, grounded, grounded_raw,
+        trace,
+    ) -> None:
+        """Arbitrate rule vs grounded backend slot values in place.
+
+        Position no longer decides: a correction always wins;
+        semantic slots take the grounded backend value (rules
+        cannot tell which mention the user meant); strong-format
+        slots keep the rule value (the deterministic parser beats
+        model arithmetic). Parallel alternatives never reach here:
+        grounding drops them back to clarify."""
+        declared = {s.name: s for s in spec.slots}
+        correction = has_correction(text)
+        for name, value in grounded.items():
+            if name not in slots:
+                slots[name] = value
+                sources[name] = {
+                    "source": "llm",
+                    "raw_span": grounded_raw.get(name, text)}
+                continue
+            if slots[name] == value:
+                continue
+            slot = declared.get(name)
+            semantic, basis = (self._slot_kind(slot)
+                               if slot is not None
+                               else (False, "undeclared"))
+            if correction or semantic:
+                trace.append(TraceStep(
+                    "slots",
+                    f"{name}: backend value wins over rule "
+                    f"({'correction' if correction else basis})"))
+                slots[name] = value
+                sources[name] = {
+                    "source": "llm",
+                    "raw_span": grounded_raw.get(name, text)}
+            else:
+                trace.append(TraceStep(
+                    "slots",
+                    f"{name}: rule value wins over backend "
+                    f"({basis})"))
+
     def _step3_and_5_fixed_tool(
         self,
         req: RecognitionRequest,
@@ -1430,41 +1509,82 @@ class Engine:
         slots = validate_slots(spec, apply_defaults(spec, slots))
         missing = missing_required(spec, slots)
 
-        # Single-schema LLM slot extraction only when required non-enum slots are missing (not on rule fast-path)
-        has_fillable_missing = any(
-            sl.name in missing and not sl.choices for sl in spec.slots
-        )
-        if missing and has_fillable_missing and self.recognizer is not None and source != "rule":
+        # Single-schema LLM slot extraction when a required
+        # non-enum slot is missing -- including on the rule
+        # fast-path, where the alternative is a clarify the user
+        # already answered -- and to review a rule-filled semantic
+        # slot when the utterance selects among mentions
+        # ("深圳和广州，选广州": first-mention binding is exactly
+        # what rules cannot arbitrate).
+        residual = has_residual_value_evidence(spec, req.text)
+        fill_targets = [
+            sl.name for sl in spec.slots
+            if sl.name in missing and not sl.choices and (
+                # Semantic slot: fill only when the utterance
+                # carries content beyond the tool trigger.
+                residual if self._is_semantic_slot(sl)
+                # Typed slot: deterministic extraction already
+                # ran; only a non-rule direct path pays for a
+                # backend second look (established contract).
+                else source != "rule")]
+        review_targets = [
+            sl.name for sl in spec.slots
+            if sl.name in slots and self._is_semantic_slot(sl)
+            and has_selection(req.text)]
+        targets = fill_targets + [
+            name for name in review_targets if name not in fill_targets]
+        if targets and self.recognizer is not None:
+            if review_targets:
+                trace.append(TraceStep(
+                    "slots",
+                    f"selection_review targets={review_targets}"))
+            grounded = {}
             try:
                 if hasattr(self.recognizer, "fill_slots"):
-                    f_slots, f_raw = self.recognizer.fill_slots(req, spec, missing)
+                    f_slots, f_raw = self.recognizer.fill_slots(
+                        req, spec, targets)
                 else:
-                    single_tax = Taxonomy([copy.deepcopy(spec)], name=self.taxonomy.name)
+                    single_tax = Taxonomy(
+                        [copy.deepcopy(spec)], name=self.taxonomy.name)
                     single_tax = thaw_taxonomy(single_tax) if any(
-                        not isinstance(sl.choice_aliases, dict) for sl in spec.slots
+                        not isinstance(sl.choice_aliases, dict)
+                        for sl in spec.slots
                     ) else single_tax
                     llm_stage = self.recognizer.recognize(req, single_tax)
                     f_slots, f_raw = llm_stage.slots, llm_stage.slots_raw
                 if f_slots:
                     grounded, _g_raw, _dropped = ground_backend_slots(
                         spec, f_slots, f_raw, req.text, self.now_fn())
-                    for k, v in grounded.items():
-                        # Explicit correction: grounded backend
-                        # value wins over the stale rule value.
-                        if k not in slots or has_correction(req.text):
-                            slots[k] = v
-                            sources[k] = {"source": "llm", "raw_span": _g_raw.get(k, req.text)}
-                    # Re-resolve after fill: the first resolve ran
-                    # before fill, so a fill rebinding the delta
-                    # as an absolute ("再加两个人" -> party=2, no
-                    # baseline) must be dropped again here --
-                    # order matters, classify path resolves last.
-                    slots, sources = resolve_relative_slots(
-                        spec, req.text, slots, sources, req.state)
-                    slots = validate_slots(spec, apply_defaults(spec, slots))
-                    missing = missing_required(spec, slots)
+                    self._merge_grounded_slots(
+                        spec, req.text, slots, sources,
+                        grounded, _g_raw, trace)
+                # A selection the backend could not arbitrate
+                # leaves the rule's first mention untrusted:
+                # clarify instead of executing a guess.
+                for name in review_targets:
+                    if name not in grounded:
+                        slots.pop(name, None)
+                        sources.pop(name, None)
+                        trace.append(TraceStep(
+                            "slots",
+                            f"{name}: selection unarbitrated "
+                            "-> clarify"))
+                # Re-resolve after fill: the first resolve ran
+                # before fill, so a fill rebinding the delta
+                # as an absolute ("再加两个人" -> party=2, no
+                # baseline) must be dropped again here --
+                # order matters, classify path resolves last.
+                slots, sources = resolve_relative_slots(
+                    spec, req.text, slots, sources, req.state)
+                slots = validate_slots(spec, apply_defaults(spec, slots))
+                missing = missing_required(spec, slots)
             except Exception as exc:
-                trace.append(TraceStep("slot_llm", f"error={type(exc).__name__}"))
+                trace.append(TraceStep(
+                    "slot_llm", f"error={type(exc).__name__}"))
+                for name in review_targets:
+                    slots.pop(name, None)
+                    sources.pop(name, None)
+                missing = missing_required(spec, slots)
 
         now = self.now_fn()
         for sl in spec.slots:
@@ -1595,10 +1715,8 @@ class Engine:
         if stage.slots and original_top and original_top.intent == spec.name:
             grounded, _g_raw, _dropped = ground_backend_slots(
                 spec, stage.slots, stage.slots_raw, req.text, self.now_fn())
-            for k, v in grounded.items():
-                if k not in slots or has_correction(req.text):
-                    slots[k] = v
-                    sources[k] = {"source": "llm", "raw_span": _g_raw.get(k, req.text)}
+            self._merge_grounded_slots(
+                spec, req.text, slots, sources, grounded, _g_raw, trace)
         now = self.now_fn()
         slots, inherited_names = apply_inheritable(spec, slots, req.state, now_ts=now.timestamp())
         for k in inherited_names:

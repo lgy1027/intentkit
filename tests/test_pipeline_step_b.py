@@ -24,9 +24,10 @@ def make_taxonomy(n=12, high_risk=None):
     specs = []
     for i in range(n):
         specs.append(IntentSpec(
-            name=f"intent_{i}", description=f"功能{i}说明",
+            name=f"intent_{i}", display_name=f"功能{i}",
+            description=f"功能{i}说明",
             examples=[f"请办理第{i}号业务"],
-            keywords=[],
+            keywords=["business"],
             risk="high" if f"intent_{i}" == high_risk else "low"))
     return Taxonomy(specs)
 

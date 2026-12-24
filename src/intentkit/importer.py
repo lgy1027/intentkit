@@ -264,6 +264,27 @@ def tool_to_intent(tool: dict, risk: str = "low") -> IntentSpec:
                 f"parameter {param!r}: pattern is not a non-empty "
                 "string; ignored")
             schema_pattern = None
+        # Arbitration contract declared at import time, so the
+        # engine never has to guess from the regex's looks: an
+        # explicit x-extraction-kind wins; otherwise typed/enum/
+        # anchored-or-format-shaped pattern slots are strong and
+        # plain string slots are semantic.
+        declared_kind = prop.get("x-extraction-kind")
+        if declared_kind not in ("semantic", "strong"):
+            if declared_kind is not None:
+                warnings.append(
+                    f"parameter {param!r}: x-extraction-kind "
+                    f"{declared_kind!r} is not 'semantic'/'strong'; "
+                    "ignored")
+            pattern_text = schema_pattern or ""
+            strong_pattern = (
+                pattern_text.startswith("^")
+                and pattern_text.endswith("$")) or any(
+                    marker in pattern_text for marker in (
+                        r"\d", "[A-Za-z]", "[0-9]", "[a-z]", "[A-Z]"))
+            declared_kind = (
+                "strong" if (enum or slot_type != "string"
+                             or strong_pattern) else "semantic")
         declared_required = param in required
         soft = declared_required and default is not None
         slots.append(SlotSpec(
@@ -288,6 +309,7 @@ def tool_to_intent(tool: dict, risk: str = "low") -> IntentSpec:
             minimum=minimum, maximum=maximum,
             min_length=_len("minLength"),
             max_length=_len("maxLength"),
+            extraction_kind=declared_kind,
             unit=prop.get("unit") or prop.get("x-unit")
             if isinstance(prop.get("unit") or prop.get("x-unit"), str) else None,
         ))
@@ -306,6 +328,7 @@ def tool_to_intent(tool: dict, risk: str = "low") -> IntentSpec:
                 description="",
                 required=True,
                 free_text=True,
+                extraction_kind="semantic",
                 prompt=f"请提供{param}",
             ))
 

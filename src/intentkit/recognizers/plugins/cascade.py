@@ -5,9 +5,16 @@ Two kinds of stage share one chain:
 - Three-state coarse plugins (``decision`` set): thresholds belong to
   the plugin, raw scores are incomparable across plugins, so the
   cascade never re-judges a raw score against ``accept_confidence``.
-  ``direct_hit`` stops the chain and passes through as-is;
-  ``gray_zone`` / ``low_confidence`` run the next stage when there is
-  one, and the final result carries the last decision any stage made.
+  A tool ``direct_hit`` stops the chain and passes through as-is.
+  An UNKNOWN ``direct_hit`` (chitchat verdict) does not stop a chain
+  that still has stages: lexical zero-overlap must not block a
+  semantic plugin from rescuing a short command, so the verdict is
+  held pending and stands only if no later stage finds a tool.
+  ``gray_zone`` runs the next stage and supersedes earlier
+  conclusions. ``low_confidence`` means "this stage cannot narrow"
+  -- it never erases an earlier gray Top-K (that narrowing is the
+  funnel) and its diagnostic candidates (e.g. a shadow router's)
+  never leak into routing over an earlier conclusion.
 - Ordinary recognizers (``decision=None``): legacy accept bar --
   clear ``accept_confidence`` + ``accept_margin`` and we stop, miss
   it and the next stage runs.
@@ -20,12 +27,14 @@ stands -- when a later stage supersedes the candidates, its
 slots replace the earlier stage's instead of merging, so slots
 extracted under one intent never feed another stage's tool.
 ``answers`` still merge (expand tail / extra questions are funnel
-guidance, not session state) and ``multi`` is OR-ed.
-A decision stage's candidates supersede earlier ones even when
-empty: the decision and its candidate set are one conclusion, and
-pairing a later ``direct_hit`` with an earlier stage's Top-K would
-let the engine direct-hit a tool the deciding plugin never named.
-An ordinary stage with no candidates keeps the earlier candidates.
+guidance, not session state) and ``multi`` is OR-ed; a preserved
+conclusion keeps its own expand tail rather than a later
+low-confidence stage's. A gray/direct stage's candidates supersede
+earlier ones even when empty: the decision and its candidate set
+are one conclusion, and pairing a later ``direct_hit`` with an
+earlier stage's Top-K would let the engine direct-hit a tool the
+deciding plugin never named. An ordinary stage with no candidates
+keeps the earlier candidates.
 """
 from __future__ import annotations
 
@@ -34,8 +43,10 @@ import time
 from dataclasses import dataclass
 
 from ...models import RecognitionRequest, TraceStep
-from ...taxonomy import Taxonomy
-from ..base import DIRECT_HIT, Recognizer, StageResult, validate_stage_result
+from ...taxonomy import UNKNOWN, Taxonomy
+from ..base import (
+    DIRECT_HIT, LOW_CONFIDENCE, Recognizer, StageResult,
+    validate_stage_result)
 
 
 @dataclass
@@ -72,7 +83,10 @@ class CascadeRecognizer:
                 trace=trace, multi=multi,
             )
 
-        for stage in self.stages:
+        # Held UNKNOWN direct-hit awaiting later stages (see the
+        # module docstring): (candidates, slots, slots_raw).
+        pending_unknown = None
+        for index, stage in enumerate(self.stages):
             start = time.perf_counter()
             try:
                 result = validate_stage_result(
@@ -104,21 +118,56 @@ class CascadeRecognizer:
                 )
             )
             trace.extend(result.trace)
+            multi = multi or result.multi
+
+            if (result.decision == DIRECT_HIT and top is not None
+                    and top.intent == UNKNOWN
+                    and index < len(self.stages) - 1):
+                # Chitchat verdict held pending: a later semantic
+                # stage may still rescue a short command the
+                # lexical stage could not see.
+                pending_unknown = (
+                    result.candidates, dict(result.slots),
+                    dict(result.slots_raw))
+                candidates, decision = [], None
+                slots, slots_raw = {}, {}
+                answers = {**answers, **result.answers}
+                trace.append(TraceStep(
+                    stage=stage.recognizer.name,
+                    detail="unknown direct held pending later stages"))
+                continue
+
+            if result.decision == LOW_CONFIDENCE and (
+                    candidates or decision is not None
+                    or pending_unknown is not None):
+                # "Cannot narrow" never erases an earlier
+                # conclusion, and shadow/diagnostic candidates do
+                # not leak into routing. Answers merge except the
+                # expand tail, which belongs to the standing
+                # conclusion's ranking.
+                merged = {**answers, **result.answers}
+                if "expand" in answers:
+                    merged["expand"] = answers["expand"]
+                answers = merged
+                trace.append(TraceStep(
+                    stage=stage.recognizer.name,
+                    detail="low_confidence: earlier conclusion stands"))
+                continue
 
             if result.candidates or result.decision is not None:
                 # A later stage only runs because earlier ones were
                 # not decisive, so its judgment supersedes theirs --
-                # including an explicit "unknown" and including a
-                # decision stage's empty candidate set. Slots are
-                # part of that conclusion: replace, never merge
-                # across the stage boundary (session isolation).
+                # including a gray stage's empty candidate set.
+                # Slots are part of that conclusion: replace, never
+                # merge across the stage boundary (session
+                # isolation).
                 candidates = result.candidates
                 slots = dict(result.slots)
                 slots_raw = dict(result.slots_raw)
+                pending_unknown = None
             if result.decision is not None:
                 decision = result.decision
             answers = {**answers, **result.answers}
-            multi = multi or result.multi
 
             if result.decision == DIRECT_HIT:
                 return build()
@@ -131,6 +180,10 @@ class CascadeRecognizer:
             ):
                 return build()
 
+        if pending_unknown is not None and not candidates \
+                and decision is None:
+            candidates, slots, slots_raw = pending_unknown
+            decision = DIRECT_HIT
         return build()
 
 
