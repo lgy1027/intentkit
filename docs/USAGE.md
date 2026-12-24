@@ -428,12 +428,16 @@ async def main():
     return result
 ```
 
-- 同步 `chat_fn` 也能在异步路径用（自动丢线程池）；只有
+- 同步 `chat_fn` 也能在异步路径用（自动丢有界线程池，
+  `Engine(async_max_workers=8)`，namespace 共享）；只有
   `async_chat` 的识别器不能服务同步 `recognize()`（引擎降级为
   规则候选，不崩）；
-- 超时不抛异常：本轮降级为快通道候选结果，trace 记录
-  `backend timeout ...; using fast-path candidates`；
-  `timeout<=0` 关闭超时；
+- 超时不抛异常：本轮降级不执行，trace 有记录；
+  `timeout<=0` 关闭超时。Python 线程杀不掉，框架不假装强杀：
+  超时置协作取消标志（长同步插件轮询 `cancel_requested()`
+  自行退出）、迟到结果一律作废永不执行、已超时轮次的排队
+  任务直接跳过不晚跑；忽略标志的插件占池槽到返回为止，
+  真要硬隔离走宿主进程隔离；
 - `CancelledError` 一律向上传播，不吞成降级结果。
 
 ### 5.3 policy（决策策略）

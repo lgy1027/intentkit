@@ -223,8 +223,10 @@ else:                                        # fallback
 异步版另有 `timeout`(秒):每轮总预算(deadline),context/fast/coarse
 同步段与每次主后端调用共享,单次参数优先于
 `Engine(backend_timeout=...)`,`timeout<=0` 关闭。超时不抛异常,
-本轮降级为规则候选结果,trace 里有记录;`CancelledError` 一律向
-上传播。同步版没有超时(同步调用无法抢占),要在 `chat_fn` /
+本轮降级不执行,trace 里有记录;`CancelledError` 一律向上传播。
+同步段跑在有界线程池(`Engine(async_max_workers=8)`,namespace
+共享);线程不强杀——超时置协作取消标志(插件轮询
+`cancel_requested()`),迟到结果作废,排队任务跳过。同步版没有超时(同步调用无法抢占),要在 `chat_fn` /
 客户端层设。
 
 ### 2.2 响应字段

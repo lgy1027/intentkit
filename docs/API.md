@@ -161,7 +161,7 @@ result = await engine.recognize_async(text, state=None, timeout=None, ...)
 | `metadata` | 透传；`session_id` 进日志，`allowed_intents` 可作为白名单入口 |
 | `allowed_intents` | 本轮白名单（RBAC/流程阶段）；名单外不可达，含未知名字抛 `ValueError` |
 | `namespace` | 路由到已注册空间（§3.5）；未注册抛 `NamespaceNotFoundError` |
-| `timeout` | 仅异步版主后端超时；超时降级规则候选，不抛异常 |
+| `timeout` | 仅异步版每轮总预算；超时降级不执行、不抛异常，迟到结果过期作废 |
 
 **结果 `RecognitionResult`**（`to_dict()` 给 JSON 形状）：
 
@@ -325,6 +325,7 @@ LLM 后端走 `INTENTKIT_LLM_*` 环境变量（未设则规则+BM25 粗筛）。
 | `max_text_chars` | `2000` | 输入硬上限 |
 | `max_llm_calls` | 按路由派生 | 每轮 LLM 调用硬上限，超限显式降级 |
 | `backend_timeout` | `None` | 异步每轮总预算默认超时（秒） |
+| `async_max_workers` | `8` | 异步路径同步段有界线程池大小（namespace 共享）；超时线程不强杀，靠 `cancel_requested()` 协作取消 + 迟到结果作废 + 排队任务跳过 |
 | `max_stage_candidates` | `16` | 每阶段候选上限（插件边界 cap，防粗筛撑爆 LLM 漏斗） |
 | `now_fn` / `state_now_fn` | 本地时钟 | 相对时间参考 / 信封过期时钟（测试固定用） |
 | `log_sink` / `mask_fn` | `None` | 日志回流 / 脱敏 |

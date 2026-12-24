@@ -6,7 +6,17 @@ implementations must not stash per-call state on ``self`` -- return it
 in the StageResult (candidates / slots / trace) instead. The same
 holds for recognize_async() under concurrent tasks on one event loop:
 no per-call state on ``self``, and never block the loop -- await real
-async I/O or offload sync work with asyncio.to_thread.
+async I/O or offload sync work (the engine runs sync segments on a
+bounded thread pool, ``Engine(async_max_workers=...)``).
+
+Timeout semantics: a Python thread cannot be killed, so the engine
+does not pretend to. On deadline expiry it sets the turn's
+cooperative cancellation flag (``cancel_requested()`` -- long sync
+plugins should poll it and bail out), discards the late result
+unconditionally (expiry, never executed), and skips queued work
+whose turn already timed out. A plugin that ignores the flag keeps
+its pool slot until it returns; hard isolation is a host deployment
+choice (process pool), not something the framework fakes.
 
 A recognizer reads the request + taxonomy and returns ranked candidates
 (and optionally slots it extracted). It does NOT decide the final action;
@@ -14,7 +24,10 @@ that is the policy's job. This split is what makes backends swappable.
 """
 from __future__ import annotations
 
+import asyncio
+import contextvars
 import math
+import threading
 from dataclasses import dataclass, field
 from typing import Any, Optional, Protocol, runtime_checkable
 
@@ -27,6 +40,52 @@ from ..models import (
     downgrade_authority,
 )
 from ..taxonomy import Taxonomy
+
+# Per-turn cooperative cancellation + bounded sync executor,
+# installed by Engine.recognize_async (contextvars, so concurrent
+# turns on one loop each see their own flag; the Event object is
+# shared with the worker thread via the copied context).
+_CANCEL_EVENT: contextvars.ContextVar = contextvars.ContextVar(
+    "intentkit_cancel_event", default=None)
+_SYNC_EXECUTOR: contextvars.ContextVar = contextvars.ContextVar(
+    "intentkit_sync_executor", default=None)
+
+
+def cancel_requested() -> bool:
+    """True once this turn's deadline expired / task was cancelled.
+
+    Long-running sync plugins (coarse retriever, fast path, sync
+    chat_fn) should poll this and return early; the engine has
+    already degraded the turn and will discard any late result."""
+    event = _CANCEL_EVENT.get()
+    return bool(event is not None and event.is_set())
+
+
+def current_cancel_event() -> Optional[threading.Event]:
+    return _CANCEL_EVENT.get()
+
+
+def _install_turn_async(event, executor):
+    return (_CANCEL_EVENT.set(event), _SYNC_EXECUTOR.set(executor))
+
+
+def _reset_turn_async(tokens) -> None:
+    _CANCEL_EVENT.reset(tokens[0])
+    _SYNC_EXECUTOR.reset(tokens[1])
+
+
+async def offload_sync(fn, *args):
+    """Run sync ``fn`` on the turn's bounded pool (engine-installed)
+    or the default executor outside a turn. Queued work whose turn
+    already timed out is skipped, never run late."""
+    def guarded():
+        if cancel_requested():
+            return None
+        return fn(*args)
+    ctx = contextvars.copy_context()
+    loop = asyncio.get_running_loop()
+    return await loop.run_in_executor(
+        _SYNC_EXECUTOR.get(), ctx.run, guarded)
 
 
 def normalize_candidates(candidates: Any) -> list[Candidate]:

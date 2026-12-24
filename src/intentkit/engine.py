@@ -20,6 +20,7 @@ import math
 import threading
 import time
 import warnings
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from typing import Any, Callable, Optional, Union
 
@@ -66,7 +67,11 @@ from .recognizers.base import (
     Calibrator,
     Recognizer,
     StageResult,
+    _install_turn_async,
+    _reset_turn_async,
+    current_cancel_event,
     normalize_candidates,
+    offload_sync,
     validate_calibrated_candidates,
     validate_stage_result,
 )
@@ -142,6 +147,8 @@ class Engine:
         coarse_retriever: Optional[Recognizer] = None,
         escalate_multi: bool = False,
         max_stage_candidates: int = 16,
+        async_max_workers: int = 8,
+        _async_executor: Any = None,
     ):
         if int(retrieval_min_tools) < 1:
             raise ValueError("retrieval_min_tools must be >= 1")
@@ -150,6 +157,20 @@ class Engine:
         if int(max_stage_candidates) < 1:
             raise ValueError("max_stage_candidates must be >= 1")
         self.max_stage_candidates = int(max_stage_candidates)
+        if isinstance(async_max_workers, bool) \
+                or int(async_max_workers) < 1:
+            raise ValueError("async_max_workers must be >= 1")
+        self.async_max_workers = int(async_max_workers)
+        # Bounded pool for async-path sync segments (context/fast/
+        # coarse/sync backend/sync chat_fn). Threads spawn lazily
+        # on first submit; namespaces share the parent's pool so
+        # the bound is per-Engine-tree, not per-namespace. A timed
+        # -out thread cannot be killed -- it keeps its slot until
+        # it returns (cooperative cancel_requested() + late-result
+        # expiry in _await_deadline); the bound stops pile-up.
+        self._async_executor = _async_executor or ThreadPoolExecutor(
+            max_workers=self.async_max_workers,
+            thread_name_prefix="intentkit-async")
         if not isinstance(namespace, str) or not namespace.strip():
             raise ValueError("namespace must be a non-empty string")
 
@@ -369,6 +390,8 @@ class Engine:
             coarse_retriever=self.coarse_retriever,
             escalate_multi=self.escalate_multi,
             max_stage_candidates=self.max_stage_candidates,
+            async_max_workers=self.async_max_workers,
+            _async_executor=self._async_executor,
         )
         space._secret_overridden = state_secret is not _UNSET
         if tool_schemas:
@@ -900,8 +923,18 @@ class Engine:
             # call share it, so a slow plugin cannot stack timeouts.
             deadline = (asyncio.get_running_loop().time() + eff_timeout
                         if eff_timeout else None)
-            with llm_call_budget(self._call_budget_limit()) as budget:
-                result = await self._run_pipeline_async(req, flat_state, deadline)
+            cancel_event = threading.Event()
+            async_tokens = _install_turn_async(
+                cancel_event, self._async_executor)
+            try:
+                with llm_call_budget(self._call_budget_limit()) as budget:
+                    result = await self._run_pipeline_async(
+                        req, flat_state, deadline)
+            except asyncio.CancelledError:
+                cancel_event.set()
+                raise
+            finally:
+                _reset_turn_async(async_tokens)
             result = self._authorize_final(req, result, flat_state)
             result.metadata["llm_calls"] = budget.used if budget else 0
             sealed = self._seal_result(result, flat_state, env_info, notes, reset_reason)
@@ -937,6 +970,29 @@ class Engine:
             return None
         return max(0.0, deadline - asyncio.get_running_loop().time())
 
+    async def _await_deadline(self, coro, deadline):
+        """Await under the turn deadline with expiry semantics:
+        on timeout/cancel the cooperative flag is set (sync
+        workers polling cancel_requested() bail out; queued work
+        is skipped) and TimeoutError propagates -- a result that
+        lands after the deadline is discarded, never executed."""
+        remaining = self._remaining(deadline)
+        try:
+            result = await (asyncio.wait_for(coro, remaining)
+                            if remaining is not None else coro)
+        except (asyncio.TimeoutError, asyncio.CancelledError):
+            event = current_cancel_event()
+            if event is not None:
+                event.set()
+            raise
+        if deadline is not None \
+                and asyncio.get_running_loop().time() > deadline:
+            event = current_cancel_event()
+            if event is not None:
+                event.set()
+            raise asyncio.TimeoutError()
+        return result
+
     async def _step0_context_async(
         self, req: RecognitionRequest, flat_state: dict[str, Any],
         deadline: Optional[float],
@@ -946,10 +1002,9 @@ class Engine:
         # A timed-out worker thread cannot be killed; its result
         # is discarded and the turn falls back without executing.
         try:
-            coro = asyncio.to_thread(self._context.handle, req, flat_state)
-            remaining = self._remaining(deadline)
-            pending = await (asyncio.wait_for(coro, remaining)
-                             if remaining is not None else coro)
+            pending = await self._await_deadline(
+                offload_sync(self._context.handle, req, flat_state),
+                deadline)
         except asyncio.TimeoutError:
             return build_result(
                 spec=None, confidence=0.0,
@@ -967,10 +1022,8 @@ class Engine:
         if pending.targets and (fill_async or fill):
             args = (req, pending.spec, pending.targets)
             try:
-                coro = fill_async(*args) if fill_async else asyncio.to_thread(fill, *args)
-                remaining = self._remaining(deadline)
-                backend = await (asyncio.wait_for(coro, remaining)
-                                 if remaining is not None else coro)
+                coro = fill_async(*args) if fill_async else offload_sync(fill, *args)
+                backend = await self._await_deadline(coro, deadline)
             except Exception:
                 backend = ({}, {})
         return self._context.finish_slot_fill(req, pending, backend)
@@ -983,11 +1036,9 @@ class Engine:
             return None
         local_trace: list[TraceStep] = []
         try:
-            coro = asyncio.to_thread(
-                self._step1_fast_path, req, local_trace)
-            remaining = self._remaining(deadline)
-            stage = await (asyncio.wait_for(coro, remaining)
-                           if remaining is not None else coro)
+            stage = await self._await_deadline(
+                offload_sync(self._step1_fast_path, req, local_trace),
+                deadline)
         except asyncio.TimeoutError:
             trace.append(TraceStep(
                 "rule", "timeout -> empty stage (worker discarded)"))
@@ -1003,11 +1054,9 @@ class Engine:
             return None
         local_trace: list[TraceStep] = []
         try:
-            coro = asyncio.to_thread(
-                self._step2_coarse, req, local_trace)
-            remaining = self._remaining(deadline)
-            stage = await (asyncio.wait_for(coro, remaining)
-                           if remaining is not None else coro)
+            stage = await self._await_deadline(
+                offload_sync(self._step2_coarse, req, local_trace),
+                deadline)
         except asyncio.TimeoutError:
             trace.append(TraceStep(
                 "step2", "timeout -> low_confidence (worker discarded)"))
@@ -1576,7 +1625,8 @@ class Engine:
                 return await self.recognizer.recognize_async(eff_req, self.taxonomy, restrict_to=restrict)
             sub_tax = self._scoped_taxonomy(eff_req, restrict)
             return await self.recognizer.recognize_async(eff_req, sub_tax)
-        return await asyncio.to_thread(self._call_recognizer, req, restrict)
+        result = await offload_sync(self._call_recognizer, req, restrict)
+        return result if isinstance(result, StageResult) else StageResult()
 
     def _build_escalate_result(
         self,
@@ -1808,11 +1858,9 @@ class Engine:
 
         t0 = time.perf_counter()
         try:
-            coro = self._call_recognizer_async(req, restrict)
-            remaining = self._remaining(deadline)
             llm_stage = validate_stage_result(
-                await (asyncio.wait_for(coro, timeout=remaining)
-                       if remaining is not None else coro),
+                await self._await_deadline(
+                    self._call_recognizer_async(req, restrict), deadline),
                 self.max_stage_candidates)
             if llm_stage is None:
                 raise TypeError("backend returned junk stage")
@@ -1836,11 +1884,10 @@ class Engine:
             if tail:
                 trace.append(TraceStep("expand", f"expanded=true tail={len(tail)}"))
                 try:
-                    exp_coro = self._call_recognizer_async(req, list(tail))
-                    remaining = self._remaining(deadline)
                     llm_stage = validate_stage_result(
-                        await (asyncio.wait_for(exp_coro, timeout=remaining)
-                               if remaining is not None else exp_coro),
+                        await self._await_deadline(
+                            self._call_recognizer_async(
+                                req, list(tail)), deadline),
                         self.max_stage_candidates)
                     if llm_stage is None:
                         raise TypeError("backend returned junk stage")

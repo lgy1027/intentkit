@@ -7,7 +7,7 @@ model -- provider code stays outside the framework. The chat_fn
 signature carries no sampling parameters: hosts MUST lock
 temperature=0 (or near 0) in their wrapper -- classification
 variance otherwise shows up directly as recognition variance. A sync-only chat_fn
-still works on the async path (offloaded with asyncio.to_thread so the
+still works on the async path (offloaded to a bounded pool so the
 event loop never blocks); an async-only chat_fn cannot serve the sync
 recognize() and raises there, which the engine degrades to rule
 candidates -- pair async_chat with Engine.recognize_async.
@@ -47,7 +47,7 @@ from ..models import (
 )
 from ..slots import is_scalar
 from ..taxonomy import NONE_OF_ABOVE, UNKNOWN, Taxonomy
-from .base import StageResult
+from .base import StageResult, offload_sync
 
 ChatFn = Callable[[str, str], str]
 AsyncChatFn = Callable[[str, str], Awaitable[str]]
@@ -540,11 +540,13 @@ class LLMRecognizer:
         _acquire_call(kind)
         if self._async_chat is not None:
             return await self._async_chat(system, user)
-        # Sync chat_fn on the async path: offload so a slow model
-        # call never blocks the event loop. Cancellation abandons
-        # the await; the thread itself runs to completion and its
-        # result is discarded.
-        return await asyncio.to_thread(self._chat, system, user)
+        # Sync chat_fn on the async path: offload to the turn's
+        # bounded pool so a slow model call never blocks the loop
+        # and timed-out calls cannot pile up unbounded threads.
+        # The thread cannot be killed; its late result is
+        # discarded, queued calls are skipped (offload_sync).
+        result = await offload_sync(self._chat, system, user)
+        return result if isinstance(result, str) else ""
 
     def _stage_from_raw(
         self, raw: object, taxonomy: Taxonomy,

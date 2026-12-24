@@ -44,6 +44,7 @@ from .recognizers import (
     Recognizer,
     RuleRecognizer,
     StageResult,
+    cancel_requested,
 )
 from .state import (
     STATE_VERSION,
@@ -89,6 +90,7 @@ __all__ = [
     "StageResult",
     "SubIntentResult",
     "Taxonomy",
+    "cancel_requested",
     "TraceStep",
     "UNKNOWN",
     "default_mask",
