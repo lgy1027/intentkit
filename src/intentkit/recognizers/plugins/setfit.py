@@ -239,9 +239,20 @@ class WordPieceTokenizer:
                 spaced.append(ch)
         return "".join(spaced).split()
 
+    # BERT's max_input_chars_per_word: longer words are [UNK].
+    # Without it greedy longest-match is quadratic on a long
+    # spaceless token (8000 chars -> ~57s, audit 高15).
+    _MAX_WORD_CHARS = 100
+    _MAX_TEXT_CHARS = 4096
+
     def encode(self, text: str, max_len: int = _MAX_LEN) -> list[int]:
         ids = [self.cls]
-        for token in self._basic(text):
+        for token in self._basic(text[:self._MAX_TEXT_CHARS]):
+            if len(token) > self._MAX_WORD_CHARS:
+                ids.append(self.unk)
+                if len(ids) >= max_len - 1:
+                    break
+                continue
             start = 0
             pieces = []
             while start < len(token):

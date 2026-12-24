@@ -189,6 +189,17 @@ class Engine:
         self._secret_overridden = False
         self._namespaces: dict[str, Engine] = {}
         self._namespace = namespace.strip()
+        for _name, _ttl in (
+                ("state_ttl_seconds", state_ttl_seconds),
+                ("pending_confirm_ttl_seconds",
+                 pending_confirm_ttl_seconds)):
+            if _ttl is not None and (
+                    isinstance(_ttl, bool)
+                    or not isinstance(_ttl, (int, float))
+                    or not math.isfinite(_ttl) or _ttl <= 0):
+                raise ValueError(
+                    f"{_name} must be None (no expiry) or a "
+                    "positive finite number")
         self._state_ttl_seconds = state_ttl_seconds
         self._pending_confirm_ttl_seconds = pending_confirm_ttl_seconds
         self._state_now_fn = state_now_fn or time.time
@@ -782,6 +793,14 @@ class Engine:
                              "high-risk confirm owed")
         return result
 
+    def _consume_replay(self, key: str, ttl: float) -> bool:
+        """Guard failure degrades to blocked, never crashes the
+        turn and never lets a replay through."""
+        try:
+            return bool(self._replay_guard.consume(key, ttl))
+        except Exception:
+            return False
+
     def _seal_result(
         self,
         result: RecognitionResult,
@@ -828,17 +847,24 @@ class Engine:
                         prior_env.get("nonce"), str):
                     nonce = None
                 exp = prior_env.get("exp")
-                ttl = max(1.0, float(exp - self._state_now_fn())) if isinstance(exp, (int, float)) else (
-                    self._pending_confirm_ttl_seconds or 300.0
-                )
+                if isinstance(exp, (int, float)) \
+                        and math.isfinite(exp):
+                    ttl = max(1.0, float(exp - self._state_now_fn()))
+                else:
+                    # No expiry on the state (state_ttl_seconds=
+                    # None): the consumed lineage/confirm must
+                    # outlive the state, i.e. never expire --
+                    # a 300s guard TTL would reopen forked
+                    # double-execute after 300s. Fail closed.
+                    ttl = math.inf
                 blocked = False
                 if in_confirm:
                     if self._state_codec.secret_set and not isinstance(nonce, str):
                         blocked = True
-                    elif isinstance(nonce, str) and not self._replay_guard.consume(f"{self._namespace}:confirm:{nonce}", ttl):
+                    elif isinstance(nonce, str) and not self._consume_replay(f"{self._namespace}:confirm:{nonce}", ttl):
                         blocked = True
                 if isinstance(lineage, str) and lineage:
-                    if not self._replay_guard.consume(
+                    if not self._consume_replay(
                             f"{self._namespace}:lineage:{lineage}", ttl):
                         blocked = True
                 elif in_clarify:
@@ -850,7 +876,7 @@ class Engine:
                     derived = hashlib.sha256(json.dumps(
                         prior_flat, sort_keys=True, default=str,
                     ).encode()).hexdigest()
-                    if not self._replay_guard.consume(
+                    if not self._consume_replay(
                             f"{self._namespace}:lineage:legacy:{derived}", ttl):
                         blocked = True
                 if blocked:
@@ -959,6 +985,12 @@ class Engine:
                 raise
             finally:
                 _reset_turn_async(async_tokens)
+            if deadline is not None and result.action == Action.EXECUTE \
+                    and asyncio.get_running_loop().time() > deadline:
+                # Belt: any sync segment that overran the budget
+                # on-loop cannot land its EXECUTE late.
+                result = self._timeout_fallback(
+                    req, list(result.trace), flat_state)
             result = self._authorize_final(req, result, flat_state)
             result.metadata["llm_calls"] = budget.used if budget else 0
             sealed = self._seal_result(result, flat_state, env_info, notes, reset_reason)
@@ -1017,6 +1049,44 @@ class Engine:
             raise asyncio.TimeoutError()
         return result
 
+    def _timeout_fallback(self, req, trace, flat_state):
+        """Deadline expiry result: never execute a late verdict."""
+        trace.append(TraceStep(
+            "timeout", "deadline exceeded -> fallback "
+            "(late result discarded)"))
+        return build_result(
+            spec=None, confidence=0.0,
+            action=self.policy.fallback_action,
+            candidates=[], slots={}, missing=[], question=None,
+            source="timeout", trace=trace,
+            prior_state=flat_state, clarify_text=req.text)
+
+    async def _offload_terminal(self, call, trace, deadline,
+                                grace: bool = False):
+        """Run a sync terminal segment (calibrator / fill_slots /
+        finalize -- plugin code included) off-loop under the turn
+        deadline. Returns (timed_out, value); on timeout the
+        worker's late result is discarded by the caller, never
+        executed. Trace is copied in/out so a discarded worker
+        cannot mutate the live trace."""
+        local = list(trace)
+        if grace and deadline is not None:
+            # Deterministic degrade/finalize after a backend
+            # timeout gets a small bounded grace so rule
+            # candidates survive as clarify; the recognize_async
+            # belt still discards any EXECUTE past the deadline.
+            deadline = max(
+                deadline,
+                asyncio.get_running_loop().time() + 0.1)
+        try:
+            value = await self._await_deadline(
+                offload_sync(call, local, allow_cancelled=grace),
+                deadline)
+        except asyncio.TimeoutError:
+            return True, None
+        trace[:] = local
+        return False, value
+
     async def _step0_context_async(
         self, req: RecognitionRequest, flat_state: dict[str, Any],
         deadline: Optional[float],
@@ -1050,7 +1120,30 @@ class Engine:
                 backend = await self._await_deadline(coro, deadline)
             except Exception:
                 backend = ({}, {})
-        return self._context.finish_slot_fill(req, pending, backend)
+        finish_deadline = deadline
+        if finish_deadline is not None:
+            # Fill may have timed out (backend discarded); the
+            # deterministic finish still runs in bounded grace
+            # to clarify with known slots. EXECUTE past the
+            # original deadline is discarded by the caller belt.
+            finish_deadline = max(
+                finish_deadline,
+                asyncio.get_running_loop().time() + 0.1)
+        try:
+            return await self._await_deadline(
+                offload_sync(self._context.finish_slot_fill,
+                             req, pending, backend,
+                             allow_cancelled=True),
+                finish_deadline)
+        except asyncio.TimeoutError:
+            return build_result(
+                spec=None, confidence=0.0,
+                action=self.policy.fallback_action,
+                candidates=[], slots={}, missing=[], question=None,
+                source="context",
+                trace=[TraceStep(
+                    "context", "timeout -> fallback (state preserved)")],
+                prior_state=flat_state, clarify_text=req.text)
 
     async def _step1_fast_path_async(
         self, req: RecognitionRequest, trace: list[TraceStep],
@@ -1882,13 +1975,25 @@ class Engine:
 
         trace: list[TraceStep] = []
         fast_stage = await self._step1_fast_path_async(req, trace, deadline)
-        terminal = self._fast_terminal(req, fast_stage, trace)
+        # Terminal sync segments run plugin code (accepts /
+        # calibrator / fill_slots): offload under the deadline,
+        # a late EXECUTE is discarded, never landed.
+        timed_out, terminal = await self._offload_terminal(
+            lambda tr: self._fast_terminal(req, fast_stage, tr),
+            trace, deadline)
+        if timed_out:
+            return self._timeout_fallback(req, trace, flat_state)
         if terminal is not None:
             return terminal
 
         coarse_stage = await self._step2_coarse_async(req, trace, deadline)
-        restrict, terminal = self._pre_backend(
-            req, flat_state, fast_stage, coarse_stage, trace)
+        timed_out, pre = await self._offload_terminal(
+            lambda tr: self._pre_backend(
+                req, flat_state, fast_stage, coarse_stage, tr),
+            trace, deadline)
+        if timed_out:
+            return self._timeout_fallback(req, trace, flat_state)
+        restrict, terminal = pre
         if terminal is not None:
             return terminal
 
@@ -1903,12 +2008,23 @@ class Engine:
         except Exception as exc:
             reason = "timeout" if isinstance(exc, asyncio.TimeoutError) else f"error ({type(exc).__name__})"
             trace.append(TraceStep("llm", f"{reason} -> fallback", (time.perf_counter() - t0) * 1000))
-            return self._backend_error_result(
-                req, coarse_stage, fast_stage, trace)
+            # Late backend result discarded; degrade to rule/
+            # coarse candidates capped at clarify (never execute).
+            timed_out, terminal = await self._offload_terminal(
+                lambda tr: self._backend_error_result(
+                    req, coarse_stage, fast_stage, tr),
+                trace, deadline, grace=True)
+            if timed_out:
+                return self._timeout_fallback(req, trace, flat_state)
+            return terminal
 
         ms = (time.perf_counter() - t0) * 1000
-        terminal = self._llm_stage_gate(
-            req, llm_stage, coarse_stage, fast_stage, trace, ms)
+        timed_out, terminal = await self._offload_terminal(
+            lambda tr: self._llm_stage_gate(
+                req, llm_stage, coarse_stage, fast_stage, tr, ms),
+            trace, deadline)
+        if timed_out:
+            return self._timeout_fallback(req, trace, flat_state)
         if terminal is not None:
             return terminal
         top_l = llm_stage.top()
@@ -1931,13 +2047,32 @@ class Engine:
                 except Exception as exc:
                     reason = "timeout" if isinstance(exc, asyncio.TimeoutError) else f"error ({type(exc).__name__})"
                     trace.append(TraceStep("expand", f"{reason} -> fallback"))
-                    return self._finalize_backend_stage(req, StageResult(), "llm", trace)
+                    timed_out, terminal = await self._offload_terminal(
+                        lambda tr: self._finalize_backend_stage(
+                            req, StageResult(), "llm", tr),
+                        trace, deadline, grace=True)
+                    if timed_out:
+                        return self._timeout_fallback(
+                            req, trace, flat_state)
+                    return terminal
                 trace.extend(llm_stage.trace)
                 # The first pass rejected the shortlist. Empty expansion results
                 # (including handled backend errors) must not revive it.
                 if not llm_stage.candidates:
                     trace.append(TraceStep("expand", "empty result -> fallback"))
-                    return self._finalize_backend_stage(req, StageResult(), "llm", trace)
+                    timed_out, terminal = await self._offload_terminal(
+                        lambda tr: self._finalize_backend_stage(
+                            req, StageResult(), "llm", tr),
+                        trace, deadline, grace=True)
+                    if timed_out:
+                        return self._timeout_fallback(
+                            req, trace, flat_state)
+                    return terminal
 
-        return self._finalize_llm_stage(
-            req, llm_stage, coarse_stage, trace, restrict)
+        timed_out, terminal = await self._offload_terminal(
+            lambda tr: self._finalize_llm_stage(
+                req, llm_stage, coarse_stage, tr, restrict),
+            trace, deadline)
+        if timed_out:
+            return self._timeout_fallback(req, trace, flat_state)
+        return terminal

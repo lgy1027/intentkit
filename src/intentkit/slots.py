@@ -377,16 +377,53 @@ def _repeat_body_dangerous(seq: Any) -> bool:
     return False
 
 
+def _repeat_atom(op: Any, arg: Any):
+    """(min, max, body) if the node is a repeat, unwrapping
+    singleton groups: (a*)(a*) is a*a* in a trench coat -- the
+    grouped-repeat bypass (audit 高14)."""
+    name = _op_name(op)
+    if name in _REPEAT_OPS:
+        return arg
+    if name in ("SUBPATTERN", "ATOMIC_GROUP") \
+            and len(arg[-1]) == 1:
+        inner_op, inner_arg = arg[-1][0]
+        return _repeat_atom(inner_op, inner_arg)
+    return None
+
+
 def _seq_redos_risk(seq: Any) -> bool:
     nodes = list(seq)
-    for (op, arg), (next_op, next_arg) in zip(nodes, nodes[1:]):
-        if _op_name(op) in _REPEAT_OPS and _op_name(next_op) in _REPEAT_OPS \
-                and arg[0] != arg[1] and next_arg[0] != next_arg[1] \
-                and arg[1] > 1 and next_arg[1] > 1 and any(
-                    _first_overlap(x, y)
-                    for x in _first_node(op, arg)
-                    for y in _first_node(next_op, next_arg)):
-            return True  # adjacent overlapping repeats: a*a*, .*.*
+    # Overlapping non-exact repeats separated only by nullable
+    # nodes partition the same run combinatorially: a*a*,
+    # (a*)(a*), (a*)(b*)(a*). A mandatory separator anchors the
+    # boundary ((\d+)-(\d+) stays legal).
+    atoms = [_repeat_atom(op, arg) for op, arg in nodes]
+
+    def _overlaps(i: int, j: int) -> bool:
+        return any(_first_overlap(x, y)
+                   for x in _first_node(*nodes[i])
+                   for y in _first_node(*nodes[j]))
+
+    def _live(atom) -> bool:
+        return atom is not None and atom[0] != atom[1] \
+            and atom[1] > 1
+
+    # Adjacent overlapping pair: a*a*, (a*)(a*). Two repeats
+    # split by a nullable disjoint separator (\d+\s*\d+) are
+    # only quadratic and stay legal; three or more overlapping
+    # repeats in one nullable-separated run ((a*)x8) partition
+    # combinatorially and are rejected.
+    run: list[int] = []
+    for i, atom in enumerate(atoms):
+        if _live(atom):
+            if run and i == run[-1] + 1 and _overlaps(run[-1], i):
+                return True
+            run.append(i)
+            cluster = [k for k in run if _overlaps(k, i)]
+            if len(cluster) >= 3:
+                return True
+        if not _live(atom) and not _nullable_node(*nodes[i]):
+            run = []
     for op, arg in nodes:
         name = _op_name(op)
         if name in _REPEAT_OPS and arg[1] > 1 \
@@ -423,6 +460,11 @@ def check_pattern(pattern: str, owner: str) -> None:
     the owning intent/slot so a bad pattern fails fast, not per-request."""
     if not isinstance(pattern, str) or not pattern:
         raise ValueError(f"{owner}: pattern must be a non-empty string")
+    if len(pattern) > 1000:
+        # Runtime budget: taxonomy patterns are slot shapes, not
+        # documents; a 200k-char pattern costs ~1s just to check.
+        raise ValueError(
+            f"{owner}: pattern too long ({len(pattern)} > 1000 chars)")
     try:
         compile_pattern(pattern)
     except re.error as exc:

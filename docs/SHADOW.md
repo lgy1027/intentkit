@@ -144,7 +144,13 @@ engine = Engine(taxonomy, log_sink=AsyncJsonlLogSink("logs.jsonl"),
   detail、feedback note 都过掩码（trace 里可能引槽位原值）。
 - 姓名、地址等自由文本标识正则认不出，流量里有就由宿主
   包一层扩展；不要因为认不全就裸奔。
-- `session_id` 只放不透明轮换 id，不放真实用户 id。
+- `session_id` 只放不透明轮换 id，不放真实用户 id；设了
+  `mask_fn` 时日志里只落稳定哈希（`sess:<hash>`，离线仍可
+  串联同一会话，原 id 不可恢复）。数值型槽位（int 手机号
+  等）同样过 mask，短数量保持数值；router `error` 过 mask。
+- 回流 merge 是 provenance 白名单：带 `_shadow`/`_feedback`
+  的行只有 `needs_review=false` 且 `split` 缺省/`dev` 才进
+  dev，locked 任何拼写、未标注、畸形 provenance 一律 skipped。
 - 两条影响线分开看：**工具命中**（intent/action）靠关键词，
   打码基本不伤；**槽位完整性**会被长数字打码伤到——占位符
   只能证明「这个槽位出现过」，原值不可恢复，这类行可标

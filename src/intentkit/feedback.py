@@ -18,6 +18,7 @@ signature (``_sig``) is never logged.
 from __future__ import annotations
 
 import contextvars
+import hashlib
 import json
 import logging
 import os
@@ -186,8 +187,9 @@ _MASK_PATTERNS = (
     # short codes like flight CA1832 survive
     (re.compile(r"(?<![A-Za-z0-9])[A-Za-z]{1,4}[-_]?\d{6,}"
                 r"(?![A-Za-z0-9])"), "[id]"),
-    # grouped long number (bank card written 6222 0212 3456 7890)
-    (re.compile(r"(?<!\d)\d{4}(?:[ -]\d{4}){2,3}(?!\d)"),
+    # grouped long number (bank card 6222 0212 3456 7890,
+    # dotted 6222.0212.3456.7890)
+    (re.compile(r"(?<!\d)\d{4}(?:[ .-]\d{4}){2,3}(?!\d)"),
      "[number]"),
     # any remaining long digit run (bank card, landline, long
     # account/amount): >=7 contiguous digits. Short numbers --
@@ -240,9 +242,33 @@ def _json_safe(value: Any) -> Any:
         return repr(value)
 
 
+def _mask_session_id(session_id: Any,
+                     mask_fn: Optional[MaskFn]) -> str:
+    """Session ids correlate offline sequences but are identity:
+    with a mask set, log a stable hash (correlation preserved,
+    raw id unrecoverable); without, keep the host's value."""
+    raw = str(session_id)
+    if mask_fn is None:
+        return raw
+    digest = hashlib.sha256(raw.encode("utf-8")).hexdigest()
+    return f"sess:{digest[:16]}"
+
+
 def _mask_value(value: Any, mask_fn: Optional[MaskFn]) -> Any:
     if mask_fn is None:
         return value
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        # Numeric slots (phone as int, long id) bypassed the
+        # string mask entirely. Run the mask over the decimal
+        # form; unchanged short quantities stay numeric for
+        # slot annotation, masked ones become the placeholder.
+        try:
+            masked = mask_fn(repr(value))
+        except Exception:
+            return "[mask-error]"
+        return value if masked == repr(value) else masked
     if isinstance(value, str):
         try:
             return mask_fn(value)
@@ -377,7 +403,8 @@ def build_log_entry(
     # fallback-then-restate sequences; only carried when the caller
     # put it in metadata (we never invent identity).
     if isinstance(metadata, dict) and metadata.get("session_id") is not None:
-        entry["session_id"] = str(metadata["session_id"])
+        entry["session_id"] = _mask_session_id(
+            metadata["session_id"], mask_fn)
     return entry
 
 
@@ -477,9 +504,9 @@ def build_router_log_entry(
         "outcome": None,
     }
     if session_id is not None:
-        entry["session_id"] = str(session_id)
+        entry["session_id"] = _mask_session_id(session_id, mask_fn)
     if error:
-        entry["error"] = error
+        entry["error"] = _mask_value(error, mask_fn)
     return entry
 
 

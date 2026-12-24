@@ -75,12 +75,14 @@ def _reset_turn_async(tokens) -> None:
     _SYNC_EXECUTOR.reset(tokens[1])
 
 
-async def offload_sync(fn, *args):
+async def offload_sync(fn, *args, allow_cancelled: bool = False):
     """Run sync ``fn`` on the turn's bounded pool (engine-installed)
     or the default executor outside a turn. Queued work whose turn
-    already timed out is skipped, never run late."""
+    already timed out is skipped, never run late -- unless
+    ``allow_cancelled`` (the deterministic degrade/finalize that
+    runs *because* the backend timed out, in bounded grace)."""
     def guarded():
-        if cancel_requested():
+        if cancel_requested() and not allow_cancelled:
             return None
         return fn(*args)
     ctx = contextvars.copy_context()

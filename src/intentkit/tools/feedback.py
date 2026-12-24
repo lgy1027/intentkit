@@ -400,6 +400,21 @@ class MergeReport:
                 "total": self.total, "skipped": self.skipped}
 
 
+def _merge_provenance_ok(row: dict) -> bool:
+    """Whitelist: provenance present => labeled dev only."""
+    for key in ("_shadow", "_feedback"):
+        if key not in row or row[key] is None:
+            continue
+        prov = row[key]
+        if not isinstance(prov, dict):
+            return False
+        if prov.get("needs_review"):
+            return False
+        if prov.get("split") not in (None, "dev"):
+            return False
+    return True
+
+
 def merge_into_dataset(
     rows: Union[Iterable[dict], str, Path],
     dataset_path: Union[str, Path],
@@ -408,11 +423,17 @@ def merge_into_dataset(
     dataset (JSONL), deduped on normalized text + gold intent +
     state. ``_feedback``/``_shadow`` provenance is stripped;
     only dataset fields survive. Creates the dataset file if
-    absent. Shadow-sampled rows are guarded: still-unlabeled
-    (``_shadow.needs_review``) and ``locked_candidate`` rows are
-    skipped and counted, never merged into a dev dataset --
-    merging a locked candidate into dev is exactly how a
-    locked set gets contaminated (docs/SHADOW.md 回流）."""
+    absent. Provenance is a whitelist, fail-closed: a row
+    carrying ``_shadow``/``_feedback`` merges only when every
+    provenance block is a dict with ``needs_review`` falsy and
+    ``split`` absent or ``"dev"``. Locked variants
+    (``locked_candidate`` / ``locked-candidate`` / ``new_locked``
+    / ``shadow_only`` / anything unrecognized), unlabeled rows
+    and malformed provenance are skipped and counted, never
+    merged into a dev dataset -- merging a locked candidate
+    into dev is exactly how a locked set gets contaminated
+    (docs/SHADOW.md 回流）. Rows with no provenance (plain
+    human-labeled) merge as before."""
     if isinstance(rows, (str, Path)):
         rows = load_dataset(rows)
     dataset_path = Path(dataset_path)
@@ -423,11 +444,7 @@ def merge_into_dataset(
     for row in rows:
         if not isinstance(row, dict) or not row.get("text"):
             continue
-        shadow = row.get("_shadow")
-        if not isinstance(shadow, dict):
-            shadow = {}
-        if shadow.get("needs_review") \
-                or shadow.get("split") in _LOCKED_SPLITS:
+        if not _merge_provenance_ok(row):
             report.skipped += 1
             continue
         clean = _clean_example(row)
@@ -749,10 +766,12 @@ def reflux_errors(
 # ----------------------------------------------------------------------
 
 def _locked_provenance(row: dict) -> bool:
+    # Whitelist, same as merge: any split other than absent/dev
+    # (locked-candidate spellings included) is locked provenance.
     for key in ("_shadow", "_feedback"):
         prov = row.get(key)
         if isinstance(prov, dict) \
-                and prov.get("split") in _LOCKED_SPLITS:
+                and prov.get("split") not in (None, "dev"):
             return True
     return False
 

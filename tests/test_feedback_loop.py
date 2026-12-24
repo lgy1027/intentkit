@@ -286,6 +286,9 @@ class AnnotationMergeTests(unittest.TestCase):
             for row in rows:
                 if row["text"].startswith("今天股票"):
                     row["intent"] = None
+                # Human labeled: flip needs_review or merge
+                # whitelist refuses the row (shadow/DoS group).
+                row["_feedback"]["needs_review"] = False
             dataset = Path(tmp) / "dataset.jsonl"
             dataset.write_text(
                 json.dumps({"text": "播报新闻", "intent": "play_news"},
@@ -379,6 +382,8 @@ class JsonlSinkAndLoopTests(unittest.TestCase):
         suspects = find_suspects(entries)
         self.assertEqual(len(suspects), 1)
         rows = annotation_rows(suspects)
+        for row in rows:  # human confirmed the gold
+            row["_feedback"]["needs_review"] = False
         before = [{"text": "播报新闻", "intent": "play_news"}]
         with tempfile.TemporaryDirectory() as tmp:
             dataset = Path(tmp) / "dataset.jsonl"

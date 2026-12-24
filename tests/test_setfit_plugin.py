@@ -229,7 +229,9 @@ class TestRefluxHook(unittest.TestCase):
         (entry,) = entries
         self.assertEqual(entry["kind"], "router_decision")
         self.assertEqual(entry["text"], "[masked]")
-        self.assertEqual(entry["session_id"], "s1")
+        # mask set: session id logged as stable hash only
+        self.assertTrue(entry["session_id"].startswith("sess:"))
+        self.assertNotIn("s1", entry["session_id"].split(":", 1)[1][:2])
         self.assertEqual(entry["top1"], "intent_1")
         self.assertTrue(entry["hash_match"])
         self.assertIsNone(entry["final_intent"])
