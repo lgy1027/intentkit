@@ -13,7 +13,7 @@
 
 ### Per-scenario pipeline split (breaking)
 
-- **Slotted tools are decided by the LLM.** A rule hit or coarse `direct_hit` on a tool with any slots (strong-format included) is now only a nomination guaranteed a Top-K seat; the backend decides the tool and extracts parameters in one call. No-slot tools still execute directly with zero LLM. Expect LLM calls/turn to rise on parameterized traffic that previously direct-hit.
+- **Slotted tools are decided by the LLM.** A rule hit or coarse `direct_hit` on a tool with required slots (strong-format included) is now only a nomination guaranteed a Top-K seat; the backend decides the tool and extracts parameters in one call. Tools with no required slots (all-optional included) still execute directly with zero LLM, unless the user stated an optional value this turn. Sufficiency: `SlotSpec.requires_any_of` companions must be present or the turn clarifies. Expect LLM calls/turn to rise on parameterized traffic that previously direct-hit.
 - **No-backend degrade is a real degrade.** With no recognizer configured, a semantic slot bound by rules alone clarifies (nomination) instead of executing; strong-format slots may still execute. Pure-rule hosts relying on semantic-slot direct execution must configure a backend or declare the slot `extraction_kind="strong"` where that is honest.
 
 ### Security defaults (breaking)
@@ -65,3 +65,5 @@ Also removed:
 ## Behavioral Notes
 - **6-step cascade**: `Step 0 context` → `Step 1 RuleRecognizer` → `Step 2 coarse_retriever` (with rule keyword boost into the candidate pool) → `Step 3 fixed-tool slot extraction` → `Step 4 LLM fallback` (passing `restrict_to` subset guidance + `none_of_above` expansion) → `Step 5 DecisionPolicy gate + state seal`.
 - **Multi-intent / compound orchestration**: Left to the host agent.
+
+- Schema hash now covers enum aliases and `requires_any_of`; existing session states invalidate and reset on upgrade. Illegal slot defaults fail at load.

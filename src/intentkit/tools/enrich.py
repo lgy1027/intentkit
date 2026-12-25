@@ -1452,7 +1452,9 @@ def _sync_structure(
         for slot in spec.slots:
             old = old_slots.get(slot.name)
             if old is not None:
-                slot.pattern = old.pattern
+                # New schema constraint wins; old (enrich) pattern
+                # only fills when new schema declares none.
+                slot.pattern = slot.pattern or old.pattern
                 slot.prompt = old.prompt or slot.prompt
                 slot.display_name = old.display_name
                 # Enrich-generated aliases survive a schema refresh;

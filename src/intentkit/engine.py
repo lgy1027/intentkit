@@ -142,7 +142,20 @@ def _optional_filled(spec, text, now) -> bool:
     if not optional:
         return False
     det = extract_slots_detailed(spec, text, now)
-    return any(s.name in det for s in optional)
+    if any(s.name in det for s in optional):
+        return True
+    # Semantic optional slot + residual text beyond the trigger:
+    # rule extraction cannot prove the user stated no value
+    # ("看科技新闻" topic=科技), so do not direct-execute and
+    # silently drop it. Exact trigger-only text may direct.
+    if any(s.free_text and not s.pattern for s in optional):
+        stripped = text.strip()
+        triggers = {t.strip() for t in
+                    list(spec.examples or []) + list(spec.keywords or [])
+                    if isinstance(t, str) and t.strip()}
+        if stripped not in triggers:
+            return True
+    return False
 
 class NamespaceNotFoundError(KeyError):
     """Raised when recognize/reload/drop names an unregistered namespace."""
@@ -541,13 +554,24 @@ class Engine:
                     for spec in uncached_specs:
                         new_keys[spec.name] = enrich_cache_key(
                             schemas[spec.name], enrich_prompt_version)
+            elif taxonomy is None:
+                # Feedback-only reload: base is prev base, so the
+                # enrich layer must be reapplied or recognition
+                # material silently vanishes. Artifacts/keys carry.
+                for spec in merged.all():
+                    if spec.name in prev.enrich_artifacts:
+                        apply_enrich_artifact(
+                            spec, prev.enrich_artifacts[spec.name])
+                new_keys = dict(prev.enrich_keys)
             else:
-                # Taxonomy/feedback reloads rebuild artifacts from
-                # non-tool material; old fingerprints no longer
-                # describe them, so they are invalidated rather
-                # than carried.
                 new_keys = {}
 
+            # Capture enrich artifacts BEFORE feedback merge so
+            # feedback examples never enter the enrich cache.
+            from .snapshot import extract_enrich_artifact
+            pre_feedback_artifacts = {
+                spec.name: extract_enrich_artifact(spec)
+                for spec in merged.all()}
             if fb:
                 for intent_name, ex_list in fb.items():
                     spec = merged.get(intent_name)
@@ -558,10 +582,15 @@ class Engine:
                         if ex not in existing:
                             spec.examples.append(ex)
                             existing.add(ex)
+            prev_names = {spec.name for spec in prev.taxonomy.all()}
             cand = build_snapshot(
                 self._namespace, self._next_version, base, merged,
                 tool_schemas=schemas, feedback_examples=fb,
                 enrich_keys=new_keys,
+                enrich_artifacts=pre_feedback_artifacts,
+                new_intents=tuple(sorted(
+                    spec.name for spec in merged.all()
+                    if spec.name not in prev_names)),
             )
             self._next_version += 1
             self._install_snapshot(cand)
@@ -1412,6 +1441,14 @@ class Engine:
                         "step2",
                         f"degraded no-backend: coarse direct "
                         f"{spec.name} rule-extract path"))
+                if spec.name in self._snapshot.new_intents:
+                    # Uncalibrated new tool: no direct execution
+                    # until calibration evidence exists.
+                    keep_review = True
+                    trace.append(TraceStep(
+                        "step2",
+                        f"coarse direct {spec.name} blocked: "
+                        "new intent uncalibrated -> llm decides"))
                 if spec.risk == "high" and not keep_review:
                     if any(ch in req.text for ch in ("吗", "呢", "？", "?")):
                         keep_review = True
@@ -2008,6 +2045,13 @@ class Engine:
             top = fast_stage.top()
             spec = self.taxonomy.get(top.intent) if top else None
             if spec is not None and req.allows(spec.name):
+                if (spec.name in self._snapshot.new_intents
+                        and self.recognizer is not None):
+                    trace.append(TraceStep(
+                        "rule",
+                        f"rule nominate {spec.name} "
+                        "(new intent uncalibrated -> llm decides)"))
+                    return None, spec.name
                 if (self.recognizer is not None and (_needs_params(spec)
                         or _optional_filled(spec, req.text, self.now_fn()))):
                     trace.append(TraceStep(

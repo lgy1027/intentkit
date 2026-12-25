@@ -1133,7 +1133,9 @@ def validate_slots(spec: IntentSpec, slots: dict[str, Any]) -> dict[str, Any]:
                 code = slot.canonical_choice(slot.default)
                 if code is not None:
                     clean[slot.name] = code
-            elif is_scalar(slot.default):
+            elif is_scalar(slot.default) and _constraint_ok(
+                    slot, slot.default.strip()
+                    if isinstance(slot.default, str) else slot.default):
                 clean[slot.name] = slot.default
     return clean
 
@@ -1225,6 +1227,10 @@ def missing_required(spec: IntentSpec, slots: dict[str, Any]) -> list[str]:
                 and v.strip() in triggers
                 and s.name not in missing):
             missing.append(s.name)
+            # Remove the thin value: clarify state must not carry
+            # a filled awaiting_slot, or the refill reply is
+            # rejected as invalid pending slot.
+            del slots[s.name]
     return missing
 
 

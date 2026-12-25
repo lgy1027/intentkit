@@ -83,14 +83,35 @@ def _validate_slot(spec: IntentSpec, slot: SlotSpec) -> None:
             isinstance(c, str) and c for c in slot.choices
         ):
             raise ValueError(f"{owner}: choices must be a list of non-empty strings")
+    if slot.default is not None:
+        # Fail fast on illegal defaults (Codex P2): a default that
+        # violates its own constraints must not load, let alone
+        # execute via default fill.
+        d = slot.default
+        if slot.choices and slot.canonical_choice(d) is None:
+            raise ValueError(f"{owner}: default {d!r} not in choices")
+        if isinstance(d, (int, float)) and not isinstance(d, bool):
+            if slot.minimum is not None and d < slot.minimum:
+                raise ValueError(f"{owner}: default below minimum")
+            if slot.maximum is not None and d > slot.maximum:
+                raise ValueError(f"{owner}: default above maximum")
+        if isinstance(d, str):
+            if slot.min_length is not None and len(d) < slot.min_length:
+                raise ValueError(f"{owner}: default shorter than min_length")
+            if slot.max_length is not None and len(d) > slot.max_length:
+                raise ValueError(f"{owner}: default longer than max_length")
     if slot.prompt is not None and not isinstance(slot.prompt, str):
         raise ValueError(f"{owner}: prompt must be a string or null")
     aliases = slot.choice_aliases
     if aliases is None:
         slot.choice_aliases = {}
         aliases = slot.choice_aliases
-    if not isinstance(aliases, dict):
+    if not hasattr(aliases, "items"):
         raise ValueError(f"{owner}: choice_aliases must be an object")
+    if not isinstance(aliases, dict):
+        slot.choice_aliases = {
+            code: list(surfaces) for code, surfaces in aliases.items()}
+        aliases = slot.choice_aliases
     seen_alias: dict[str, str] = {}
     for code, surfaces in aliases.items():
         if not slot.choices or code not in slot.choices:
@@ -171,6 +192,21 @@ class Taxonomy:
         slot_names = [s.name for s in spec.slots]
         if len(set(slot_names)) != len(slot_names):
             raise ValueError(f"intent {spec.name}: duplicate slot names")
+        for slot in spec.slots:
+            companions = slot.requires_any_of
+            if isinstance(companions, tuple):
+                companions = list(companions)
+                slot.requires_any_of = companions
+            if not isinstance(companions, list) or not all(
+                    isinstance(c, str) and c for c in companions):
+                raise ValueError(
+                    f"intent {spec.name} slot {slot.name}: "
+                    "requires_any_of must be a list of slot names")
+            for c in companions:
+                if c == slot.name or c not in slot_names:
+                    raise ValueError(
+                        f"intent {spec.name} slot {slot.name}: "
+                        f"requires_any_of {c!r} is not another slot")
         if spec.tool is not None and not isinstance(spec.tool, str):
             raise ValueError(f"intent {spec.name}: tool must be a string or null")
         if spec.group is not None and (
@@ -190,6 +226,8 @@ class Taxonomy:
                 spec.rule_fast_path)
         except ValueError as exc:
             raise ValueError(f"intent {spec.name}: {exc}") from exc
+        if hasattr(spec.metadata, "items") and not isinstance(spec.metadata, dict):
+            spec.metadata = dict(spec.metadata)
         if not isinstance(spec.metadata, dict):
             raise ValueError(f"intent {spec.name}: metadata must be an object")
         self._intents[spec.name] = spec

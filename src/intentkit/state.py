@@ -361,7 +361,7 @@ def schema_hash(taxonomy: Any) -> str:
                 bool(slot.soft_required),
                 sorted(slot.choices) if slot.choices else None,
                 sorted((k, sorted(v)) for k, v in aliases.items())
-                if isinstance(aliases, dict) and aliases else None,
+                if hasattr(aliases, "items") and aliases else None,
                 getattr(slot, "pattern", None),
                 getattr(slot, "default", None)
                 if isinstance(getattr(slot, "default", None),
@@ -372,6 +372,8 @@ def schema_hash(taxonomy: Any) -> str:
             ]
             if getattr(slot, "extraction_kind", None) is not None:
                 entry.append(slot.extraction_kind)
+            if getattr(slot, "requires_any_of", None):
+                entry.append(sorted(slot.requires_any_of))
             constraints = [
                 getattr(slot, key, None)
                 for key in ("minimum", "maximum", "min_length", "max_length")

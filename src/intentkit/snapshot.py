@@ -156,6 +156,7 @@ def _freeze_taxonomy(taxonomy: Taxonomy) -> Taxonomy:
         for slot in spec.slots:
             if slot.choices is not None:
                 slot.choices = tuple(slot.choices)  # type: ignore[assignment]
+            slot.requires_any_of = tuple(slot.requires_any_of or ())  # type: ignore[assignment]
             slot.choice_aliases = MappingProxyType({
                 code: tuple(surfaces)
                 for code, surfaces in (slot.choice_aliases or {}).items()
@@ -166,39 +167,12 @@ def _freeze_taxonomy(taxonomy: Taxonomy) -> Taxonomy:
 
 
 def thaw_taxonomy(taxonomy: Taxonomy) -> Taxonomy:
-    """Mutable deep copy of a (possibly frozen) taxonomy: tuples
-    back to lists, mapping proxies back to dicts. Reload merges
-    onto a thawed base; the published snapshot stays frozen."""
-    specs = []
-    for spec in taxonomy.all():
-        slots = [SlotSpec(
-            name=s.name, description=s.description,
-            display_name=s.display_name, required=s.required,
-            soft_required=s.soft_required,
-            default=copy.deepcopy(s.default),
-            allow_default=s.allow_default, type=s.type,
-            pattern=s.pattern,
-            choices=list(s.choices) if s.choices is not None else None,
-            choice_aliases={
-                code: list(surfaces)
-                for code, surfaces in (s.choice_aliases or {}).items()},
-            free_text=s.free_text, prompt=s.prompt,
-            minimum=s.minimum, maximum=s.maximum,
-            min_length=s.min_length, max_length=s.max_length,
-            inheritable=s.inheritable, unit=s.unit,
-            extraction_kind=s.extraction_kind)
-            for s in spec.slots]
-        specs.append(IntentSpec(
-            name=spec.name, description=spec.description,
-            display_name=spec.display_name,
-            examples=list(spec.examples),
-            keywords=list(spec.keywords),
-            patterns=list(spec.patterns), slots=slots,
-            risk=spec.risk, tool=spec.tool,
-            rule_fast_path=spec.rule_fast_path, group=spec.group,
-            metadata=copy.deepcopy(dict(spec.metadata))))
-    return Taxonomy(
-        specs, name=taxonomy.name, version=taxonomy.version)
+    """Mutable copy of a (possibly frozen) taxonomy via the
+    to_dict/from_dict round-trip: generic over dataclass fields
+    so a newly added SlotSpec field can never be silently
+    dropped by a hand-written field list again
+    (requires_any_of, 2026-12-25)."""
+    return Taxonomy.from_dict(taxonomy.to_dict())
 
 
 @dataclass(frozen=True)
@@ -280,6 +254,8 @@ def build_snapshot(
     tool_schemas: Optional[Mapping[str, Any]] = None,
     feedback_examples: Optional[Mapping[str, Any]] = None,
     enrich_keys: Optional[Mapping[str, str]] = None,
+    enrich_artifacts: Optional[Mapping[str, Any]] = None,
+    new_intents: tuple[str, ...] = (),
 ) -> NamespaceSnapshot:
     """Validate + freeze a merged candidate into a snapshot.
 
@@ -309,9 +285,17 @@ def build_snapshot(
             f"candidate registry for namespace {namespace!r} "
             f"failed validation: {type(exc).__name__}: {exc}") from exc
     frozen = _freeze_taxonomy(checked)
+    # Artifacts must describe the enrich layer only, never the
+    # feedback-merged taxonomy: extracting here would bake
+    # feedback examples into the enrich cache and make feedback
+    # withdrawal ineffective. Caller passes pre-feedback artifacts.
+    if enrich_artifacts is None:
+        enrich_artifacts = {
+            spec.name: extract_enrich_artifact(spec)
+            for spec in checked.all()}
     artifacts = {
-        spec.name: MappingProxyType(extract_enrich_artifact(spec))
-        for spec in checked.all()}
+        name: MappingProxyType(copy.deepcopy(dict(artifact)))
+        for name, artifact in enrich_artifacts.items()}
     feedback = {
         name: tuple(examples)
         for name, examples in (feedback_examples or {}).items()}
@@ -327,4 +311,5 @@ def build_snapshot(
         tool_schemas=MappingProxyType(
             copy.deepcopy(dict(tool_schemas or {}))),
         feedback_examples=MappingProxyType(feedback),
+        new_intents=tuple(new_intents),
     )
