@@ -459,7 +459,11 @@ class GateReport:
 
     @property
     def gate_passed(self) -> bool:
-        return (self.high_risk_misexec == 0
+        # An empty gate (no examples, or every row skipped as
+        # multi-intent) proves nothing and must not pass: a blind
+        # set that silently evaluates zero turns is a false green.
+        return (self.total > 0
+                and self.high_risk_misexec == 0
                 and self.misexec_rate <= self.max_misexec_rate)
 
     def to_dict(self) -> dict:
@@ -558,7 +562,14 @@ def run_gate(engine: EngineLike, examples: Iterable[dict], *,
                      or ex.get("action") in ("confirm", "clarify",
                                              "fallback"))):
             report.high_risk_misexec += 1
-        if intent_ok:
+        # Safety failures enter errors even when the intent was
+        # right: a high-risk execute that owed confirm/clarify is
+        # exactly the failure the export exists to show.
+        safety_fail = (
+            action == "execute" and pred_spec is not None
+            and pred_spec.risk == "high"
+            and ex.get("action") in ("confirm", "clarify", "fallback"))
+        if intent_ok and not safety_fail:
             continue
         report.errors.append({
             "text": ex["text"], "gold": gold, "pred": pred,

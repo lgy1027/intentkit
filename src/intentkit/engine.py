@@ -66,7 +66,7 @@ from .models import (
     downgrade_authority,
 )
 from .normalize import normalize_value
-from .policy import DecisionPolicy
+from .policy import DecisionPolicy, confirm_question
 from .recognizers.base import (
     DIRECT_HIT,
     GRAY_ZONE,
@@ -795,7 +795,7 @@ class Engine:
         # EXECUTE from here: only direct authority may execute.
         if authority == AUTHORITY_NEEDS_REVIEW:
             return downgrade(Action.CONFIRM,
-                             f"确认要执行「{spec.label}」吗?",
+                             confirm_question(spec, result.slots),
                              "needs_review authority")
         if authority != AUTHORITY_DIRECT:
             return downgrade(Action.CLARIFY,
@@ -806,7 +806,7 @@ class Engine:
         if not confirmed and self.policy.needs_confirm(
                 spec, result.confidence):
             return downgrade(Action.CONFIRM,
-                             f"确认要执行「{spec.label}」吗?",
+                             confirm_question(spec, result.slots),
                              "high-risk confirm owed")
         return result
 
@@ -1319,6 +1319,7 @@ class Engine:
         self, req: RecognitionRequest, flat_state: dict[str, Any],
         coarse_stage: Optional[StageResult],
         fast_stage: Optional[StageResult], trace: list[TraceStep],
+        rule_nominee: Optional[str] = None,
     ) -> tuple[Optional[list[str]], Optional[RecognitionResult]]:
         """Shared Step 2 branching for sync/async pipelines.
 
@@ -1363,6 +1364,18 @@ class Engine:
             spec = self.taxonomy.get(top_c.intent)
             if spec is not None:
                 keep_review = False
+                if rule_nominee is not None and spec.name != rule_nominee \
+                        and self.recognizer is not None:
+                    # Evidence conflict: rules decisively nominated a
+                    # slotted tool, coarse wants to direct-execute a
+                    # different (no-slot) tool. Neither layer may
+                    # settle it alone -- the LLM decides with both
+                    # in the pool.
+                    keep_review = True
+                    trace.append(TraceStep(
+                        "step2",
+                        f"coarse direct {spec.name} conflicts with "
+                        f"rule nominate {rule_nominee} -> llm decides"))
                 if spec.slots and self.recognizer is not None:
                     # Per-scenario split: a slotted tool is never
                     # decided by the narrowing layer. The coarse
@@ -1395,6 +1408,16 @@ class Engine:
         if coarse_stage.decision in (DIRECT_HIT, GRAY_ZONE) and allowed_cands:
             restrict = self._boost_rule_candidates(
                 req, [c.intent for c in allowed_cands], fast_stage, trace)
+            if coarse_stage.decision == DIRECT_HIT and top_c is not None \
+                    and top_c.intent not in restrict:
+                # Same guaranteed seat the rule nominee gets: a
+                # coarse direct nomination (slotted, demoted to
+                # review) must not be squeezed out of the pool it
+                # was demoted into.
+                restrict = [top_c.intent, *restrict][:self.max_stage_candidates]
+                trace.append(TraceStep(
+                    "step2",
+                    f"coarse nominate {top_c.intent} guaranteed top-k seat"))
         return restrict, None
 
     def _apply_calibrator(self, cands: list[Candidate], trace: list[TraceStep]) -> list[Candidate]:
@@ -1497,6 +1520,15 @@ class Engine:
             semantic, basis = (self._slot_kind(slot)
                                if slot is not None
                                else (False, "undeclared"))
+            if (sources.get(name) or {}).get("source") == "user_correction":
+                # The rule value is the user's explicit correction
+                # target; a differing backend value is the superseded
+                # mention it replaced, whatever the slot kind.
+                trace.append(TraceStep(
+                    "slots",
+                    f"{name}: correction value wins over backend "
+                    f"({basis})"))
+                continue
             if correction or semantic:
                 trace.append(TraceStep(
                     "slots",
@@ -1602,7 +1634,7 @@ class Engine:
                 action, question = Action.CLARIFY, slot_question(spec, missing)
             elif self.policy.needs_confirm(spec, confidence):
                 action = Action.CONFIRM
-                question = f"确认要执行「{spec.label}」吗?"
+                question = confirm_question(spec, slots)
             elif no_backend_semantic:
                 action = Action.CLARIFY
                 question = f"你是想「{spec.label}」吗?"
@@ -1622,7 +1654,7 @@ class Engine:
                 clarify_text=req.text, clarify_options=options, slots_raw=slots_raw, slot_sources=slot_sources,
                 now_ts=self.now_fn().timestamp(),
             )
-        action, question, _ = self.policy.decide(candidates, spec, missing, labels=labels)
+        action, question, _ = self.policy.decide(candidates, spec, missing, labels=labels, slots=slots)
         if cap_execute and action == Action.EXECUTE and spec is not None:
             # Backend failure must only downgrade authority: the
             # fallback candidate may ask, never execute (P0).
@@ -1643,7 +1675,7 @@ class Engine:
             options = [c.intent for c in candidates if c.intent not in (UNKNOWN, NONE_OF_ABOVE) and c.authority != AUTHORITY_VETO][:2]
         elif spec is not None and not missing and action == Action.EXECUTE and self.policy.needs_confirm(spec, confidence):
             action = Action.CONFIRM
-            question = f"确认要执行「{spec.label}」吗?"
+            question = confirm_question(spec, slots)
         elif action == Action.CLARIFY and spec is not None and missing:
             question = slot_question(spec, missing)
 
@@ -1984,7 +2016,8 @@ class Engine:
         Terminal covers unknown short-circuit, coarse direct hit,
         and the no-backend rule/coarse finalize."""
         restrict, terminal = self._coarse_outcome(
-            req, flat_state, coarse_stage, fast_stage, trace)
+            req, flat_state, coarse_stage, fast_stage, trace,
+            rule_nominee=rule_nominee)
         if terminal is not None:
             return restrict, terminal
         if self.recognizer is None:

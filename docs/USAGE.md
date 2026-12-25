@@ -540,7 +540,10 @@ def handle_turn(engine, text, session):
 - **只有 `execute` 能调工具**。`fallback` / `human` 的 result 可能
   带着意图名（如被取消的队列项），不要凭 `result.intent` 执行；
 - clarify / confirm 的话术直接用 `clarify_question`（已用
-  `display_name`），想改措辞可以改，但不要改语义——下一轮框架按
+  `display_name`，confirm 话术已带槽值，如「确认要执行「转账」
+  （收款人：小明，金额：500）吗?」），想改措辞可以改，但不要改
+  语义——**confirm 展示必须带 `result.slots` 的关键槽值**，不许
+  只问「确认执行吗」让用户对看不见的值点头；下一轮框架按
   state 里等的东西解析用户回复；
 - 可选适配器 `intentkit.adapters.Dispatcher` 把意图 → handler 映射
   封装好了（clarify/confirm 走 clarify handler，execute 查表，

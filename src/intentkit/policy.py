@@ -24,6 +24,21 @@ from .models import (
 from .taxonomy import NONE_OF_ABOVE, UNKNOWN
 
 
+def confirm_question(spec: IntentSpec, slots: Optional[dict] = None) -> str:
+    """Confirm question carrying the slot values being confirmed.
+
+    A bare "确认要执行「转账」吗?" asks the user to approve values
+    they cannot see; the display must show what will execute
+    (display_name labels, declared slot order). Hosts may reword
+    but must keep the values (docs/USAGE.md)."""
+    parts = []
+    for slot in spec.slots:
+        if slots and slot.name in slots and slots[slot.name] is not None:
+            parts.append(f"{slot.display_name or slot.name}：{slots[slot.name]}")
+    detail = f"（{'，'.join(parts)}）" if parts else ""
+    return f"确认要执行「{spec.label}」{detail}吗?"
+
+
 @dataclass
 class DecisionPolicy:
     execute_threshold: float = 0.75    # >= -> execute (if slots complete)
@@ -83,6 +98,7 @@ class DecisionPolicy:
         spec: Optional[IntentSpec],
         missing_slots: list[str],
         labels: Optional[dict[str, str]] = None,
+        slots: Optional[dict] = None,
     ) -> tuple[Action, Optional[str], list[str]]:
         """Returns (action, clarify_question, selected_intents).
 
@@ -141,10 +157,10 @@ class DecisionPolicy:
             # nominate_only or unspecified: may only ask.
             return Action.CLARIFY, f"你是想「{label(top.intent)}」吗?", selected
         if top.authority == AUTHORITY_NEEDS_REVIEW:
-            return Action.CONFIRM, f"确认要执行「{spec.label}」吗?", selected
+            return Action.CONFIRM, confirm_question(spec, slots), selected
 
         if self.needs_confirm(spec, top.confidence):
-            return Action.CONFIRM, f"确认要执行「{spec.label}」吗?", selected
+            return Action.CONFIRM, confirm_question(spec, slots), selected
 
         if top.confidence >= self.execute_threshold:
             return Action.EXECUTE, None, selected

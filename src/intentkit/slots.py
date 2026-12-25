@@ -25,6 +25,36 @@ from .normalize import _NUMBER_TOKEN, extract_typed, find_date, find_time, norma
 CORRECTION_RE = re.compile(r"(不要|不是|别|改成|改为|换成|换到|纠正|更正)")
 
 
+def _strip_word_boundaries(pattern: str) -> str:
+    """Remove \\b assertions outside character classes.
+
+    Extraction searches inside an utterance where \\b does not
+    fire between CJK and ASCII, so boundary assertions only hurt;
+    but inside [...] \\b is the backspace character, and deleting
+    it corrupts a legal pattern (``[\\b]`` -> unterminated set,
+    runtime crash on a load-validated taxonomy)."""
+    out = []
+    i = 0
+    in_class = False
+    while i < len(pattern):
+        ch = pattern[i]
+        if ch == "\\" and i + 1 < len(pattern):
+            nxt = pattern[i + 1]
+            if nxt == "b" and not in_class:
+                i += 2
+                continue
+            out.append(pattern[i:i + 2])
+            i += 2
+            continue
+        if ch == "[" and not in_class:
+            in_class = True
+        elif ch == "]" and in_class:
+            in_class = False
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
 def has_correction(text: str) -> bool:
     return bool(CORRECTION_RE.search(text or ""))
 
@@ -687,7 +717,7 @@ def _slot_mentions(slot, spec, text, now):
         pattern = slot.pattern
         if pattern.startswith("^") and pattern.endswith("$"):
             pattern = pattern[1:-1]
-        pattern = pattern.replace(r"\b", "")
+        pattern = _strip_word_boundaries(pattern)
         protected = protected_spans(text, now)
         for m in compile_pattern(pattern).finditer(text):
             named = m.groupdict().get(slot.name)
@@ -821,7 +851,7 @@ def extract_slots_detailed(
             # \b does not fire between a CJK char and ASCII
             # (文档DOC602): extraction searches inside an
             # utterance, word boundaries only hurt here.
-            pattern = pattern.replace(r"\b", "")
+            pattern = _strip_word_boundaries(pattern)
             # Scan every match position: a negated/protected first
             # match ("不要查AB123456，查CD654321") must not hide a
             # later valid one; a correction ("AB123456改成CD654321")
@@ -1127,17 +1157,24 @@ def hard_validate_value(slot, value: Any,
         try:
             ok = bool(re.fullmatch(pattern, value.strip())) \
                 if anchored else bool(
-                    re.fullmatch(pattern.replace(r"\b", ""),
+                    re.fullmatch(_strip_word_boundaries(pattern),
                                  value.strip()))
         except re.error:
             ok = True  # broken pattern is a config error, not user's
         if not ok:
             # Extraction-style patterns with literal context
-            # （调到(\d+)) describe the utterance, not the value;
-            # only enforce when the pattern is value-shaped.
-            if anchored or not re.search(
-                    r"[\u4e00-\u9fffA-Za-z]",
-                    re.sub(r"\\.|\(.*?\)|\[.*?\]", "", pattern)):
+            # OUTSIDE a capture group （调到(\d+)) describe the
+            # utterance, not the value; only those are exempt.
+            # A pattern with no capture group (DOC-\d+) is
+            # value-shaped: its literal prefix is part of the
+            # value contract, and XYZ-123 must not pass it.
+            outside_group = re.sub(
+                r"\\.|\((?:\?P<[^>]+>|\?[:=!]|\?<[=!])?.*?\)|\[.*?\]",
+                "", pattern)
+            has_capture = bool(re.search(
+                r"(?<!\\)\((?!\?[:=!]|\?<[=!])", pattern))
+            if anchored or not has_capture or not re.search(
+                    r"[\u4e00-\u9fffA-Za-z]", outside_group):
                 return False
     slot_type = slot.type or "string"
     if slot_type == "boolean":
@@ -1438,7 +1475,14 @@ def ground_backend_slots(
                 else:
                     dropped.append(name)
                     continue
-            elif in_text_unnegated(value):
+            elif in_text_unnegated(value) and (
+                    str(value).strip() == str(raw).strip()
+                    or str(value).strip() in str(raw).strip()):
+                # Raw/value must agree: raw=上海 cannot ground
+                # value=北京 just because 北京 also appears in the
+                # text. The value may be a trimmed sub-span of the
+                # raw fragment （去上海 -> 上海）, never a different
+                # mention.
                 kept[name] = value
             else:
                 dropped.append(name)

@@ -99,7 +99,14 @@ def parse_chinese_number(text: str) -> Optional[float]:
                 # like 二三 is not a numeral we accept... except after
                 # 零 (一百零二 handled by pending==0 below).
                 if last_unit >= 100:
-                    section += pending * (last_unit // 10)
+                    # After a big unit the shorthand digit belongs
+                    # to the total's next place, not the new
+                    # section: 一万二千 handled by units below,
+                    # 一万二三 is not a clean numeral either way.
+                    if last_unit >= 10_000:
+                        total += pending * (last_unit // 10)
+                    else:
+                        section += pending * (last_unit // 10)
                     pending = _CN_DIGITS[ch]
                     last_unit = last_unit // 10
                     seen_any = True
@@ -124,7 +131,14 @@ def parse_chinese_number(text: str) -> Optional[float]:
             total += section * _CN_BIG[ch]
             section = 0.0
             pending = None
-            last_unit = 1
+            # Shorthand after a big unit: 一万二 = 12000, 三万五 =
+            # 35000, 一亿二 = 120000000 -- a trailing digit is the
+            # next place down (big/10), exactly like 一千二 = 1200.
+            # Recording the big unit as last_unit lets the trailing
+            # -digit logic below apply that rule instead of adding
+            # the digit as ones （一万二 -> 10002 was an amount
+            # misbind).
+            last_unit = _CN_BIG[ch]
             seen_any = True
         elif ch.isdigit():
             # Arabic digit inside a Chinese numeral: only as a plain
@@ -137,7 +151,9 @@ def parse_chinese_number(text: str) -> Optional[float]:
     if pending is not None:
         # Trailing digit: after 千/百 it is shorthand (一千二), after
         # 十 or alone it is the ones place (二十三 / 三).
-        if last_unit >= 100 and section > 0:
+        if last_unit >= 10_000 and total > 0:
+            total += pending * (last_unit // 10)
+        elif last_unit >= 100 and section > 0:
             section += pending * (last_unit // 10)
         else:
             section += pending

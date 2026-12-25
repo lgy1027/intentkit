@@ -32,6 +32,7 @@ from __future__ import annotations
 import hashlib
 import math
 import weakref
+from typing import Optional
 
 from ...language import clean_query  # noqa: F401  (re-export)
 from ...models import IntentSpec, RecognitionRequest
@@ -171,16 +172,23 @@ def three_state(top_score: float, second_score: float, *,
     return LOW_CONFIDENCE
 
 
-def expand_answers(ranked_pairs, top_k: int, min_score: float) -> dict:
+def expand_answers(ranked_pairs, top_k: int, min_score: float,
+                   visible: Optional[int] = None) -> dict:
     """answers["expand"] payload: Rank top_k+1 .. 2*top_k (the
     next bucket, default Top-8 -> Rank 9-16; never a full-scope
     fallback) with raw plugin scores, plus the plugin-owned bar
     Rank top_k+1 must clear for the engine to spend the one
     incremental LLM call. ``ranked_pairs`` is the full
     scope-cropped ranking as (intent, raw_score) pairs."""
+    # ``visible`` = ranked tools actually shown in the Top-K pool.
+    # When UNKNOWN occupies a pool seat (decision model), fewer
+    # than top_k ranked tools are visible and the tail must start
+    # right after them -- starting at top_k would skip the
+    # rank-visible+1 tool into neither pool nor tail.
+    start = top_k if visible is None else max(0, min(visible, top_k))
     tail = [
         {"intent": name, "score": round(float(score), 6)}
-        for name, score in ranked_pairs[top_k:2 * top_k]
+        for name, score in ranked_pairs[start:start + top_k]
         if isinstance(score, (int, float)) and math.isfinite(score)
     ]
     bar = float(min_score) if isinstance(min_score, (int, float)) \

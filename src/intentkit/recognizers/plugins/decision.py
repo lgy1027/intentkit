@@ -179,7 +179,10 @@ class DecisionModelRecognizer:
             candidates=candidates[: self.top_k], decision=decision,
             answers={**answers, **expand_answers(
                 [(c.intent, c.confidence) for c in ranked],
-                self.top_k, self.gray_threshold)})
+                self.top_k, self.gray_threshold,
+                visible=sum(
+                    1 for c in candidates[: self.top_k]
+                    if c.intent != UNKNOWN))})
 
 
 def _state_for_client(state: Any) -> Any:

@@ -37,7 +37,7 @@ from .models import (
     SubIntentResult,
     TraceStep,
 )
-from .policy import DecisionPolicy
+from .policy import DecisionPolicy, confirm_question
 from .normalize import find_date, find_time
 from .slots import (
     extract_slots_detailed,
@@ -754,7 +754,7 @@ class ContextHandler:
                     candidates=[Candidate(spec.name, conf, "context",
                                           "correction adopted, re-confirm owed")],
                     slots=merged, missing=[],
-                    question=f"已按修正更新，确认要执行「{spec.label}」吗?",
+                    question="已按修正更新，" + confirm_question(spec, merged),
                     source="context",
                     trace=[TraceStep("context",
                                      f"confirm correction adopted {changed} -> re-confirm")],
@@ -854,6 +854,26 @@ class ContextHandler:
             question = f"你是想「{specs[0].label}」吗?"
             if reply == "confirm":
                 selected = specs[0]
+            else:
+                # Reaffirming / refilling the slot value ("晴天" /
+                # "稻香") answers the nomination just as surely as
+                # "是的": a pure-value reply that extracts to the
+                # stored slots (or updates them) selects the intent
+                # instead of looping the same clarify. The extracted
+                # raw must cover the reply -- a longer sentence that
+                # merely mentions a value is not a reaffirmation.
+                detailed = extract_slots_detailed(
+                    specs[0], request.text, self.now_fn())
+                stripped = request.text.strip().strip("。.!！")
+                if detailed and all(
+                        stripped == str(raw).strip()
+                        or stripped == str(value).strip()
+                        for value, raw, _span in detailed.values()):
+                    selected = specs[0]
+                    refill = {k: v for k, (v, _r, _s)
+                              in detailed.items()}
+                    state = {**state, "slots": {
+                        **(state.get("slots") or {}), **refill}}
 
         if selected is None:
             switch = self._escape_intent(request.text, request, exclude=names[0])
@@ -892,7 +912,7 @@ class ContextHandler:
             action, question = Action.CLARIFY, slot_question(selected, missing)
         elif selected_authority == AUTHORITY_NEEDS_REVIEW \
                 or self.policy.needs_confirm(selected, 1.0):
-            action, question = Action.CONFIRM, f"确认要执行「{selected.label}」吗?"
+            action, question = Action.CONFIRM, confirm_question(selected, slots)
         else:
             action, question = Action.EXECUTE, None
         cand_authority = (AUTHORITY_NEEDS_REVIEW
@@ -1057,7 +1077,7 @@ class ContextHandler:
                     prior_state=state, clarify_text=request.text)
             if fill_authority == AUTHORITY_NEEDS_REVIEW \
                     or self.policy.needs_confirm(spec, conf):
-                q = f"确认要执行「{spec.label}」吗?"
+                q = confirm_question(spec, merged)
                 return build_result(
                     spec=spec, confidence=conf, action=Action.CONFIRM,
                     candidates=[Candidate(spec.name, conf, "context", "slots filled, confirm owed", authority=fill_authority)],

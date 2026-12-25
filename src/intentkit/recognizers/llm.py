@@ -446,7 +446,10 @@ class LLMRecognizer:
             return {}
         try:
             data = json.loads(text[start : end + 1])
-        except (json.JSONDecodeError, ValueError):
+        except (json.JSONDecodeError, ValueError, RecursionError):
+            # Deeply nested model output must degrade to "no
+            # decision", never crash the turn (malformed-output
+            # contract).
             return {}
         return data if isinstance(data, dict) else {}
 
