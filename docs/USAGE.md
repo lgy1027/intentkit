@@ -1036,3 +1036,10 @@ state 被前端 / 中间层改过，验签失败整包丢弃。检查所有实�
 - [SLOT-NORMALIZATION.md](SLOT-NORMALIZATION.md) — 槽位类型与规范化
 - [mcp-adapter.md](mcp-adapter.md) — MCP stdio 适配器
 - [CHANGELOG.md](../CHANGELOG.md)
+
+
+## 充分性与可选槽
+
+- 全可选槽工具算“不需要参数”，命中可直达零 LLM；本轮实际说了可选值时仍走 LLM 抽取，工具层默认值只兜没说的情况。
+- `SlotSpec(requires_any_of=[...])`：该槽填了时，伴随槽至少填一个，否则追问不执行。例：提醒 `content` 声明 `requires_any_of=["time", "location"]`，只说“提醒我开会”会追问时间/地点，补齐后执行。
+- 语义必填 free-text 槽值恰等于工具触发词（信息量为零）同样追问；pattern/enum 等强格式值不受影响。

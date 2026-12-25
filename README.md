@@ -275,7 +275,7 @@ integer / money / date / time / datetime / enum / boolean)。
    同工具跨轮槽位继承(`inheritable=True`,300s TTL)、
    以及规则级话题切换逃生口(追问中途突然换新命令直接放行)。
 2. **规则快通道**:精确示例/正则/多关键词无歧义命中——无槽工具直接执行;有槽工具只作强提名(证据/margin 进 trace),保送进 Top-K;
-3. **可插拔粗筛收窄 + LLM 定工具抽参**:工具数 >= `retrieval_min_tools` 时先经粗筛插件缩到 Top-K(含规则提名保送),有参工具由主后端一次调用定工具+抽参(`restrict_to` 子集引导 + `none_of_above` 尾部分桶扩展);粗筛 `direct_hit` 同样只许无槽工具直达;
+3. **可插拔粗筛收窄 + LLM 定工具抽参**:工具数 >= `retrieval_min_tools` 时先经粗筛插件缩到 Top-K(含规则提名保送),有参工具由主后端一次调用定工具+抽参(`restrict_to` 子集引导 + `none_of_above` 尾部分桶扩展);粗筛 `direct_hit` 同样只许无必填槽工具直达(全可选槽算无参,本轮说了可选值仍走 LLM);充分性契约 `requires_any_of` 伴随槽缺失降 clarify;
 4. **决策策略**:置信度 + margin + 槽位完整性 + 风险 → action。
    **高风险意图默认一律 confirm**,置信度再高也不直接 execute
    (置信度量的是"听懂没有",不是"能不能动手")。预授权部署可关:
