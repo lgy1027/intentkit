@@ -5,6 +5,9 @@
 
 ## [0.7.0] - 2026-12-22
 
+### Added
+- **充分性契约**：`SlotSpec.requires_any_of` 声明伴随槽（提醒 content 需 time/location 至少一个），缺失降 clarify 不薄执行；语义必填 free-text 槽值恰等于工具触发词时视为信息量为零追问。全可选槽工具不算“需要参数”可直达，但本轮实际说了可选值仍走 LLM 抽取。
+
 架构瘦身重构（不兼容变更，详见 [MIGRATION.md](MIGRATION.md)）：将核心引擎收口为纯粹的 6 步意图识别中间件，剥离重型对话管理（DM）与启发式补丁。
 
 ### Breaking Changes

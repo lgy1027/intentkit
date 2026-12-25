@@ -124,6 +124,26 @@ _ACTIVE_SNAPSHOT: contextvars.ContextVar = contextvars.ContextVar(
 _UNSET = object()
 
 
+def _needs_params(spec) -> bool:
+    """Per-scenario split boundary (Li, 2026-12-25): a tool counts
+    as needing parameters only when it has a required slot.
+    Optional slots have tool-layer defaults and do not force the
+    LLM path -- an all-optional tool may direct-execute."""
+    return any(s.required for s in spec.slots)
+
+
+
+def _optional_filled(spec, text, now) -> bool:
+    """All-optional tool may direct-execute only when the user did
+    not actually state an optional value this turn; a stated
+    optional value must be extracted carefully (LLM), defaults
+    only cover the unstated case (2026-12-25)."""
+    optional = [s for s in spec.slots if not s.required]
+    if not optional:
+        return False
+    det = extract_slots_detailed(spec, text, now)
+    return any(s.name in det for s in optional)
+
 class NamespaceNotFoundError(KeyError):
     """Raised when recognize/reload/drop names an unregistered namespace."""
 
@@ -1376,7 +1396,8 @@ class Engine:
                         "step2",
                         f"coarse direct {spec.name} conflicts with "
                         f"rule nominate {rule_nominee} -> llm decides"))
-                if spec.slots and self.recognizer is not None:
+                if (self.recognizer is not None and (_needs_params(spec)
+                        or _optional_filled(spec, req.text, self.now_fn()))):
                     # Per-scenario split: a slotted tool is never
                     # decided by the narrowing layer. The coarse
                     # direct_hit becomes a nomination inside the
@@ -1386,7 +1407,7 @@ class Engine:
                         "step2",
                         f"coarse nominate {spec.name} "
                         "(slotted -> llm decides)"))
-                elif spec.slots:
+                elif _needs_params(spec):
                     trace.append(TraceStep(
                         "step2",
                         f"degraded no-backend: coarse direct "
@@ -1987,7 +2008,8 @@ class Engine:
             top = fast_stage.top()
             spec = self.taxonomy.get(top.intent) if top else None
             if spec is not None and req.allows(spec.name):
-                if spec.slots and self.recognizer is not None:
+                if (self.recognizer is not None and (_needs_params(spec)
+                        or _optional_filled(spec, req.text, self.now_fn()))):
                     trace.append(TraceStep(
                         "rule",
                         f"rule nominate {spec.name} "
@@ -1996,7 +2018,7 @@ class Engine:
                         f"margin={fast_stage.margin():.3f} "
                         "(slotted -> llm decides)"))
                     return None, spec.name
-                if spec.slots:
+                if _needs_params(spec):
                     trace.append(TraceStep(
                         "rule",
                         f"degraded no-backend: rule direct "

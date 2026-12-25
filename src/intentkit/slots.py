@@ -1196,7 +1196,36 @@ def hard_validate_value(slot, value: Any,
 
 
 def missing_required(spec: IntentSpec, slots: dict[str, Any]) -> list[str]:
-    return [s.name for s in spec.required_slots() if s.name not in slots]
+    missing = [s.name for s in spec.required_slots() if s.name not in slots]
+    # Sufficiency contract (2026-12-25): a filled slot whose
+    # declared companions are all absent is not executable --
+    # clarify for a companion instead of executing thin
+    # (reminder content with no time/location). Host declares,
+    # framework enforces; no length/thinness guessing.
+    for s in spec.slots:
+        companions = getattr(s, "requires_any_of", None) or []
+        if companions and s.name in slots and not any(
+                c in slots for c in companions):
+            for c in companions:
+                if c not in missing:
+                    missing.append(c)
+    # Deterministic thin-value floor: a semantic required string
+    # slot whose value is exactly one of the tool's own trigger
+    # keywords/examples carries zero information beyond the
+    # trigger itself (content="开会" from "提醒我开会" when 开会
+    # is a keyword) -- treat as missing, clarify. Only this
+    # exact-equality shape; short-but-real values pass.
+    triggers = {t.strip() for t in
+                list(spec.keywords or []) + list(spec.examples or [])
+                if isinstance(t, str) and t.strip()}
+    for s in spec.required_slots():
+        v = slots.get(s.name)
+        if (isinstance(v, str) and s.type == "string"
+                and s.free_text and not s.pattern and not s.choices
+                and v.strip() in triggers
+                and s.name not in missing):
+            missing.append(s.name)
+    return missing
 
 
 def ground_backend_slots(

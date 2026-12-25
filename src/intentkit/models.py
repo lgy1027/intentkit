@@ -158,6 +158,12 @@ class SlotSpec:
     # in trace. The declaration, not the regex's looks, is the
     # contract when present.
     extraction_kind: Optional[str] = None
+    # Companion contract (sufficiency, 2026-12-25): when this slot
+    # is filled, at least one named companion slot must also be
+    # filled or the turn clarifies instead of executing thin.
+    # Host-declared (e.g. reminder content requires time or
+    # location); framework only enforces the declaration.
+    requires_any_of: list[str] = field(default_factory=list)
 
     @property
     def blocking(self) -> bool:
@@ -226,6 +232,7 @@ class SlotSpec:
             "inheritable": self.inheritable,
             "unit": self.unit,
             "extraction_kind": self.extraction_kind,
+            "requires_any_of": list(self.requires_any_of or []),
         }
         # Slim export: omit every empty/default-valued field;
         # from_dict restores the dataclass defaults, so the
@@ -246,6 +253,8 @@ class SlotSpec:
                 d.pop(key, None)
         if d.get("type") == "string":
             d.pop("type", None)
+        if not d.get("requires_any_of"):
+            d.pop("requires_any_of", None)
         if not d.get("choice_aliases"):
             d.pop("choice_aliases", None)
         return d

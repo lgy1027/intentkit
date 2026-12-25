@@ -228,3 +228,66 @@ class TestParamToolLlmRouting(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OptionalSlotsDoNotForceLlm(unittest.TestCase):
+    """Li 2026-12-25: optional slots have tool-layer defaults;
+    an all-optional tool counts as needing no parameters."""
+
+    def test_all_optional_direct_zero_llm(self):
+        tax = Taxonomy([
+            IntentSpec(name="news", display_name="看新闻",
+                       description="查看新闻", examples=["看新闻"],
+                       keywords=["新闻"], rule_fast_path=True,
+                       slots=[SlotSpec("topic", display_name="主题",
+                                       required=False, free_text=True)]),
+            IntentSpec(name="book", display_name="订票",
+                       description="预订行程", examples=["订票"],
+                       keywords=["订票"], rule_fast_path=True,
+                       slots=[SlotSpec("destination", required=True,
+                                       free_text=True)]),
+        ])
+        backend = Backend("book", {"destination": "深圳"})
+        engine = Engine(tax, recognizer=backend)
+        result = engine.recognize("看新闻")
+        self.assertEqual(result.action, Action.EXECUTE)
+        self.assertEqual(result.intent, "news")
+        self.assertEqual(backend.calls, [])
+
+
+class SufficiencyContract(unittest.TestCase):
+    def _tax(self):
+        return Taxonomy([
+            IntentSpec(name="create_reminder", display_name="创建提醒",
+                       description="创建提醒", examples=["提醒我开会"],
+                       keywords=["提醒", "开会"], rule_fast_path=True,
+                       slots=[
+                           SlotSpec("content", display_name="内容",
+                                    required=True, free_text=True,
+                                    requires_any_of=["time", "location"]),
+                           SlotSpec("time", display_name="时间",
+                                    type="datetime"),
+                           SlotSpec("location", display_name="地点",
+                                    free_text=True)]),
+            IntentSpec(name="ping", display_name="打卡",
+                       description="打卡", examples=["打卡"],
+                       keywords=["打卡"], rule_fast_path=True)])
+
+    def test_content_without_companion_clarifies(self):
+        backend = Backend("create_reminder", {"content": "项目评审"})
+        engine = Engine(self._tax(), recognizer=backend)
+        r = engine.recognize("提醒我项目评审")
+        self.assertEqual(r.action, Action.CLARIFY)
+
+    def test_content_with_companion_executes(self):
+        backend = Backend("create_reminder",
+                          {"content": "项目评审", "location": "会议室"})
+        engine = Engine(self._tax(), recognizer=backend)
+        r = engine.recognize("提醒我项目评审在会议室")
+        self.assertEqual(r.action, Action.EXECUTE)
+
+    def test_thin_trigger_value_clarifies(self):
+        from intentkit.slots import missing_required
+        spec = self._tax().get("create_reminder")
+        self.assertIn("content", missing_required(
+            spec, {"content": "开会", "location": "会议室"}))

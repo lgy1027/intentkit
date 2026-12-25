@@ -993,7 +993,11 @@ class ContextHandler:
                 fd = find_date(core, now.date())
                 ft = find_time(core)
                 spans = [x[1] for x in (fd, ft) if x]
-                if spans and min(a for a, _ in spans) == 0 and \
+                temporal_slot = any(
+                    marker in (awaiting + (slot_spec.display_name or ""))
+                    for marker in ("time", "date", "时间", "日期"))
+                if spans and not temporal_slot and \
+                        min(a for a, _ in spans) == 0 and \
                         max(b for _, b in spans) >= len(core):
                     reply = None
             # An explicit selection prefix ("就选算了") declares the

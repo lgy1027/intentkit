@@ -99,7 +99,7 @@ def taxonomy() -> Taxonomy:
           [SlotSpec("time", display_name="时间", type="time", required=True, prompt="几点?")]),
         S("create_reminder", "创建提醒", "创建事项提醒",
           ["提醒我开会"], ["提醒"],
-          [SlotSpec("content", display_name="提醒内容", required=True, free_text=True, prompt="提醒什么?"),
+          [SlotSpec("content", display_name="提醒内容", required=True, free_text=True, prompt="提醒什么?", requires_any_of=["time_text"]),
            SlotSpec("time_text", display_name="时间", free_text=True)]),
         S("control_light", "控制灯光", "打开或关闭某房间的灯",
           ["打开客厅的灯", "关掉卧室灯"], ["灯", "开灯", "关灯"],
