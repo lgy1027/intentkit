@@ -3,7 +3,7 @@ import unittest
 
 from intentkit import Action, Engine, IntentSpec, SlotSpec, Taxonomy
 from intentkit.models import Candidate
-from intentkit.recognizers.base import DIRECT_HIT, StageResult
+from intentkit.recognizers.base import StageResult
 from intentkit.snapshot import thaw_taxonomy
 from intentkit.state import schema_hash
 
@@ -96,3 +96,49 @@ class TestCodexFixes(unittest.TestCase):
         with self.assertRaises(ValueError):
             Taxonomy([IntentSpec(name="x", description="x", slots=[
                 SlotSpec("a", requires_any_of=["nope"])])])
+
+
+class TestSecondReview(unittest.TestCase):
+    def test_new_intent_protection_persists(self):
+        backend = Backend("ping")
+        engine = Engine(reminder_tax(), recognizer=backend)
+        tax2 = reminder_tax()
+        tax2.register(IntentSpec(name="new_tool", description="新工具",
+                                 examples=["新工具"], keywords=["新工具"],
+                                 rule_fast_path=True))
+        snap = engine.reload(taxonomy=tax2)
+        self.assertIn("new_tool", snap.new_intents)
+        snap = engine.reload(feedback_examples={})
+        self.assertIn("new_tool", snap.new_intents)
+        snap = engine.reload(feedback_examples={},
+                             calibrated_intents=["new_tool"])
+        self.assertNotIn("new_tool", snap.new_intents)
+
+    def test_optional_example_carrying_param_goes_llm(self):
+        tax = Taxonomy([
+            IntentSpec(name="news", description="新闻",
+                       examples=["看新闻", "看科技新闻"],
+                       keywords=["新闻"], rule_fast_path=True,
+                       slots=[SlotSpec("topic", free_text=True)]),
+            IntentSpec(name="ping", description="打卡",
+                       examples=["打卡"], keywords=["打卡"],
+                       rule_fast_path=True)])
+        backend = Backend("news", {"topic": "科技"})
+        engine = Engine(tax, recognizer=backend)
+        r = engine.recognize("看科技新闻")
+        self.assertEqual(backend.calls, ["看科技新闻"])
+        self.assertEqual(r.slots.get("topic"), "科技")
+
+    def test_default_type_rejected(self):
+        with self.assertRaises(ValueError):
+            Taxonomy([IntentSpec(name="x", description="x", slots=[
+                SlotSpec("count", type="integer", default="oops",
+                         allow_default=True)])])
+
+    def test_thaw_metadata_lossless(self):
+        tax = Taxonomy([IntentSpec(
+            name="x", description="x",
+            metadata={"imported_from_tool": "foo", "tags": []})])
+        thawed = thaw_taxonomy(tax)
+        self.assertEqual(thawed.get("x").metadata,
+                         {"imported_from_tool": "foo", "tags": []})

@@ -187,8 +187,8 @@ class IncrementalCollisionTest(unittest.TestCase):
         self.assertIn("查订单", order.examples)
         self.assertNotIn("查订单", logistics.examples)
         r = engine.recognize("查订单")
-        self.assertEqual((r.intent, r.action),
-                         ("query_order", Action.EXECUTE))
+        self.assertEqual(r.intent, "query_order")
+        self.assertNotEqual(r.action, Action.EXECUTE)
 
 
 class ArtifactRestoreTest(unittest.TestCase):

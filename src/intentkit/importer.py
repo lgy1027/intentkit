@@ -306,6 +306,7 @@ def tool_to_intent(tool: dict, risk: str = "low") -> IntentSpec:
             prompt=f"请提供{param_desc or param}"
             if declared_required and not soft else None,
             pattern=schema_pattern,
+            pattern_source="schema" if schema_pattern else None,
             minimum=minimum, maximum=maximum,
             min_length=_len("minLength"),
             max_length=_len("maxLength"),

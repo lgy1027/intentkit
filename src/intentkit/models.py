@@ -164,6 +164,11 @@ class SlotSpec:
     # Host-declared (e.g. reminder content requires time or
     # location); framework only enforces the declaration.
     requires_any_of: list[str] = field(default_factory=list)
+    # Pattern provenance: "schema" (tool-declared constraint) or
+    # "enrich" (generated extraction rule). Sync preserves only
+    # enrich patterns; a schema pattern deleted in the new tool
+    # version must not resurrect from the old one.
+    pattern_source: Optional[str] = None
 
     @property
     def blocking(self) -> bool:
@@ -233,6 +238,7 @@ class SlotSpec:
             "unit": self.unit,
             "extraction_kind": self.extraction_kind,
             "requires_any_of": list(self.requires_any_of or []),
+            "pattern_source": self.pattern_source,
         }
         # Slim export: omit every empty/default-valued field;
         # from_dict restores the dataclass defaults, so the
@@ -253,6 +259,8 @@ class SlotSpec:
                 d.pop(key, None)
         if d.get("type") == "string":
             d.pop("type", None)
+        if not d.get("pattern_source"):
+            d.pop("pattern_source", None)
         if not d.get("requires_any_of"):
             d.pop("requires_any_of", None)
         if not d.get("choice_aliases"):

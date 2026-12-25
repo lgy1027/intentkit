@@ -238,7 +238,7 @@ class OptionalSlotsDoNotForceLlm(unittest.TestCase):
         tax = Taxonomy([
             IntentSpec(name="news", display_name="看新闻",
                        description="查看新闻", examples=["看新闻"],
-                       keywords=["新闻"], rule_fast_path=True,
+                       keywords=["看新闻"], rule_fast_path=True,
                        slots=[SlotSpec("topic", display_name="主题",
                                        required=False, free_text=True)]),
             IntentSpec(name="book", display_name="订票",

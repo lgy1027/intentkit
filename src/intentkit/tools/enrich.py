@@ -752,6 +752,7 @@ def _apply_generated(
     for slot in spec.slots:
         if slot.name in patterns:
             slot.pattern = patterns[slot.name]
+            slot.pattern_source = "enrich"
             report.slot_patterns_added += 1
     _apply_choice_aliases(data.get("choice_aliases"), spec, report)
     _apply_boundary(data.get("boundary"), spec, taxonomy, report)
@@ -1454,7 +1455,9 @@ def _sync_structure(
             if old is not None:
                 # New schema constraint wins; old (enrich) pattern
                 # only fills when new schema declares none.
-                slot.pattern = slot.pattern or old.pattern
+                if slot.pattern is None and old.pattern_source == "enrich":
+                    slot.pattern = old.pattern
+                    slot.pattern_source = "enrich"
                 slot.prompt = old.prompt or slot.prompt
                 slot.display_name = old.display_name
                 # Enrich-generated aliases survive a schema refresh;

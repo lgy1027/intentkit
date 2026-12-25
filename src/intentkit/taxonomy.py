@@ -95,7 +95,22 @@ def _validate_slot(spec: IntentSpec, slot: SlotSpec) -> None:
                 raise ValueError(f"{owner}: default below minimum")
             if slot.maximum is not None and d > slot.maximum:
                 raise ValueError(f"{owner}: default above maximum")
+        if slot.type in ("integer",) and (
+                isinstance(d, bool) or not isinstance(d, int)):
+            raise ValueError(f"{owner}: default must be an integer")
+        if slot.type in ("number", "money") and (
+                isinstance(d, bool) or not isinstance(d, (int, float))):
+            raise ValueError(f"{owner}: default must be a number")
+        if slot.type == "boolean" and not isinstance(d, bool):
+            raise ValueError(f"{owner}: default must be a boolean")
+        if slot.type in ("string", "enum", "date", "time", "datetime") \
+                and not isinstance(d, str):
+            raise ValueError(f"{owner}: default must be a string")
         if isinstance(d, str):
+            if slot.pattern:
+                import re as _re
+                if not _re.search(slot.pattern, d):
+                    raise ValueError(f"{owner}: default violates pattern")
             if slot.min_length is not None and len(d) < slot.min_length:
                 raise ValueError(f"{owner}: default shorter than min_length")
             if slot.max_length is not None and len(d) > slot.max_length:

@@ -150,8 +150,10 @@ def _optional_filled(spec, text, now) -> bool:
     # silently drop it. Exact trigger-only text may direct.
     if any(s.free_text and not s.pattern for s in optional):
         stripped = text.strip()
-        triggers = {t.strip() for t in
-                    list(spec.examples or []) + list(spec.keywords or [])
+        # Only bare keywords are parameter-free triggers; an
+        # example may itself carry a parameter value
+        # ("看科技新闻"), so example equality proves nothing.
+        triggers = {t.strip() for t in (spec.keywords or [])
                     if isinstance(t, str) and t.strip()}
         if stripped not in triggers:
             return True
@@ -485,13 +487,15 @@ class Engine:
         enrich_prompt_version: str = ENRICH_PROMPT_VERSION,
         tool_schemas: Optional[dict[str, Any]] = None,
         feedback_examples: Optional[dict[str, list[str]]] = None,
+        calibrated_intents: Optional[Any] = None,
     ) -> NamespaceSnapshot:
         space = self._resolve_namespace(namespace)
         if space is not self:
             return space.reload(
                 taxonomy, tools=tools, enrich_chat=enrich_chat,
                 enrich_prompt_version=enrich_prompt_version,
-                tool_schemas=tool_schemas, feedback_examples=feedback_examples)
+                tool_schemas=tool_schemas, feedback_examples=feedback_examples,
+                calibrated_intents=calibrated_intents)
         with self._write_lock:
             prev = self._snapshot
             schemas = dict(tool_schemas) if tool_schemas is not None else dict(prev.tool_schemas)
@@ -588,9 +592,15 @@ class Engine:
                 tool_schemas=schemas, feedback_examples=fb,
                 enrich_keys=new_keys,
                 enrich_artifacts=pre_feedback_artifacts,
+                # Calibration protection is persistent state, not
+                # a one-reload diff: carried forward until the
+                # host explicitly releases via calibrated_intents.
                 new_intents=tuple(sorted(
-                    spec.name for spec in merged.all()
-                    if spec.name not in prev_names)),
+                    ({spec.name for spec in merged.all()}
+                     & (set(prev.new_intents)
+                        | {spec.name for spec in merged.all()
+                           if spec.name not in prev_names}))
+                    - set(calibrated_intents or ()))),
             )
             self._next_version += 1
             self._install_snapshot(cand)
@@ -1441,7 +1451,7 @@ class Engine:
                         "step2",
                         f"degraded no-backend: coarse direct "
                         f"{spec.name} rule-extract path"))
-                if spec.name in self._snapshot.new_intents:
+                if spec.name in self._serving_snapshot().new_intents:
                     # Uncalibrated new tool: no direct execution
                     # until calibration evidence exists.
                     keep_review = True
@@ -2045,8 +2055,7 @@ class Engine:
             top = fast_stage.top()
             spec = self.taxonomy.get(top.intent) if top else None
             if spec is not None and req.allows(spec.name):
-                if (spec.name in self._snapshot.new_intents
-                        and self.recognizer is not None):
+                if spec.name in self._serving_snapshot().new_intents:
                     trace.append(TraceStep(
                         "rule",
                         f"rule nominate {spec.name} "
@@ -2094,8 +2103,12 @@ class Engine:
             best_stage = (coarse_stage
                           if (coarse_stage and coarse_stage.candidates)
                           else (fast_stage or StageResult()))
+            top_b = best_stage.top()
             return restrict, self._finalize_backend_stage(
                 req, best_stage, "rule", trace,
+                cap_execute=bool(
+                    top_b and top_b.intent
+                    in self._serving_snapshot().new_intents),
                 grant_reason=("rule_no_backend"
                               if best_stage is fast_stage else None))
         if rule_nominee is not None:

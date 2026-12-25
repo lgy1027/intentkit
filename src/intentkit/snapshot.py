@@ -42,7 +42,7 @@ from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 from typing import Any, Mapping, Optional
 
-from .models import IntentSpec, SlotSpec
+from .models import IntentSpec
 from .state import schema_hash
 from .taxonomy import Taxonomy
 
@@ -133,6 +133,7 @@ def apply_enrich_artifact(spec: IntentSpec,
         # from the fresh schema always wins.
         if not slot.pattern and slot_patterns.get(slot.name):
             slot.pattern = slot_patterns[slot.name]
+            slot.pattern_source = "enrich"
         for code, surfaces in (aliases.get(slot.name) or {}).items():
             if slot.choices and code in slot.choices:
                 merged = slot.choice_aliases.setdefault(code, [])
@@ -172,7 +173,14 @@ def thaw_taxonomy(taxonomy: Taxonomy) -> Taxonomy:
     so a newly added SlotSpec field can never be silently
     dropped by a hand-written field list again
     (requires_any_of, 2026-12-25)."""
-    return Taxonomy.from_dict(taxonomy.to_dict())
+    thawed = Taxonomy.from_dict(taxonomy.to_dict())
+    # to_dict is slim export (drops internal metadata); internal
+    # copy must be lossless, restore metadata verbatim.
+    for spec in thawed.all():
+        orig = taxonomy.get(spec.name)
+        if orig is not None:
+            spec.metadata = copy.deepcopy(dict(orig.metadata))
+    return thawed
 
 
 @dataclass(frozen=True)
