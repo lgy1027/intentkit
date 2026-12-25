@@ -53,6 +53,7 @@ class TestAuthorityCaps(unittest.TestCase):
         engine = Engine(book_taxonomy(), recognizer=Backend(
             stage("book_table", authority="nominate_only",
                   authority_reason="uncalibrated")))
+        # No-slot tool: coarse direct_hit still executes zero-LLM.
         r = engine.recognize("订桌3个人")
         self.assertEqual(r.action, Action.CLARIFY)
         self.assertEqual(r.candidates[0].authority, "nominate_only")
@@ -98,7 +99,7 @@ class TestAuthorityCaps(unittest.TestCase):
         class Coarse:
             def recognize(self, request, taxonomy):
                 return StageResult(
-                    candidates=[Candidate("book_table", 0.3, "coarse")],
+                    candidates=[Candidate("t0", 0.3, "coarse")],
                     decision=DIRECT_HIT)
 
         tax = Taxonomy(book_taxonomy().all() + [

@@ -135,9 +135,9 @@ class TestThreeStateEngineRouting(unittest.TestCase):
                             and "direct_hit" in t.detail
                             for t in r.trace))
 
-    def test_direct_missing_not_said_clarifies_zero_llm(self):
-        # Step C supersedes Step B gray downgrade: missing slot
-        # the user never said -> clarify, zero LLM.
+    def test_direct_missing_not_said_llm_decides_clarifies(self):
+        # Per-scenario split: slotted coarse direct nominates,
+        # LLM decides; missing slot still clarifies.
         from intentkit import SlotSpec
         tax = make_taxonomy()
         tax.get("intent_3").slots = [
@@ -146,7 +146,7 @@ class TestThreeStateEngineRouting(unittest.TestCase):
         coarse = EmbeddingRecognizer(
             char_embed, direct_threshold=0.5, direct_margin=0.0)
         r = self._engine(coarse, llm, tax).recognize("请办理第3号业务")
-        self.assertEqual(llm.calls, [])
+        self.assertEqual(len(llm.calls), 1)
         self.assertEqual(r.action.value, "clarify")
         self.assertEqual(r.missing_slots, ["room"])
 

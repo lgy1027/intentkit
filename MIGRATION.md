@@ -11,6 +11,11 @@
 - **Review required fields before reimporting tools.** The importer preserves `required` for `reason`, `remark`, `note` and similar names. Remove optional fields from the tool's `required` list. Only required fields with a declared default are automatically marked `soft_required`. Reimport or update stored intent definitions to pick up this change.
 - **Handle missing values.** Failed conversions in rule extraction leave typed fields empty. Expect `CLARIFY` for missing required values.
 
+### Per-scenario pipeline split (breaking)
+
+- **Slotted tools are decided by the LLM.** A rule hit or coarse `direct_hit` on a tool with any slots (strong-format included) is now only a nomination guaranteed a Top-K seat; the backend decides the tool and extracts parameters in one call. No-slot tools still execute directly with zero LLM. Expect LLM calls/turn to rise on parameterized traffic that previously direct-hit.
+- **No-backend degrade is a real degrade.** With no recognizer configured, a semantic slot bound by rules alone clarifies (nomination) instead of executing; strong-format slots may still execute. Pure-rule hosts relying on semantic-slot direct execution must configure a backend or declare the slot `extraction_kind="strong"` where that is honest.
+
 ### Security defaults (breaking)
 
 - **Adapters refuse unsigned state.** `make_wsgi_app` / `MCPServer` raise `ValueError` when no real state secret is configured (placeholder values such as `secret`/`changeme` count as missing). Pass `allow_unsigned_state=True` only for local development. WSGI `GET /intents` is now off by default; `expose_intents=True` re-enables it.

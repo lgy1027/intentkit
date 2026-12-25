@@ -26,8 +26,9 @@ escalate)。**
 整体架构核心未变(契约 + 意图定义 + 评估闭环、工具外置、框架
 无状态)。当前为六步级联流水线:会话短路 → 精确规则 →
 粗筛 Top-K(SetFit / embedding / BM25 / 决策模型可插拔)→
-分层抽参 → LLM 只看 Top-K 兜底 → 状态机执行门,LLM 只兜底、
-前置逐级缩小工具范围。SetFit 前置插件(ONNX)以产物包形式
+分层抽参 → LLM 只看 Top-K 定工具+抽参 → 状态机执行门;
+分场景:无参工具命中直接执行零 LLM,有参工具前置只收窄、
+LLM 定工具+抽参,规则命中只作强提名保送 Top-K。SetFit 前置插件(ONNX)以产物包形式
 随工具集发布,manifest 含 toolset_hash 绑定、hash 漂移自动
 降 gray,router_mode off/shadow/active 三档(默认 shadow);
 每轮 router_decision 日志回流,shadow 分歧样本标注后重训。
@@ -40,8 +41,10 @@ GLiNER 灰区消歧实测淘汰(CPU 延迟约 7s、增量内存约 734MB,
 
 - **契约先行**:输入话语 + 上下文状态,输出结构化决策;框架无状态,
   调用方存 `next_state`,可做库、做服务、嵌入任何 Agent;
-- **级联流水线,LLM 只兜底**:会话短路 → 精确规则 → 粗筛
-  Top-K → 分层抽参 → LLM 只看 Top-K 兜底 → 执行门;
+- **级联流水线,分场景分工**:会话短路 → 精确规则(无参直达/
+  有参提名)→ 粗筛 Top-K 收窄 → LLM 只看 Top-K 定工具+抽参
+  → 执行门;无后端降级时语义槽规则填值只提名 clarify、
+  强格式槽可直达;
   SetFit(ONNX,增量内存约 121MB)/ embedding / BM25 /
   决策模型为 Step 2 可插拔插件,三态结论归插件、阈值自带,
   引擎只许单向降级;任意聊天模型包一层 `chat_fn`,
@@ -271,8 +274,8 @@ integer / money / date / time / datetime / enum / boolean)。
    待填槽位("想听歌"→"晴天"是歌名)、取消优先("算了"/"不用了"清空状态)、
    同工具跨轮槽位继承(`inheritable=True`,300s TTL)、
    以及规则级话题切换逃生口(追问中途突然换新命令直接放行)。
-2. **规则快通道**:精确示例/正则/多关键词无歧义命中,直接定;
-3. **可插拔粗筛与 LLM 兜底**:工具数 >= `retrieval_min_tools` 时先经粗筛插件缩到 Top-K(含规则关键词保送),再由主后端裁决(`restrict_to` 子集引导 + `none_of_above` 尾部分桶扩展);
+2. **规则快通道**:精确示例/正则/多关键词无歧义命中——无槽工具直接执行;有槽工具只作强提名(证据/margin 进 trace),保送进 Top-K;
+3. **可插拔粗筛收窄 + LLM 定工具抽参**:工具数 >= `retrieval_min_tools` 时先经粗筛插件缩到 Top-K(含规则提名保送),有参工具由主后端一次调用定工具+抽参(`restrict_to` 子集引导 + `none_of_above` 尾部分桶扩展);粗筛 `direct_hit` 同样只许无槽工具直达;
 4. **决策策略**:置信度 + margin + 槽位完整性 + 风险 → action。
    **高风险意图默认一律 confirm**,置信度再高也不直接 execute
    (置信度量的是"听懂没有",不是"能不能动手")。预授权部署可关:

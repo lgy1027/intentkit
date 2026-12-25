@@ -268,6 +268,8 @@ class TestRefluxHook(unittest.TestCase):
 class TestEngineIntegration(unittest.TestCase):
     def test_direct_skips_llm_gray_reviews(self):
         tax = make_taxonomy()
+        for spec in tax.all():
+            spec.slots = []  # no-slot tools: direct stays zero-LLM
         calls = []
 
         def llm(system, user):

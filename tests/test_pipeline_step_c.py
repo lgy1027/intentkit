@@ -1,8 +1,8 @@
 """Step C mechanism tests: layered extraction after tool fixed.
 
-Covers: direct missing not-said -> zero-LLM clarify (enum with
-options); said-but-missed -> ONE single-schema fill (unique tool
-schema + original text, null -> clarify, no reselection);
+Per-scenario split (2026-12-25): slotted coarse direct_hit
+nominates, LLM classify decides + extracts in one call;
+missing values clarify (enum with options);
 high-risk direct gate (wide margin + no consult + deterministic
 slots -> confirm without review; consult/missing-said -> review);
 rule-upgrade cross-check收口; boolean switch extraction; matrix
@@ -39,17 +39,24 @@ def char_embed(texts):
 class FillLLM:
     """Counts classify vs fill calls by system prompt marker."""
 
-    def __init__(self, fill_reply='{"slots": {"room": null}}'):
+    def __init__(self, fill_reply='{"slots": {"room": null}}',
+                 classify_slots=None):
         self.classify_calls = []
         self.fill_calls = []
         self.fill_reply = fill_reply
+        self.classify_slots = ({"room": "心内科"}
+                               if classify_slots is None
+                               else classify_slots)
 
     def __call__(self, system, user):
         if "单工具填参" in system:
             self.fill_calls.append(user)
             return self.fill_reply
         self.classify_calls.append(user)
-        return '{"intent": "intent_3", "confidence": 0.9, "slots": {}}'
+        import json as _json
+        return _json.dumps({"intent": "intent_3", "confidence": 0.9,
+                            "slots": self.classify_slots},
+                           ensure_ascii=False)
 
 
 def engine(tax, llm, margin=0.0):
@@ -65,31 +72,30 @@ class TestDirectMissingSplit(unittest.TestCase):
             "leave_type", type="enum", required=True,
             choices=["annual", "sick"],
             choice_aliases={"annual": ["年假"], "sick": ["病假"]})])
-        llm = FillLLM()
+        llm = FillLLM(classify_slots={})
         r = engine(tax, llm).recognize("请办理第3号业务")
-        self.assertEqual(llm.classify_calls, [])
+        self.assertEqual(len(llm.classify_calls), 1)
         self.assertEqual(llm.fill_calls, [])
         self.assertEqual(r.action.value, "clarify")
         self.assertIn("annual", r.clarify_question or "")
 
-    def test_said_but_missed_single_schema_fill(self):
+    def test_said_value_extracted_in_classify_call(self):
         tax = make_taxonomy(slots=[SlotSpec("room", required=True)])
-        llm = FillLLM('{"slots": {"room": "心内科"}}')
+        llm = FillLLM()
         r = engine(tax, llm).recognize("办理第3号业务心内科")
-        self.assertEqual(llm.classify_calls, [])  # no reselection
-        self.assertEqual(len(llm.fill_calls), 1)
-        # Only the unique tool schema rides along.
-        self.assertIn("intent_3", llm.fill_calls[0])
-        self.assertNotIn("intent_11", llm.fill_calls[0])
+        # One classify call decides + extracts; no fill call.
+        self.assertEqual(len(llm.classify_calls), 1)
+        self.assertEqual(llm.fill_calls, [])
+        self.assertIn("intent_3", llm.classify_calls[0])
         self.assertEqual(r.slots.get("room"), "心内科")
         self.assertEqual(r.action.value, "execute")
 
-    def test_fill_null_clarifies_no_reselection(self):
+    def test_llm_miss_clarifies_no_reselection(self):
         tax = make_taxonomy(slots=[SlotSpec("room", required=True)])
-        llm = FillLLM('{"slots": {"room": null}}')
+        llm = FillLLM(classify_slots={})
         r = engine(tax, llm).recognize("办理第3号业务心内科")
-        self.assertEqual(len(llm.fill_calls), 1)
-        self.assertEqual(llm.classify_calls, [])
+        self.assertEqual(llm.fill_calls, [])
+        self.assertEqual(len(llm.classify_calls), 1)
         self.assertEqual(r.action.value, "clarify")
         self.assertEqual(r.intent, "intent_3")
 
@@ -112,13 +118,13 @@ class TestHighRiskDirectGate(unittest.TestCase):
         self.assertEqual(llm.fill_calls, [])
         self.assertNotEqual(r.action.value, "execute")
 
-    def test_missing_not_said_clarify_zero_llm(self):
+    def test_missing_not_said_llm_decides_clarifies(self):
         tax = make_taxonomy(
             slots=[SlotSpec("room", required=True)],
             high_risk="intent_3")
-        llm = FillLLM()
+        llm = FillLLM(classify_slots={})
         r = engine(tax, llm).recognize("请办理第3号业务")
-        self.assertEqual(llm.classify_calls, [])
+        self.assertEqual(len(llm.classify_calls), 1)
         self.assertEqual(r.action.value, "clarify")
 
 

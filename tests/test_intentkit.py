@@ -143,7 +143,20 @@ class TestContext(unittest.TestCase):
                                 pattern=r"(科技|财经|体育)", prompt="总结哪方面?")],
             ),
         ])
-        eng = Engine(tax, now_fn=lambda: now[0])
+        class Backend:
+            name = "fake_llm"
+            def recognize(self, request, taxonomy, restrict_to=None):
+                from intentkit.models import Candidate
+                from intentkit.recognizers.base import StageResult
+                intent = ("summarize_news" if "总结" in request.text
+                          else "query_news")
+                slots = {"topic": "科技"} if "科技" in request.text else {}
+                return StageResult(
+                    candidates=[Candidate(intent, 0.95, self.name)],
+                    slots=slots,
+                    slots_raw={k: str(v) for k, v in slots.items()})
+        eng = Engine(tax, recognizer=Backend(),
+                     now_fn=lambda: now[0])
         r1 = eng.recognize("查科技新闻")
         self.assertEqual(r1.action, Action.EXECUTE)
         self.assertEqual(r1.slots.get("topic"), "科技")
@@ -364,19 +377,23 @@ class TestTaxonomyFormat(unittest.TestCase):
 
 
 class TestFourStepFlow(unittest.TestCase):
-    def test_rule_fast_path_skips_llm(self):
+    def test_slotted_rule_hit_goes_to_llm(self):
+        # Per-scenario split: refund needs order_id, so the rule
+        # hit only nominates; the LLM decides + extracts.
         calls = []
 
         def fake_llm(system, user):
             calls.append(user)
-            return json.dumps({"candidates": [{"intent": "unknown",
-                                               "confidence": 0.9}], "slots": {}})
+            return json.dumps({"candidates": [{"intent": "refund",
+                                               "confidence": 0.9}],
+                               "slots": {}})
 
         engine = Engine(make_taxonomy(), recognizer=LLMRecognizer(fake_llm))
-        r = engine.recognize("我要退款")  # exact example -> rule accepts
-        self.assertEqual(r.source, "rule")
-        self.assertEqual(calls, [])
-        self.assertEqual([s.stage for s in r.trace], ["rule", "step5"])
+        r = engine.recognize("我要退款")  # exact example -> rule nominates
+        self.assertEqual(r.source, "llm")
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(r.action, Action.CLARIFY)
+        self.assertEqual(r.missing_slots, ["order_id"])
 
     def test_llm_main_when_rule_unsure(self):
         def fake_llm(system, user):

@@ -128,7 +128,7 @@ class TestCalibrationAudit12(unittest.TestCase):
 
         engine = Engine(tax, recognizer=FakeLLM())
         examples = [
-            # rule fast path (exact example) -> excluded
+            # slotted rule hit nominates -> backend decides, collected
             {"text": "我想听歌", "intent": "play_music"},
             # main backend -> collected
             {"text": "钱退回来吧", "intent": "apply_refund"},
@@ -144,7 +144,7 @@ class TestCalibrationAudit12(unittest.TestCase):
         # the unknown example actually unknown via rule-only check is
         # unnecessary -- coverage counts are what matter here.
         pairs = collect_pairs(engine, examples)
-        self.assertEqual(len(pairs), 2)  # backend examples only
+        self.assertEqual(len(pairs), 3)  # backend examples only
         report = calibration_report(engine, examples)
         cov = report["coverage"]
         self.assertEqual(cov["total"], 4)

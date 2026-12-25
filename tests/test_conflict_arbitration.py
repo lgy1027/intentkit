@@ -77,12 +77,14 @@ class TestSlotArbitration(unittest.TestCase):
         self.assertEqual(result.action, Action.EXECUTE)
         self.assertEqual(result.slots.get("destination"), "广州")
 
-    def test_rule_direct_semantic_slot_gets_llm_review_on_selection(self):
-        backend = Backend("book", fill={"destination": "广州"})
+    def test_rule_nominee_llm_decides_on_selection(self):
+        # Per-scenario split: slotted rule hit nominates, the LLM
+        # decides + extracts in the classify call (no fill call).
+        backend = Backend("book", {"destination": "广州"})
         engine = Engine(book_taxonomy(), recognizer=backend,
                         rule_accept_confidence=0.7)
         result = engine.recognize("订票，深圳和广州，选广州")
-        self.assertEqual(backend.fill_calls, [["destination"]])
+        self.assertEqual(backend.fill_calls, [])
         self.assertEqual(result.action, Action.EXECUTE)
         self.assertEqual(result.slots.get("destination"), "广州")
 

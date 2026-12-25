@@ -53,10 +53,12 @@ class CountingBackend:
 class FastPathProtocolTest(unittest.TestCase):
     def test_fake_fast_path_accepts_backend_never_wakes(self):
         backend = CountingBackend()
+        # pause_music needs no parameters: decisive fast path
+        # executes directly, backend never wakes.
         engine = Engine(voice_taxonomy(), recognizer=backend,
-                        fast_path=FakeFastPath())
+                        fast_path=FakeFastPath(intent="pause_music"))
         result = engine.recognize("随便说点什么")
-        self.assertEqual(result.intent, "play_news")
+        self.assertEqual(result.intent, "pause_music")
         self.assertEqual(backend.calls, 0)
 
     def test_fake_fast_path_rejects_backend_wakes(self):

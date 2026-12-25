@@ -36,7 +36,9 @@ class MultiTurnFill(unittest.IsolatedAsyncioTestCase):
         engine = make_engine(LLMRecognizer(chat))
         initial = engine.recognize("预订")
         self.assertEqual(initial.action, Action.CLARIFY)
-        self.assertFalse(calls)
+        # Slotted tool: rule nominates, one LLM classify call
+        # decides (slots-only reply degrades to clarify).
+        self.assertEqual(len(calls), 1)
         r = engine.recognize("明天北京到上海，靠窗", state=initial.next_state)
         self.assertEqual(r.action, Action.CONFIRM)
         self.assertEqual(r.slots, {"origin": "北京", "destination": "上海",
@@ -44,9 +46,10 @@ class MultiTurnFill(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(r.metadata["slot_sources"]["date"]["source"], "rule")
         self.assertEqual(r.metadata["slot_sources"]["origin"]["source"], "llm")
         self.assertEqual(engine.recognize("确认", state=r.next_state).action, Action.EXECUTE)
-        self.assertEqual(len(calls), 1)
-        self.assertIn("单工具", calls[0][0])
-        self.assertNotIn("另一工具", calls[0][1])
+        # One classify (initial) + one single-schema fill (reply).
+        self.assertEqual(len(calls), 2)
+        self.assertIn("单工具", calls[1][0])
+        self.assertNotIn("另一工具", calls[1][1])
 
     def test_no_reselection_or_overwrite(self):
         class FillOnly:

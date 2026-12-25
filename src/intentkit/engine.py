@@ -1,11 +1,18 @@
 """Engine: clean, stateless 6-step cascade orchestrator.
 
-Pipeline:
+Pipeline (per-scenario split, Li 2026-12-25):
   0. context short-circuit (pending confirm / slot-fill clarify / cancel / escape)
-  1. exact rule fast path (RuleRecognizer)
+  1. exact rule fast path (RuleRecognizer): a decisive hit on a
+     NO-slot tool executes directly, zero LLM; a decisive hit on
+     a slotted tool is only a strong nomination (guaranteed a
+     Top-K seat), never a direct execution
   2. pluggable coarse Top-K retrieval (SetFit / Embedding / BM25 / Decision)
+     -- narrowing only for slotted tools; direct_hit executes
+     only no-slot tools when a backend is configured
   3. layered slot extraction after tool is fixed (rules -> single-schema LLM)
-  4. LLM fallback on Top-K (with optional 1-shot none_of_above tail expansion)
+     -- fixed-tool path: no-slot direct, or no-backend degrade
+  4. LLM decides the tool + extracts parameters on Top-K for
+     slotted tools (with optional 1-shot none_of_above expansion)
   5. policy execution gate + state envelope sealing + feedback logging
 """
 from __future__ import annotations
@@ -83,8 +90,6 @@ from .slots import (
     extract_slots_detailed,
     ground_backend_slots,
     has_correction,
-    has_residual_value_evidence,
-    has_selection,
     missing_required,
     slot_source,
     validate_slots,
@@ -1358,7 +1363,22 @@ class Engine:
             spec = self.taxonomy.get(top_c.intent)
             if spec is not None:
                 keep_review = False
-                if spec.risk == "high":
+                if spec.slots and self.recognizer is not None:
+                    # Per-scenario split: a slotted tool is never
+                    # decided by the narrowing layer. The coarse
+                    # direct_hit becomes a nomination inside the
+                    # Top-K; the LLM decides + extracts.
+                    keep_review = True
+                    trace.append(TraceStep(
+                        "step2",
+                        f"coarse nominate {spec.name} "
+                        "(slotted -> llm decides)"))
+                elif spec.slots:
+                    trace.append(TraceStep(
+                        "step2",
+                        f"degraded no-backend: coarse direct "
+                        f"{spec.name} rule-extract path"))
+                if spec.risk == "high" and not keep_review:
                     if any(ch in req.text for ch in ("吗", "呢", "？", "?")):
                         keep_review = True
                     else:
@@ -1519,83 +1539,12 @@ class Engine:
         slots = validate_slots(spec, apply_defaults(spec, slots))
         missing = missing_required(spec, slots)
 
-        # Single-schema LLM slot extraction when a required
-        # non-enum slot is missing -- including on the rule
-        # fast-path, where the alternative is a clarify the user
-        # already answered -- and to review a rule-filled semantic
-        # slot when the utterance selects among mentions
-        # ("深圳和广州，选广州": first-mention binding is exactly
-        # what rules cannot arbitrate).
-        residual = has_residual_value_evidence(spec, req.text)
-        fill_targets = [
-            sl.name for sl in spec.slots
-            if sl.name in missing and not sl.choices and (
-                # Semantic slot: fill only when the utterance
-                # carries content beyond the tool trigger.
-                residual if self._is_semantic_slot(sl)
-                # Typed slot: deterministic extraction already
-                # ran; only a non-rule direct path pays for a
-                # backend second look (established contract).
-                else source != "rule")]
-        review_targets = [
-            sl.name for sl in spec.slots
-            if sl.name in slots and self._is_semantic_slot(sl)
-            and has_selection(req.text)]
-        targets = fill_targets + [
-            name for name in review_targets if name not in fill_targets]
-        if targets and self.recognizer is not None:
-            if review_targets:
-                trace.append(TraceStep(
-                    "slots",
-                    f"selection_review targets={review_targets}"))
-            grounded = {}
-            try:
-                if hasattr(self.recognizer, "fill_slots"):
-                    f_slots, f_raw = self.recognizer.fill_slots(
-                        req, spec, targets)
-                else:
-                    single_tax = Taxonomy(
-                        [copy.deepcopy(spec)], name=self.taxonomy.name)
-                    single_tax = thaw_taxonomy(single_tax) if any(
-                        not isinstance(sl.choice_aliases, dict)
-                        for sl in spec.slots
-                    ) else single_tax
-                    llm_stage = self.recognizer.recognize(req, single_tax)
-                    f_slots, f_raw = llm_stage.slots, llm_stage.slots_raw
-                if f_slots:
-                    grounded, _g_raw, _dropped = ground_backend_slots(
-                        spec, f_slots, f_raw, req.text, self.now_fn())
-                    self._merge_grounded_slots(
-                        spec, req.text, slots, sources,
-                        grounded, _g_raw, trace)
-                # A selection the backend could not arbitrate
-                # leaves the rule's first mention untrusted:
-                # clarify instead of executing a guess.
-                for name in review_targets:
-                    if name not in grounded:
-                        slots.pop(name, None)
-                        sources.pop(name, None)
-                        trace.append(TraceStep(
-                            "slots",
-                            f"{name}: selection unarbitrated "
-                            "-> clarify"))
-                # Re-resolve after fill: the first resolve ran
-                # before fill, so a fill rebinding the delta
-                # as an absolute ("再加两个人" -> party=2, no
-                # baseline) must be dropped again here --
-                # order matters, classify path resolves last.
-                slots, sources = resolve_relative_slots(
-                    spec, req.text, slots, sources, req.state)
-                slots = validate_slots(spec, apply_defaults(spec, slots))
-                missing = missing_required(spec, slots)
-            except Exception as exc:
-                trace.append(TraceStep(
-                    "slot_llm", f"error={type(exc).__name__}"))
-                for name in review_targets:
-                    slots.pop(name, None)
-                    sources.pop(name, None)
-                missing = missing_required(spec, slots)
-
+        # No single-schema fill/review here any more: with a
+        # backend configured a slotted tool never reaches the
+        # fixed-tool path (it nominates and the LLM decides +
+        # extracts); without one there is nothing to fill with.
+        # Step-0 slot-fill replies keep their own fill channel
+        # in the context handler.
         now = self.now_fn()
         for sl in spec.slots:
             if sl.type != "string" and sl.name in slots and isinstance(slots[sl.name], str):
@@ -1621,6 +1570,23 @@ class Engine:
     ) -> RecognitionResult:
         if spec is not None and not req.allows(spec.name):
             spec = None
+        # No-backend degrade must be a real degrade: without an
+        # LLM to decide + extract, a semantic slot value bound
+        # by rules alone is a nomination, never a direct
+        # execution. Strong-format slots are exempt -- a
+        # deterministic parser (date/amount/id/enum) does not
+        # guess which mention the user meant the way free-text
+        # binding does. Inherited/default values were not
+        # rule-bound this turn and are exempt; a high-risk
+        # CONFIRM already puts the value in front of the user.
+        no_backend_semantic = []
+        if self.recognizer is None and spec is not None:
+            no_backend_semantic = [
+                sl.name for sl in spec.slots
+                if sl.name in slots and self._is_semantic_slot(sl)
+                and (slot_sources.get(sl.name) or {}).get("source")
+                in ("rule", "user_correction", "relative",
+                    "explicit_total")]
         labels = {s.name: s.label for s in self.taxonomy.all()}
         if trusted_direct and spec is not None and candidates and \
                 candidates[0].authority != AUTHORITY_DIRECT:
@@ -1637,6 +1603,13 @@ class Engine:
             elif self.policy.needs_confirm(spec, confidence):
                 action = Action.CONFIRM
                 question = f"确认要执行「{spec.label}」吗?"
+            elif no_backend_semantic:
+                action = Action.CLARIFY
+                question = f"你是想「{spec.label}」吗?"
+                trace.append(TraceStep(
+                    "step5",
+                    "degraded no-backend: semantic rule fills "
+                    f"{no_backend_semantic} -> clarify (nominate)"))
             else:
                 action, question = Action.EXECUTE, None
             options = None
@@ -1656,6 +1629,15 @@ class Engine:
             action = Action.CLARIFY
             question = f"你是想「{spec.label}」吗?"
             trace.append(TraceStep("step5", "execute capped to clarify: backend failure"))
+        if action == Action.EXECUTE and spec is not None \
+                and no_backend_semantic \
+                and not self.policy.needs_confirm(spec, confidence):
+            action = Action.CLARIFY
+            question = f"你是想「{spec.label}」吗?"
+            trace.append(TraceStep(
+                "step5",
+                "degraded no-backend: semantic rule fills "
+                f"{no_backend_semantic} -> clarify (nominate)"))
         options = None
         if action == Action.CLARIFY and self.policy.is_ambiguous(candidates):
             options = [c.intent for c in candidates if c.intent not in (UNKNOWN, NONE_OF_ABOVE) and c.authority != AUTHORITY_VETO][:2]
@@ -1962,21 +1944,42 @@ class Engine:
 
 
     def _fast_terminal(self, req, fast_stage, trace):
-        """Shared sync/async: decisive fast stage -> fixed-tool
-        result, else None (pipeline continues to coarse)."""
+        """Shared sync/async: decisive fast stage -> (terminal,
+        rule_nominee). Per-scenario split: a no-slot tool
+        executes directly (zero LLM); a slotted tool is only
+        nominated -- the pipeline continues to coarse narrowing
+        and the LLM decides + extracts. With no backend
+        configured the fixed-tool degrade path runs instead
+        (semantic rule fills are capped to clarify in Step 5)."""
         if fast_stage is not None and self._fast_accepts(fast_stage):
             top = fast_stage.top()
             spec = self.taxonomy.get(top.intent) if top else None
             if spec is not None and req.allows(spec.name):
+                if spec.slots and self.recognizer is not None:
+                    trace.append(TraceStep(
+                        "rule",
+                        f"rule nominate {spec.name} "
+                        f"evidence={top.evidence!r} "
+                        f"conf={top.confidence:.3f} "
+                        f"margin={fast_stage.margin():.3f} "
+                        "(slotted -> llm decides)"))
+                    return None, spec.name
+                if spec.slots:
+                    trace.append(TraceStep(
+                        "rule",
+                        f"degraded no-backend: rule direct "
+                        f"{spec.name} evidence={top.evidence!r} "
+                        f"conf={top.confidence:.3f} "
+                        f"margin={fast_stage.margin():.3f}"))
                 return self._step3_and_5_fixed_tool(
                     req, self._stamp_direct(
                         fast_stage.candidates, "rule_accepts",
                         expected=top.intent),
-                    "rule", trace)
-        return None
+                    "rule", trace), None
+        return None, None
 
     def _pre_backend(self, req, flat_state, fast_stage, coarse_stage,
-                     trace):
+                     trace, rule_nominee=None):
         """Shared sync/async Step-2 outcome: (restrict, terminal).
         Terminal covers unknown short-circuit, coarse direct hit,
         and the no-backend rule/coarse finalize."""
@@ -1985,6 +1988,10 @@ class Engine:
         if terminal is not None:
             return restrict, terminal
         if self.recognizer is None:
+            trace.append(TraceStep(
+                "step2",
+                "degraded no-backend: rule/coarse finalize "
+                "(semantic rule fills capped to clarify)"))
             best_stage = (coarse_stage
                           if (coarse_stage and coarse_stage.candidates)
                           else (fast_stage or StageResult()))
@@ -1992,6 +1999,28 @@ class Engine:
                 req, best_stage, "rule", trace,
                 grant_reason=("rule_no_backend"
                               if best_stage is fast_stage else None))
+        if rule_nominee is not None:
+            # The rule nomination is guaranteed a seat in the
+            # LLM pool: narrowing must not squeeze out the one
+            # tool deterministic evidence already vouched for.
+            if restrict is None:
+                trace.append(TraceStep(
+                    "step2",
+                    f"rule nominate {rule_nominee} "
+                    "in llm pool (full scope)"))
+            elif rule_nominee in restrict:
+                trace.append(TraceStep(
+                    "step2",
+                    f"rule nominate {rule_nominee} in top-k"))
+            else:
+                restrict = [rule_nominee, *restrict]
+                dropped = restrict[self.max_stage_candidates:]
+                restrict = restrict[:self.max_stage_candidates]
+                trace.append(TraceStep(
+                    "step2",
+                    f"rule nominate {rule_nominee} "
+                    "guaranteed top-k seat"
+                    + (f" dropped={dropped}" if dropped else "")))
         return restrict, None
 
     def _backend_error_result(self, req, coarse_stage, fast_stage,
@@ -2048,14 +2077,16 @@ class Engine:
         trace: list[TraceStep] = []
         # Step 1: exact rules
         fast_stage = self._step1_fast_path(req, trace)
-        terminal = self._fast_terminal(req, fast_stage, trace)
+        terminal, rule_nominee = self._fast_terminal(
+            req, fast_stage, trace)
         if terminal is not None:
             return terminal
 
         # Step 2: coarse retrieval
         coarse_stage = self._step2_coarse(req, trace)
         restrict, terminal = self._pre_backend(
-            req, flat_state, fast_stage, coarse_stage, trace)
+            req, flat_state, fast_stage, coarse_stage, trace,
+            rule_nominee=rule_nominee)
         if terminal is not None:
             return terminal
 
@@ -2118,18 +2149,20 @@ class Engine:
         # Terminal sync segments run plugin code (accepts /
         # calibrator / fill_slots): offload under the deadline,
         # a late EXECUTE is discarded, never landed.
-        timed_out, terminal = await self._offload_terminal(
+        timed_out, fast_out = await self._offload_terminal(
             lambda tr: self._fast_terminal(req, fast_stage, tr),
             trace, deadline)
         if timed_out:
             return self._timeout_fallback(req, trace, flat_state)
+        terminal, rule_nominee = fast_out
         if terminal is not None:
             return terminal
 
         coarse_stage = await self._step2_coarse_async(req, trace, deadline)
         timed_out, pre = await self._offload_terminal(
             lambda tr: self._pre_backend(
-                req, flat_state, fast_stage, coarse_stage, tr),
+                req, flat_state, fast_stage, coarse_stage, tr,
+                rule_nominee=rule_nominee),
             trace, deadline)
         if timed_out:
             return self._timeout_fallback(req, trace, flat_state)

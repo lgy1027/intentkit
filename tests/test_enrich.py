@@ -73,8 +73,10 @@ class EnrichNewToolsTest(unittest.TestCase):
         self.assertEqual((r.intent, r.action.value), ("create_invoice", "execute"))
         self.assertEqual(r.slots.get("amount"), 300)
         r = engine.recognize("查一下 SKU123 的库存")
+        # sku was declared semantic at import (plain string), so
+        # the no-backend degrade nominates instead of executing.
         self.assertEqual((r.intent, r.action.value),
-                         ("query_inventory", "execute"))
+                         ("query_inventory", "clarify"))
         self.assertEqual(r.slots.get("sku"), "SKU123")
         # Unrelated traffic still falls back, enrichment did not
         # turn everything into a keyword magnet.

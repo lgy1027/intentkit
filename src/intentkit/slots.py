@@ -656,39 +656,6 @@ _ALTERNATIVE_RE = re.compile(
 _SELECTION_RE = re.compile(r"(选|就要|决定|定为|改成|改为|换成|换到)")
 
 
-def has_selection(text: str) -> bool:
-    """True when the utterance explicitly selects among mentions."""
-    return bool(_SELECTION_RE.search(text or ""))
-
-
-_RESIDUAL_FILLER = (
-    "帮我", "我想", "我要", "请帮", "一下", "请", "的", "了", "吗",
-    "呢", "吧", "啊", "嗯", "就", "是", "去", "到", "从", "在",
-    "给", "把", "个", "首", "想", "要",
-)
-
-
-def has_residual_value_evidence(spec: IntentSpec, text: str) -> bool:
-    """True when the utterance says more than the tool trigger.
-
-    A missing semantic slot justifies an LLM fill call only when
-    some content remains after removing the tool's own declared
-    surface forms (examples / keywords / display name) and closed
-    function words: "播放晴天" leaves 晴天, "我想听歌" and an
-    exact-example trigger leave nothing -- the user never said a
-    value, so clarify without paying for a fill call."""
-    residual = text or ""
-    phrases = [spec.display_name or "", *spec.examples,
-               *spec.keywords]
-    for phrase in sorted({p for p in phrases if p},
-                         key=len, reverse=True):
-        residual = residual.replace(phrase, "")
-    residual = re.sub(r"[\s，。！？!?、；;：:,.~～·…]", "", residual)
-    for filler in _RESIDUAL_FILLER:
-        residual = residual.replace(filler, "")
-    return bool(residual)
-
-
 def _slot_mentions(slot, spec, text, now):
     """(value, span) for every un-negated mention of one slot."""
     mentions = []
