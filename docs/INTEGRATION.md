@@ -27,7 +27,7 @@
 |---|---|---|---|
 | Python 库 + Dispatcher | `Engine` + `intentkit.adapters.Dispatcher` | 同进程的 Python Agent,要最细控制(队列、queue_fill、日志回传) | 宿主必须是 Python |
 | LangGraph 节点 | `make_triage_node` / `make_async_triage_node` + `make_router` | 已在用 LangGraph,想把意图分流做成图里一个节点 | 同上;状态键约定见 §4.2 |
-| WSGI HTTP 服务 | `make_wsgi_app`, `POST /recognize`、`GET /intents` | 跨语言宿主、独立部署、多实例共享一个意图服务 | 多一跳网络;state 出服务端,必须签名(§6.1) |
+| WSGI HTTP 服务 | `make_wsgi_app`, `POST /recognize`、`GET /intents`(默认关) | 跨语言宿主、独立部署、多实例共享一个意图服务 | 多一跳网络;state 出服务端,必须签名(§6.1) |
 | MCP stdio server | `python -m intentkit.adapters.mcp` | Hermes / OpenClaw / Claude Code 等 MCP 客户端,零宿主代码先验证价值 | 软接入:调不调用由主模型决定(§5) |
 
 四种形态共用同一份运行时契约(§2)和映射表(§3),选错了换形态不用
@@ -145,7 +145,8 @@ engine = Engine(
 - **state 签名**:state 只要出服务端(HTTP 请求体、MCP 工具参数、
   前端回传)就必须设 `state_secret`(§6.1)。纯库内嵌、state 只在
   服务端内存/DB 里流转可以不设。
-- **日志**:默认关。开 `log_sink` 即留存用户原文,先定脱敏与留存
+- **日志**:默认关。开 `log_sink` 后默认脱敏留存,原文须显式
+  `mask_fn=False`,先定留存
   策略再开(§6.3)。
 - Engine 配置只有一条通道——显式关键字参数,未知参数直接
   `TypeError`,拼写错误不会静默失效。
@@ -185,7 +186,7 @@ else:                                        # fallback
 合成标注集只能当回归基线,真实说法覆盖率靠线上日志回流:
 
 1. **记录**:`Engine(..., log_sink=JsonlLogSink("logs.jsonl"),
-   mask_fn=...)`,每条日志含原文(可脱敏)、state 摘要、结果、trace、
+   mask_fn=...)`,每条日志含脱敏后话语、state 摘要、结果、trace、
    延迟;`result.metadata["log_id"]` 是这条记录的键。
 2. **回传结果**:取消/拒绝确认/话题切换只有对话循环层看得见,框架
    不猜,由你上报:
@@ -508,8 +509,8 @@ action 一律 `__fallback__` 或 default(fail-closed,残留 intent
 ```python
 from intentkit.adapters import make_wsgi_app
 
-app = make_wsgi_app(engine)   # engine 未设 secret 时自动读环境变量
-                              # INTENTKIT_STATE_SECRET(生产必须设,§6.1)
+app = make_wsgi_app(engine)   # 无真实 secret 拒绝启动;engine 未设时
+                              # 读环境变量 INTENTKIT_STATE_SECRET(§6.1)
 
 # 本地开发:wsgiref;生产:gunicorn/uwsgi 等,前面挂 TLS 与鉴权
 from wsgiref.simple_server import make_server
@@ -527,7 +528,8 @@ curl -s localhost:8000/recognize -H 'Content-Type: application/json' -d '{
 #    "clarify_question": "想听什么歌?", "next_state": {...}, ...}
 # 下一轮把 next_state 原样放进 state 传回
 
-# 同步 taxonomy:给调用方建/校验映射表
+# 同步 taxonomy(默认关闭,make_wsgi_app(..., expose_intents=True)
+# 才暴露;会泄漏完整工具清单,只在可信网络开):
 curl -s localhost:8000/intents
 # → {"name": "...", "version": "...", "intents": [...]}
 ```
@@ -536,8 +538,9 @@ curl -s localhost:8000/intents
 未知路径 → `404 {"error": "not found"}`。识别本身不抛业务错误:
 unknown 是 `200` + `intent: null` + `action: "fallback"`。
 
-生产提醒:这个 app **没有鉴权、限流、CORS**,`/intents` 会暴露
-完整意图清单——只监听内网或挂在反向代理后面做 TLS/鉴权/限流,
+生产提醒:这个 app **没有鉴权、限流、CORS**;`/intents` 默认
+关闭,开启后会暴露完整意图清单——只监听内网或挂在反向代理
+后面做 TLS/鉴权/限流,
 不要裸奔公网。WSGI 是同步协议,主后端延迟(约 1 秒级)会占住
 worker,按并发量配 worker 数;`chat_fn` 客户端层设好超时
 (同步路径框架不抢占,§6.2)。
@@ -714,8 +717,8 @@ def pre_llm_call(ctx):                    # 或 before_prompt_build(ctx)
 ### 6.3 日志脱敏与留存
 
 - [ ] 开 `log_sink` 前先定策略:日志默认关、零开销;一开就
-  留存用户原文、槽位、state 摘要(签名 `_sig` 永不入日志)。
-  给 `mask_fn` 对原文与槽位字符串打码(如数字掩码),掩码
+  留存脱敏后的话语、槽位、state 摘要(签名 `_sig` 永不入日志)。
+  `mask_fn` 默认 `default_mask` 打码,原文须显式 `mask_fn=False`,掩码
   函数自身抛错时该字段记 `[mask-error]`,不会裸奔。
 - [ ] 留存期与删除机制:JSONL 文件(`JsonlLogSink`)或自有
   sink 都要配轮转/过期删除;日志是回流闭环的原料(§1.4),

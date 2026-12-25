@@ -300,7 +300,7 @@ class TestAdaptersAndEval(unittest.TestCase):
         self.assertEqual(route(state), "order_agent")
 
     def test_wsgi(self):
-        app = make_wsgi_app(self.engine)
+        app = make_wsgi_app(self.engine, allow_unsigned_state=True)
         body = json.dumps({"text": "查订单 A123"}).encode()
         environ = {
             "PATH_INFO": "/recognize", "REQUEST_METHOD": "POST",
@@ -532,7 +532,7 @@ class TestEscalateMulti(unittest.TestCase):
         self.assertEqual(router(state), "planner_node")
 
         # 3. MCPServer
-        mcp = MCPServer(eng, version="0.7.0")
+        mcp = MCPServer(eng, version="0.7.0", allow_unsigned_state=True)
         reply = mcp.handle({
             "jsonrpc": "2.0", "id": 1, "method": "tools/call",
             "params": {"name": "recognize", "arguments": {"text": "帮我做第一件和第二件事"}},
@@ -542,7 +542,7 @@ class TestEscalateMulti(unittest.TestCase):
         self.assertEqual(len(payload["candidates"]), 2)
 
         # 4. WSGI
-        app = make_wsgi_app(eng)
+        app = make_wsgi_app(eng, allow_unsigned_state=True)
         body = json.dumps({"text": "帮我做第一件和第二件事"}).encode("utf-8")
         status_holder = []
         raw = app({

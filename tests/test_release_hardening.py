@@ -90,19 +90,28 @@ class TestSecureDefaults(unittest.TestCase):
         with self.assertWarns(UserWarning):
             Engine(taxonomy(), state_secret="changeme")
 
-    def test_adapters_warn_without_secret(self):
+    def test_adapters_refuse_without_secret(self):
+        # Fail closed (audit 2026-12-25): warning-only let forged
+        # state through in production; explicit opt-in warns.
         env = {k: v for k, v in os.environ.items()
                if k != "INTENTKIT_STATE_SECRET"}
         with unittest.mock.patch.dict(os.environ, env, clear=True):
-            with self.assertWarns(UserWarning):
+            with self.assertRaises(ValueError):
                 make_wsgi_app(Engine(taxonomy()))
-            with self.assertWarns(UserWarning):
+            with self.assertRaises(ValueError):
                 MCPServer(Engine(taxonomy()))
+            with self.assertWarns(UserWarning):
+                make_wsgi_app(Engine(taxonomy()),
+                              allow_unsigned_state=True)
+            with self.assertWarns(UserWarning):
+                MCPServer(Engine(taxonomy()),
+                          allow_unsigned_state=True)
 
     def test_mcp_server_version_matches_package(self):
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            server = MCPServer(Engine(taxonomy()))
+            server = MCPServer(Engine(taxonomy()),
+                               allow_unsigned_state=True)
         self.assertEqual(server.version, intentkit.__version__)
 
 

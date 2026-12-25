@@ -1,8 +1,9 @@
 name: CI
 
 on:
+  # All branches: long-lived refactor branches are exactly where
+  # CI matters most; main-only left them unverified.
   push:
-    branches: [main]
   pull_request:
 
 jobs:
@@ -31,7 +32,7 @@ jobs:
           python-version: "3.12"
       - name: Install dev tools
         run: pip install -e ".[dev]"
-      - name: Ruff (pyflakes gate)
+      - name: Ruff (pyflakes + bugbear gate)
         run: ruff check src tests
       - name: Coverage gate
         run: |

@@ -17,7 +17,7 @@
    `recognition`（每轮识别结果）、`router_decision`（shadow
    每轮结论）、`feedback`（宿主回报），离线按 `turn_id`（router 与
    recognition 同轮）/ `log_id` 关联。**开日志即留存用户原文**：留存期与脱敏口径先定
-   （见下「取证」），`mask_fn=default_mask` 起步，在写盘前脱敏，不要开完再补。
+   （见下「取证」），脱敏默认开（`default_mask`），不要改成原文留存。
 3. **宿主回报结果**：执行完成、被取消、被用户纠正时调
    `engine.report_outcome(Outcome..., turn_id=result.turn_id)`；
    也可以把 `result.turn_id` 存下来、隔几轮再
@@ -133,7 +133,7 @@ JSONL 出。工具都在 `intentkit.tools`（`sample_shadow_turns` /
 from intentkit import AsyncJsonlLogSink, default_mask
 engine = Engine(taxonomy, log_sink=AsyncJsonlLogSink("logs.jsonl"),
                 mask_fn=default_mask)
-# SetFit 插件同理传 mask_fn=default_mask，两处必须一致，
+# SetFit 插件同理默认脱敏，两处口径必须一致，
 # 否则 router 记录的 text 是原文。
 ```
 

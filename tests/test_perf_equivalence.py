@@ -16,7 +16,7 @@ from intentkit.models import IntentSpec, RecognitionRequest
 from intentkit.recognizers.plugins.bm25 import BM25Recognizer
 from intentkit.recognizers.plugins.embedding import EmbeddingRecognizer
 from intentkit.recognizers.plugins.setfit import SetFitRecognizer
-from intentkit.recognizers.rule import RuleRecognizer, _SpecIndex
+from intentkit.recognizers.rule import RuleRecognizer
 from intentkit.taxonomy import Taxonomy
 
 
@@ -88,7 +88,7 @@ class TestRuleDfEquivalence(unittest.TestCase):
         rng = random.Random(20261224)
         atoms = ["订", "订单", "查", "查询", "取消", "发票", "天气",
                  "机票", "订票", "", "a", "ab", "abc"]
-        for trial in range(60):
+        for _trial in range(60):
             specs = []
             for i in range(rng.randint(1, 12)):
                 specs.append(spec(

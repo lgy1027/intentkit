@@ -390,7 +390,7 @@ def _aggregate_multi(report: EvalReport, ex: dict, result, taxonomy) -> None:
     slots_ok = len(gold_items) == len(pred_items) and all(
         all(type(p.slots.get(k)) is type(v) and p.slots.get(k) == v
             for k, v in (g.get("slots") or {}).items())
-        for g, p in zip(gold_items, pred_items)
+        for g, p in zip(gold_items, pred_items, strict=False)
     )
     if gold_seq == pred_seq and slots_ok:
         report.multi_exact += 1
@@ -400,7 +400,7 @@ def _aggregate_multi(report: EvalReport, ex: dict, result, taxonomy) -> None:
         report.multi_action_seq_correct += 1
     elif not any(gold_actions):
         report.multi_action_seq_correct += 1
-    for g, p in zip(gold_items, pred_items):
+    for g, p in zip(gold_items, pred_items, strict=False):
         spec = taxonomy.get(g.get("intent")) if taxonomy else None
         # Same intent only: a shifted prediction sequence executing
         # a different (low-risk) intent at this position is a

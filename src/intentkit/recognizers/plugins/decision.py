@@ -24,6 +24,7 @@ import math
 import urllib.request
 from typing import Any, Callable, Optional
 
+from ..._http import DECISION_MAX_RESPONSE_BYTES, read_limited
 from ...models import Candidate, RecognitionRequest
 from ...taxonomy import UNKNOWN, Taxonomy
 from ..base import LOW_CONFIDENCE, StageResult
@@ -56,7 +57,8 @@ def make_http_decision_client(
             method="POST",
         )
         with urllib.request.urlopen(req, timeout=timeout) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
+            data = json.loads(read_limited(
+                resp, DECISION_MAX_RESPONSE_BYTES).decode("utf-8"))
         return data.get("answers", data)
 
     return client

@@ -196,8 +196,8 @@ class TestBoostBounded(unittest.TestCase):
 
                 class BackendCapture:
                     def recognize(self, request, taxonomy,
-                                  restrict_to=None):
-                        seen["restrict"] = list(restrict_to or [])
+                                  restrict_to=None, _seen=seen):
+                        _seen["restrict"] = list(restrict_to or [])
                         return StageResult(candidates=[
                             Candidate("unknown", 0.9, "mock")])
 
@@ -290,7 +290,7 @@ class TestAuthorityMonotonicProperty(unittest.TestCase):
                     lambda cs: Engine._grant_unspecified(cs, "prop")):
                 out = transform(copy.deepcopy(cands))
                 lifted = 0
-                for before, after in zip(cands, out):
+                for before, after in zip(cands, out, strict=False):
                     if before.authority is not None:
                         self.assertEqual(after.authority,
                                          before.authority, msg)
@@ -302,7 +302,7 @@ class TestAuthorityMonotonicProperty(unittest.TestCase):
             cap = rng.choice(AUTHORITY_LEVELS)
             for before, after in zip(
                     cands, Engine._cap_authority(
-                        copy.deepcopy(cands), cap, "prop")):
+                        copy.deepcopy(cands), cap, "prop"), strict=False):
                 self.assertGreaterEqual(_rank(after.authority),
                                         _rank(before.authority), msg)
                 self.assertGreaterEqual(_rank(after.authority),
@@ -429,11 +429,12 @@ class TestAuthorityMonotonicProperty(unittest.TestCase):
             backend = (_FailingBackend() if i % 2 else _EmptyBackend())
 
             class Coarse:
-                def recognize(self, request, taxonomy):
+                def recognize(self, request, taxonomy,
+                              _authority=authority):
                     return StageResult(
                         candidates=[Candidate(
                             "alpha", rng.uniform(0.5, 0.99), "coarse",
-                            authority=authority)],
+                            authority=_authority)],
                         decision=GRAY_ZONE)
 
             engine = Engine(two_tax(), recognizer=backend,
@@ -777,10 +778,11 @@ class TestFailClosedScoresProperty(unittest.TestCase):
                                 fast_path=None)
             elif path == 1:
                 class Coarse:
-                    def recognize(self, request, taxonomy):
+                    def recognize(self, request, taxonomy,
+                                  _bad=bad):
                         return StageResult(
                             candidates=[Candidate(
-                                "alpha", bad, "coarse",
+                                "alpha", _bad, "coarse",
                                 authority="direct")],
                             decision=DIRECT_HIT)
 
@@ -796,8 +798,8 @@ class TestFailClosedScoresProperty(unittest.TestCase):
                                 fast_path=None)
             else:
                 class Calibrator:
-                    def apply(self, cands):
-                        return [Candidate(c.intent, bad, "cal",
+                    def apply(self, cands, _bad=bad):
+                        return [Candidate(c.intent, _bad, "cal",
                                           authority="direct")
                                 for c in cands]
 

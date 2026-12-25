@@ -165,7 +165,7 @@ class EmbeddingRecognizer:
             self._embed([clean_query(request.text)])[0])
         scores = index.scores(query_vec, rows)
         best: dict[str, Candidate] = {}
-        for row, score in zip(rows, scores):
+        for row, score in zip(rows, scores, strict=False):
             intent = index.names[row]
             # Raw cosine kept on the candidate for trace/calibration;
             # it is a ranking score, not a calibrated probability.

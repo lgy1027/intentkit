@@ -6,10 +6,16 @@
 [Changelog](https://github.com/lgy1027/intentkit/blob/main/CHANGELOG.md) · MIT License
 
 **通用意图识别框架:一句话进来,结构化决策出去——意图、槽位、
-置信度、动作(execute / clarify / confirm / fallback / human)。**
+置信度、动作(execute / clarify / confirm / fallback / human /
+escalate)。**
 服务通用 Agent、语音助手和各类垂域 Agent。
 **框架通用,场景差异只落在配置和数据上,不落在代码上。**
 核心零依赖,Python ≥ 3.10。
+
+> ⚠️ **安装别装错包**:PyPI 发行名是 **`pyintentkit`**
+> (`pip install pyintentkit`),import 名是 `intentkit`。
+> PyPI 上的 `intentkit` 是另一个项目,装了它 import 到的
+> 不是本框架。
 
 框架 = 契约 + 意图定义格式 + 评估闭环。分类器是可替换实现,不是本体。
 意图定义在框架里,工具定义在外面,中间一层薄映射——意图是用户想干
@@ -42,8 +48,8 @@ GLiNER 灰区消歧实测淘汰(CPU 延迟约 7s、增量内存约 734MB,
   框架不 import 任何模型 SDK;
 - **多轮上下文**:补槽、改口继承、同类实体纠正、指代、取消优先、话题切换、
   确认拒绝,状态可 HMAC 签名防伪造;
-- **多意图**:复合请求拆分 + 队列,残余扫描探针保证无连接词
-  复合句的第二个请求不被静默丢弃;
+- **多意图交接**:复合/多步请求不硬拆、不半执行,识别为
+  `escalate` 交宿主规划器(带 Top-K 候选),编排归宿主;
 - **安全默认**:高风险意图一律 confirm;槽位 grounding 防 LLM
   幻觉;prompt 注入隔离;正则 ReDoS 加载期防护;
 - **换工具不失效**:工具清单导入器 + LLM 自动 enrichment +
@@ -83,7 +89,8 @@ GLiNER 灰区消歧实测淘汰(CPU 延迟约 7s、增量内存约 734MB,
 ```
 
 - `intent: null` = unknown/超出范围,不是错误;
-- `action`:execute / clarify / confirm / fallback / human;
+- `action`:execute / clarify / confirm / fallback / human /
+  escalate(有工具但请求太复杂,交宿主规划器);
 - 框架无状态:调用方把 `next_state` 存下来,下一轮原样传回。
 - `next_state` 带信封 `{"v": 1, "ns": ..., "schema_hash": ...,
   "exp": ..., "nonce": ..., "context": {...}, "queue": {...}?}`
@@ -96,9 +103,9 @@ GLiNER 灰区消歧实测淘汰(CPU 延迟约 7s、增量内存约 734MB,
 伪造/篡改的 state 会被整包丢弃。生产部署只要 state 出服务端就必须设。
 不设 secret 时默认调用方在服务端保管 state(库内嵌场景);即便如此,
 `pending_confirm` 执行前也会复查意图在册、必填槽齐全、槽值合法。
-空字符串密钥会直接报错、占位符密钥(如 `secret`/`changeme`)会
-强警告——它们等于没签名。wsgi/mcp 适配器在没拿到密钥时会发出
-`UserWarning`,不要忽略。
+空字符串密钥会直接报错、占位符密钥(如 `secret`/`changeme`)
+等于没签名。wsgi/mcp 适配器没有真实密钥时**拒绝启动**
+(显式 `allow_unsigned_state=True` 才放行并警告,仅限本地开发)。
 
 > ⚠️ **多副本部署必读**:高风险确认的防重放默认是进程内
 > `InMemoryReplayGuard`(内存 LRU)。**多进程/多副本部署时每个
@@ -370,7 +377,11 @@ OpenAI function 风格都吃)转成意图定义草稿——工具名→意图名
 描述→意图描述、必填参数→槽位、`tool` 字段引用原工具名——再人工补
 示例/关键词。工具自身声明的 `risk` 优先保留,未声明时默认 `low`,
 可用 `import_tools(..., risk="medium"|"high")` 或 CLI `--risk` 改
-整套默认值。畸形 schema 不静默丢弃:`required` 里不在
+整套默认值。
+
+> ⚠️ **未声明 `risk` 默认 `low`**:付款、删除、发送、退款等不可逆
+> 工具必须在工具定义里显式声明 `risk: "high"`,否则导入后可能
+> 不经 confirm 直接执行。框架不会替你猜工具危险性。畸形 schema 不静默丢弃:`required` 里不在
 `properties` 的参数仍生成必填槽位,布尔/非对象 schema 容错处理,
 所有修复记录在 `spec.metadata[META_IMPORT_WARNINGS]`;工具名归一化
 碰撞或归一化为保留名 `unknown`/空时报错并指出原始工具名。完整流程见
@@ -448,7 +459,7 @@ enrich 示例 → 再评估。
 from intentkit import Engine, Outcome
 from intentkit.tools import JsonlLogSink
 
-# 1. 记录(默认关,零开销;开启即留存用户原文,先定留存策略)
+# 1. 记录(默认关,零开销;开启后默认脱敏留存,原文须显式 mask_fn=False)
 engine = Engine(taxonomy, recognizer=..., log_sink=JsonlLogSink("logs.jsonl"),
                 mask_fn=lambda s: re.sub(r"\d", "*", s))  # 可选脱敏
 result = engine.recognize(text, state=state,
@@ -459,13 +470,14 @@ engine.report_outcome(Outcome.USER_CORRECTED, turn_id=result.turn_id,
                       correct_intent="play_music")
 ```
 
-每条识别日志含时间、原文、传入 state 摘要与脱敏后的 state
-(供离线重放;state 签名 `_sig` 永不入日志)、结果
-(intent/action/slots/confidence/candidates/子意图队列)、后端
-来源、trace、延迟。核心只定义 `log_sink` 回调协议,不绑文件
-IO;`JsonlLogSink` 是现成的 JSONL 文件实现,sink 抛错不会打断
-识别。`mask_fn` 对原文与槽位字符串打码,掩码函数自身抛错时
-该字段记 `[mask-error]`,不裸奔。
+每条识别日志含时间、脱敏后的话语、传入 state 摘要与脱敏后的
+state(供离线重放;state 签名 `_sig` 永不入日志)、结果
+(intent/action/slots/confidence/candidates)、后端来源、trace、
+延迟。核心只定义 `log_sink` 回调协议,不绑文件 IO;
+`JsonlLogSink` 是现成的 JSONL 文件实现,sink 抛错不会打断识别。
+日志默认脱敏(`default_mask`):开 sink 不会静默留存原文;
+保留原文须显式 `mask_fn=False`,也可传自定义 `mask_fn`。
+掩码函数自身抛错时该字段记 `[mask-error]`,不裸奔。
 
 ```python
 from intentkit.tools import (load_log, find_suspects, bucket_stats,
@@ -618,7 +630,7 @@ FC 组没有;合成说法、单模型单次运行,数字是量级参考。
 
 依赖方向单向:适配器 → Engine → 组件 → 契约;离线工具只依赖
 运行时契约,运行时永不 import 工具。Engine 只做编排与输入输出
-封印(1340 行拆到约 700 行),具体职责在组件里;同步/异步共用
+封印,具体职责在组件里;同步/异步共用
 同一份六步流水线核心（同步/异步只差异化 I/O 驱动，不设双份队列状态机）。
 
 ```
@@ -661,11 +673,11 @@ src/intentkit/
   normalize.py    槽位类型规范化/抽取(中文数字/金额/日期时间)
   importer.py     工具清单→意图定义草稿(group/category 透传)
   recognizers/    base.py 协议 / rule.py / llm.py;plugins/(可选后端)
-  feedback.py     日志回流契约:log_sink/Outcome/脱敏(默认关)
+  feedback.py     日志回流契约:log_sink/Outcome/脱敏(日志默认关、脱敏默认开)
   tools/          离线工具:enrich / evaluate / calibration / feedback
   adapters/       可选适配
 examples/         basic.py + 三个参照场景
-tests/            387 个单元测试,零依赖
+tests/            单元测试,零依赖
 ```
 
 顶层 `import intentkit` 只导出运行时契约(Engine/Taxonomy/模型/
@@ -699,20 +711,24 @@ deprecated 名字:新项目,当前名字与格式就是唯一名字与格式。
 - **v0.5.0(级联流水线)**:架构翻转为前置级联、LLM 只兜底,
   Step 2 粗筛可插拔,分层抽参,热更新版本 pin,参数来源
   与硬校验,clarify 直通填槽;
-- **v0.6.0(当前,SetFit 前置路由)**:真 SetFit 实测
+- **v0.6.0(SetFit 前置路由)**:真 SetFit 实测
   top1 0.855 / direct 53.5%@精度 0.956,插件 + 产物包
   (toolset_hash 绑定、router_mode 三档、默认 shadow)+
   router_decision 日志回流;GLiNER 灰区实测淘汰,组合锁定
-  SetFit 前置 + 灰区 Jev/LLM + 真实日志回流。469 测试;
+  SetFit 前置 + 灰区 Jev/LLM + 真实日志回流;
+- **v0.6.6**:PyPI 发布(发行包名 pyintentkit,见
+  docs/PACKAGE-NAME.md),首个真实 Agent 集成验证;
+- **0.7.0(进行中,clean-core)**:核心精简——多意图编排交
+  宿主(escalate 交接)、权威单点裁决、槽位仲裁、安全默认
+  收紧(适配器无密钥拒绝启动、日志默认脱敏);未合并 main;
 - **后续**:真实流量 shadow 对比后切 active 并重标阈值,
-  真实数据接入优先;PyPI 发布(发行包名 pyintentkit,
-  见 docs/PACKAGE-NAME.md)。
+  真实数据接入优先。
 
 ## 文档索引
 
 - [docs/DESIGN.md](https://github.com/lgy1027/intentkit/blob/main/docs/DESIGN.md) — 设计文档:定位、契约、定义格式、状态机、安全边界、ADR
 - [docs/PIPELINE.md](https://github.com/lgy1027/intentkit/blob/main/docs/PIPELINE.md) — 六步级联流水线定稿、SetFit/GLiNER 实测与落地验收
-- [docs/FEATURES.md](https://github.com/lgy1027/intentkit/blob/main/docs/FEATURES.md) — 新特性:双后端、多轮、多意图、enrich、回流、校准、异步、适配器
+- [docs/FEATURES.md](https://github.com/lgy1027/intentkit/blob/main/docs/FEATURES.md) — 新特性:双后端、多轮、enrich、回流、校准、异步、适配器
 - [docs/INTEGRATION.md](https://github.com/lgy1027/intentkit/blob/main/docs/INTEGRATION.md) — 对接说明:映射表、四种集成形态、Hermes/OpenClaw、生产清单
 - [docs/DESIGN-v1.md](https://github.com/lgy1027/intentkit/blob/main/docs/DESIGN-v1.md) — 设计 v1:契约、定义格式、流程、里程碑
 - [docs/USAGE.md](https://github.com/lgy1027/intentkit/blob/main/docs/USAGE.md) — 使用说明:安装、定义意图、装配、action 处理、换工具、评估回流、FAQ

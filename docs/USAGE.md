@@ -364,7 +364,7 @@ LLM 后端对 typed 槽位返回 `{"raw": 原话片段, "value": 规范化值}`�
 | `backend_timeout` | float | `None` | 异步路径主后端默认超时（秒）；同步版忽略 |
 | `max_llm_calls` | int | `None` | 每轮 LLM 调用硬上限；`None` 按路由档派生，超限显式降级 |
 | `log_sink` | callable | `None` | 识别日志回调（§10.2）；默认关、零开销 |
-| `mask_fn` | callable | `None` | 日志脱敏函数，对原文与槽位字符串打码 |
+| `mask_fn` | callable / False | `None` | 日志脱敏：None=default_mask，False=保留原文，callable=自定义 |
 | `namespace` | str | `"default"` | 本引擎签发 state 的命名空间（§10.4） |
 | `state_ttl_seconds` / `pending_confirm_ttl_seconds` | float | `1800` / `300` | state 信封 TTL；`None` 关闭过期 |
 | `replay_guard` | ReplayGuard | 内存 LRU | 高风险确认防重放；多进程注入共享实现，`None` 关闭 |
@@ -577,7 +577,11 @@ MCP stdio server（见 [mcp-adapter.md](mcp-adapter.md)）。
   参数、前端回传），必须给 Engine 传 `state_secret`
   （WSGI / MCP 适配器设环境变量 `INTENTKIT_STATE_SECRET`），
   `next_state` 会带 HMAC 签名，伪造 / 篡改的 state 整包丢弃。
-  **生产部署只要 state 出服务端就必须设。**
+  **生产部署只要 state 出服务端就必须设。** WSGI / MCP 适配器
+  无真实 secret（占位符算没有）时拒绝启动，显式
+  `allow_unsigned_state=True` 才放行（仅本地开发）。注意适配器会把
+  环境变量 secret 安装到传入的 Engine 上：共享同一 Engine 给多个
+  适配器/宿主时，它们共享同一签名密钥，轮换与隔离要按共享面规划。
 
 ```python
 import os
@@ -650,6 +654,10 @@ taxonomy.save_json("intents.json")
 `category` 透传为路由分组。工具自身声明的 `risk` 优先保留；
 未声明时用 `import_tools(..., risk="low")` 的默认值，可改
 `"medium"` / `"high"`（CLI 对应 `intentkit import --risk ...`）。
+
+> ⚠️ **未声明 `risk` 默认 `low`**：付款、删除、发送、退款等不可逆
+> 工具必须显式声明 `risk: "high"`，否则导入后可能不经 confirm
+> 直接执行。
 仅带默认值的必填字段自动分级为软必填。
 其余字段保留 Schema 的必填约束。畸形 schema 不
 静默丢弃：`required` 里不在 `properties` 的参数仍生成必填槽位，
@@ -795,7 +803,7 @@ import re
 from intentkit import Engine, Outcome
 from intentkit.tools import JsonlLogSink
 
-# 1. 记录（默认关，零开销；开启即留存用户原文，先定留存策略）
+# 1. 记录（默认关，零开销；开启后默认脱敏留存，原文须显式 mask_fn=False）
 engine = Engine(taxonomy, recognizer=LLMRecognizer(chat_fn),
 log_sink=JsonlLogSink("logs.jsonl"),
 mask_fn=lambda s: re.sub(r"\d", "*", s)) # 可选脱敏

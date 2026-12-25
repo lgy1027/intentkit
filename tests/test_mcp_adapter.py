@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def make_server() -> MCPServer:
     taxonomy = Taxonomy.load(ROOT / "examples" / "voice-assistant" / "intents.json")
-    return MCPServer(Engine(taxonomy))
+    return MCPServer(Engine(taxonomy), allow_unsigned_state=True)
 
 
 def rpc(server, method, params=None, msg_id=1):

@@ -167,9 +167,12 @@ class TestMaskNumericSessionError(unittest.TestCase):
         res = RecognitionResult(
             intent="pay", confidence=0.9, action=Action.EXECUTE,
             slots={"phone": 13800138000})
+        # mask_fn=None at the builder layer is the resolved raw
+        # form (Engine mask_fn=False); default is default_mask.
         e = build_log_entry(
             text="hi", state={},
-            metadata={"session_id": "s1"}, result=res, latency_ms=1)
+            metadata={"session_id": "s1"}, result=res, latency_ms=1,
+            mask_fn=None)
         self.assertEqual(e["result"]["slots"]["phone"], 13800138000)
         self.assertEqual(e["session_id"], "s1")
 

@@ -55,8 +55,10 @@ class TestMcpLineCap(unittest.TestCase):
         from intentkit.adapters.mcp import MCPServer
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            return MCPServer(Engine(Taxonomy([IntentSpec(
-                name="x", examples=["做事"])])))
+            return MCPServer(
+                Engine(Taxonomy([IntentSpec(
+                    name="x", examples=["做事"])])),
+                allow_unsigned_state=True)
 
     def test_oversized_line_errors_and_loop_continues(self):
         from intentkit.adapters.mcp import serve_stdio
@@ -193,7 +195,6 @@ class TestAsyncBoundedPool(unittest.TestCase):
     def test_queued_work_skipped_after_timeout(self):
         import asyncio
         import threading
-        import time
         from intentkit import Engine
         from intentkit.recognizers.base import StageResult
 

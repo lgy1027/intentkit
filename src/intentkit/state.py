@@ -274,6 +274,17 @@ class SessionState:
         return cls(context=dict(context), envelope=envelope), None
 
 
+def is_placeholder_secret(secret: Optional[Union[str, bytes]]) -> bool:
+    """True for known placeholder values (``secret``/``changeme``/
+    ...): signing with one is forgeable by anyone who read the
+    docs, so adapters treat it as no secret at all."""
+    if secret is None:
+        return False
+    raw = secret if isinstance(secret, bytes) else str(secret).encode("utf-8")
+    return raw.decode("utf-8", "ignore").strip().lower() \
+        in _PLACEHOLDER_SECRETS
+
+
 def normalize_state_secret(secret: Optional[Union[str, bytes]]) -> Optional[bytes]:
     if secret is None:
         return None
@@ -282,7 +293,7 @@ def normalize_state_secret(secret: Optional[Union[str, bytes]]) -> Optional[byte
         raise ValueError(
             "state_secret is empty: pass a real secret or None "
             "(None disables signing; state must then stay server-side)")
-    if raw.decode("utf-8", "ignore").strip().lower() in _PLACEHOLDER_SECRETS:
+    if is_placeholder_secret(raw):
         warnings.warn(
             "state_secret is a known placeholder value; anyone "
             "can forge signed state. Set a long random secret "

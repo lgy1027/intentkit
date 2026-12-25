@@ -230,7 +230,7 @@ def find_suspects(
         if e.get("session_id") is not None:
             by_session.setdefault(str(e["session_id"]), []).append(e)
     for session_entries in by_session.values():
-        for prev, nxt in zip(session_entries, session_entries[1:]):
+        for prev, nxt in zip(session_entries, session_entries[1:], strict=False):
             prev_action = (prev.get("result") or {}).get("action")
             if prev_action in ("fallback", "human") and _similar(
                 prev.get("text") or "", nxt.get("text") or ""
@@ -627,7 +627,7 @@ def sample_shadow_turns(
         else:
             row["_shadow"]["sample_reasons"] = ["consistent"]
             consistent.setdefault(bucket, []).append(row)
-    for bucket, rows in consistent.items():
+    for _bucket, rows in consistent.items():
         # Stable random order per bucket, independent of log
         # arrival order beyond the turn identity itself.
         rows.sort(key=lambda r: _stable_fraction(

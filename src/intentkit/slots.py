@@ -430,19 +430,61 @@ def _seq_redos_risk(seq: Any) -> bool:
     return False
 
 
+def _load_re_parser():
+    """The stdlib regex parser (private API). Isolated so tests
+    can simulate it disappearing in a future Python."""
+    try:
+        from re import _parser as _re_parser
+    except ImportError:  # Python 3.10
+        import sre_parse as _re_parser  # type: ignore[no-redef]
+    return _re_parser
+
+
+def _is_simple_pattern(pattern: str) -> bool:
+    """Conservative shape whitelist used only when the regex
+    parser is unavailable: literals, character classes, escapes,
+    anchors, unquantified groups/alternation, and quantifiers on
+    single atoms. A quantified group, a backreference, or a
+    nested quantifier is complex -- without the parser we cannot
+    prove it safe, so it is rejected (fail closed)."""
+    if _NESTED_QUANTIFIER.search(pattern):
+        return False
+    i, n = 0, len(pattern)
+    while i < n:
+        ch = pattern[i]
+        if ch == "\\":
+            # Backreferences (\1) can backtrack catastrophically.
+            if i + 1 < n and pattern[i + 1].isdigit():
+                return False
+            i += 2
+            continue
+        if ch == "[":
+            j = pattern.find("]", i + 1)
+            if j < 0:
+                return False
+            i = j + 1
+            continue
+        if ch == ")":
+            # Quantified group: the classic ReDoS shape.
+            if i + 1 < n and pattern[i + 1] in "+*?{":
+                return False
+            i += 1
+            continue
+        i += 1
+    return True
+
+
 def _pattern_redos_risk(pattern: str) -> bool:
     try:
-        try:
-            from re import _parser as _re_parser
-        except ImportError:  # Python 3.10
-            import sre_parse as _re_parser  # type: ignore[no-redef]
-        return _seq_redos_risk(_re_parser.parse(pattern))
+        return _seq_redos_risk(_load_re_parser().parse(pattern))
     except RecursionError:
         return True  # too deeply nested to verify: fail closed
     except Exception:
-        # Parser unavailable/changed: keep the old shape check
-        # rather than rejecting every pattern.
-        return bool(_NESTED_QUANTIFIER.search(pattern))
+        # Parser unavailable/changed (private API): fail closed.
+        # Only simple strong-format shapes pass unverified;
+        # anything complex is rejected rather than waved
+        # through by a weaker shape check.
+        return not _is_simple_pattern(pattern)
 
 
 @lru_cache(maxsize=512)
@@ -962,7 +1004,7 @@ def extract_slots_detailed(
     span_owners: dict[tuple[int, int], list[str]] = {}
     for name, (_v, _r, span) in found.items():
         span_owners.setdefault(span, []).append(name)
-    for span, owners in span_owners.items():
+    for _span, owners in span_owners.items():
         if len(owners) > 1:
             keep = awaiting_slot if awaiting_slot in owners else None
             for name in owners:

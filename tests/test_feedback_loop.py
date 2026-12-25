@@ -73,7 +73,10 @@ def feedback_entry(log_id, outcome, correct_intent=None):
 class LogRecordingTests(unittest.TestCase):
     def test_entry_completeness_and_log_id(self):
         entries = []
-        eng = Engine(make_taxonomy(), log_sink=entries.append)
+        # mask_fn=False: raw retention is explicit opt-in now;
+        # this test asserts the raw entry shape.
+        eng = Engine(make_taxonomy(), log_sink=entries.append,
+                     mask_fn=False)
         result = eng.recognize("放一首晴天",
                                metadata={"session_id": "s1"})
         self.assertEqual(len(entries), 1)

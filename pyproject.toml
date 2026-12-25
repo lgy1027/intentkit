@@ -48,9 +48,11 @@ where = ["src"]
 intentkit = ["py.typed"]
 
 [tool.ruff.lint]
-# Minimal self-check gate: pyflakes only (unused imports, redefinitions,
-# undefined names). Style rules (E501 etc.) are intentionally not gated.
-select = ["F"]
+# Self-check gate: pyflakes (unused imports, redefinitions,
+# undefined names) + bugbear (mutable defaults, loop-variable
+# capture, zip without strict, ...). Style rules (E501 etc.)
+# are intentionally not gated.
+select = ["F", "B"]
 
 [tool.coverage.run]
 source = ["src/intentkit"]

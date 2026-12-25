@@ -230,7 +230,7 @@ def _all_keyword_df(all_specs: list[IntentSpec]) -> list[dict]:
     for i, spec in enumerate(all_specs):
         same_name[spec.name] = same_name.get(spec.name, 0) | (1 << i)
     result: list[dict] = []
-    for i, spec in enumerate(all_specs):
+    for _i, spec in enumerate(all_specs):
         excluded = same_name[spec.name]
         df: dict[str, int] = {}
         for keyword in spec.keywords:

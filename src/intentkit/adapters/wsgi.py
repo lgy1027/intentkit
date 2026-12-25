@@ -2,38 +2,39 @@
 
     POST /recognize  {"text": "...", "state": {...}}
     -> RecognitionResult as JSON (including action: execute|clarify|confirm|fallback|human|escalate and candidates)
-    GET  /intents    -> taxonomy JSON (for other systems to sync against)
+    GET  /intents    -> taxonomy JSON, only with expose_intents=True
 
 Run with any WSGI server, or wsgiref for local dev. No dependencies.
 
 SECURITY: ``state`` arrives in the request body, i.e. from an untrusted
-client. Set INTENTKIT_STATE_SECRET in the server environment (or pass
-Engine(state_secret=...)) so next_state is HMAC-signed and forged state
-is discarded. Production deployments MUST set it.
+client, so the app refuses to start without a real state secret
+(Engine(state_secret=...) or INTENTKIT_STATE_SECRET; known placeholder
+values count as no secret). ``allow_unsigned_state=True`` overrides
+for local dev only and warns. There is no authentication or rate
+limiting here: put it behind your gateway, never bare on the public
+internet. ``GET /intents`` returns the full taxonomy (tool names,
+risk tiers, slot shapes) and is therefore OFF by default; enable
+``expose_intents=True`` only on a trusted network. When the secret
+comes from the environment it is installed on the passed engine
+(see adapters/_state_secret.py) -- a shared engine starts signing
+for its in-process callers too.
 """
 from __future__ import annotations
 
 import json
-import os
-import warnings
 from typing import Callable
 
 from ..engine import Engine
 from ._json_depth import text_depth_exceeded
+from ._state_secret import ensure_adapter_secret
 
 
-def make_wsgi_app(engine: Engine, max_body_bytes: int = 1_048_576) -> Callable:
-    if not engine.state_secret_set:
-        secret = os.environ.get("INTENTKIT_STATE_SECRET", "")
-        if secret:
-            engine.set_state_secret(secret)
-        else:
-            warnings.warn(
-                "intentkit adapter serving WITHOUT a state secret: "
-                "client-supplied state is trusted as-is and can be "
-                "forged. Set INTENTKIT_STATE_SECRET (long random "
-                "value) in production.",
-                UserWarning, stacklevel=2)
+def make_wsgi_app(engine: Engine, max_body_bytes: int = 1_048_576,
+                  *, allow_unsigned_state: bool = False,
+                  expose_intents: bool = False) -> Callable:
+    ensure_adapter_secret(
+        engine, allow_unsigned_state=allow_unsigned_state,
+        adapter="WSGI")
     def app(environ, start_response):
         path = environ.get("PATH_INFO", "/")
         method = environ.get("REQUEST_METHOD", "GET")
@@ -43,7 +44,7 @@ def make_wsgi_app(engine: Engine, max_body_bytes: int = 1_048_576) -> Callable:
             start_response(status, [("Content-Type", "application/json; charset=utf-8")])
             return [body]
 
-        if path == "/intents" and method == "GET":
+        if path == "/intents" and method == "GET" and expose_intents:
             return respond(engine.taxonomy.to_dict())
         if path == "/recognize" and method == "POST":
             try:

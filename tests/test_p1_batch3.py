@@ -227,7 +227,7 @@ class TestAdapters(unittest.TestCase):
             app({"PATH_INFO": "/recognize", "REQUEST_METHOD": "POST",
                  "CONTENT_LENGTH": length,
                  "wsgi.input": io.BytesIO(b"{}")},
-                lambda s, h: statuses.append(s))
+                lambda s, h, _st=statuses: _st.append(s))
             self.assertTrue(statuses[0].startswith(("400", "413")),
                             (length, statuses))
 

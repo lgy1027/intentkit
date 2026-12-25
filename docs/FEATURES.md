@@ -336,7 +336,7 @@ import re
 from intentkit import Engine, Outcome
 from intentkit.tools import JsonlLogSink
 
-# 1. 记录(默认关,零开销;开启即留存用户原文,先定留存策略)
+# 1. 记录(默认关,零开销;开启后默认脱敏留存,原文须显式 mask_fn=False)
 engine = Engine(taxonomy, recognizer=LLMRecognizer(chat_fn),
                 log_sink=JsonlLogSink("logs.jsonl"),
                 mask_fn=lambda s: re.sub(r"\d", "*", s))  # 可选脱敏
@@ -521,7 +521,7 @@ from intentkit.adapters import make_wsgi_app
 
 app = make_wsgi_app(engine)
 # POST /recognize  {"text": "...", "state": {...}} -> 识别结果 JSON
-# GET  /intents    -> taxonomy JSON
+# GET  /intents    -> taxonomy JSON(默认关,expose_intents=True 才开)
 ```
 
 **MCP**（stdio server，对接 Hermes / OpenClaw 等 MCP 客户端）：

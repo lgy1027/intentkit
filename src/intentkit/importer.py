@@ -102,7 +102,7 @@ def _choice_aliases(prop: dict, enum, description: str) -> dict:
     descriptions = prop.get("enumDescriptions") or prop.get(
         "enum_descriptions")
     if isinstance(descriptions, (list, tuple)):
-        for code, surface in zip(choices, descriptions):
+        for code, surface in zip(choices, descriptions, strict=False):
             add(code, surface)
     if description:
         for code in choices:
@@ -224,26 +224,26 @@ def tool_to_intent(tool: dict, risk: str = "low") -> IntentSpec:
         # validate_slots can drop polluted values (score sliced
         # out of a ticket id) back to missing. Malformed
         # constraints degrade with a warning, never silently.
-        def _num(key):
-            value = prop.get(key)
+        def _num(key, _prop=prop, _param=param):
+            value = _prop.get(key)
             if value is None:
                 return None
             if isinstance(value, bool) or not isinstance(
                     value, (int, float)):
                 warnings.append(
-                    f"parameter {param!r}: {key} {value!r} is not "
+                    f"parameter {_param!r}: {key} {value!r} is not "
                     "a number; ignored")
                 return None
             return value
 
-        def _len(key):
-            value = prop.get(key)
+        def _len(key, _prop=prop, _param=param):
+            value = _prop.get(key)
             if value is None:
                 return None
             if isinstance(value, bool) or not isinstance(value, int) \
                     or value < 0:
                 warnings.append(
-                    f"parameter {param!r}: {key} {value!r} is not "
+                    f"parameter {_param!r}: {key} {value!r} is not "
                     "a non-negative integer; ignored")
                 return None
             return value

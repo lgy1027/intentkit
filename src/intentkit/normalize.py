@@ -498,7 +498,7 @@ def _extract_number(
         # one right after a money verb （买5000 / 转3000 / 还8000);
         # else the first number (the slot being money is itself the
         # signal).
-        for start, end, raw, parsed in candidates:
+        for start, end, _raw, parsed in candidates:
             around = text[max(0, start - 2): end + 2]
             if _MONEY_MARKERS.search(around):
                 return _as_number(parsed), text[start:end], (start, end)

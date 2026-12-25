@@ -29,9 +29,12 @@ The key is read from the environment of the server process, which the MCP
 client config controls; it never passes through tool arguments.
 
 SECURITY: ``state`` arrives as a tool argument filled by the host model,
-i.e. untrusted. Set INTENTKIT_STATE_SECRET in the server environment so
-next_state is HMAC-signed and forged state is discarded. Production
-deployments MUST set it.
+i.e. untrusted, so the server refuses to start without a real state
+secret (Engine(state_secret=...) or INTENTKIT_STATE_SECRET; known
+placeholder values count as no secret). ``allow_unsigned_state=True``
+overrides for local dev only and warns. When the secret comes from
+the environment it is installed on the passed engine (see
+adapters/_state_secret.py).
 """
 from __future__ import annotations
 
@@ -39,14 +42,15 @@ import argparse
 import json
 import os
 import sys
-import warnings
 import urllib.request
 from typing import Any, Optional, TextIO
 
+from .._http import CHAT_MAX_RESPONSE_BYTES, read_limited
 from ..engine import Engine
 from ..recognizers import LLMRecognizer
 from ..taxonomy import Taxonomy
 from ._json_depth import text_depth_exceeded, value_depth_exceeded
+from ._state_secret import ensure_adapter_secret
 
 PROTOCOL_VERSION = "2024-11-05"
 DEFAULT_MAX_LINE_CHARS = 1024 * 1024
@@ -96,18 +100,12 @@ TOOLS = [
 class MCPServer:
     """Transport-agnostic MCP request handler around one Engine."""
 
-    def __init__(self, engine: Engine, name: str = "intentkit", version: str = "0.7.0"):
-        if not engine.state_secret_set:
-            secret = os.environ.get("INTENTKIT_STATE_SECRET", "")
-            if secret:
-                engine.set_state_secret(secret)
-            else:
-                warnings.warn(
-                    "intentkit MCP adapter serving WITHOUT a state "
-                    "secret: model-supplied state is trusted as-is "
-                    "and can be forged. Set INTENTKIT_STATE_SECRET "
-                    "(long random value) in production.",
-                    UserWarning, stacklevel=2)
+    def __init__(self, engine: Engine, name: str = "intentkit",
+                 version: str = "0.7.0", *,
+                 allow_unsigned_state: bool = False):
+        ensure_adapter_secret(
+            engine, allow_unsigned_state=allow_unsigned_state,
+            adapter="MCP")
         self.engine = engine
         self.name = name
         self.version = version
@@ -316,7 +314,8 @@ def _llm_recognizer_from_env() -> Optional[LLMRecognizer]:
             },
         )
         with urllib.request.urlopen(request, timeout=60) as response:
-            data = json.loads(response.read())
+            data = json.loads(read_limited(
+                response, CHAT_MAX_RESPONSE_BYTES))
         return data["choices"][0]["message"]["content"]
 
     return LLMRecognizer(chat)

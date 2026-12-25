@@ -93,8 +93,8 @@ class WhitelistPureValue(unittest.TestCase):
                             ("换一首夜曲", "夜曲")):
             calls = []
 
-            def chat(system, user, value=value):
-                calls.append(user)
+            def chat(system, user, value=value, _calls=calls):
+                _calls.append(user)
                 return json.dumps({"slots": {"destination": value}})
 
             r = engine_with(chat).recognize(

@@ -9,11 +9,12 @@ entries go (file, queue, database) is the caller's choice;
 file sink, and the same tools module turns logs back into
 evaluation samples and enrich example candidates.
 
-Privacy: logging is OFF by default. Entries contain the user's raw
-utterance and slot values, so enabling a sink is a data-retention
-decision the caller must make explicitly. ``mask_fn`` rewrites
-text/slot strings before they reach the sink. The state HMAC
-signature (``_sig``) is never logged.
+Privacy: logging is OFF by default, and masked by default when on.
+Enabling a sink is a data-retention decision the caller must make
+explicitly; entries then carry utterance/slot strings rewritten by
+``default_mask`` unless the host passes its own ``mask_fn`` -- raw
+retention requires the explicit opt-in ``mask_fn=False``. The
+state HMAC signature (``_sig``) is never logged.
 """
 from __future__ import annotations
 
@@ -225,6 +226,25 @@ def default_mask(text: str) -> str:
     return out
 
 
+def resolve_mask_fn(mask_fn: Any) -> Optional[MaskFn]:
+    """Normalize a host ``mask_fn`` argument to the internal form.
+
+    ``None`` (the default) -> ``default_mask``: turning a sink on
+    must not silently retain raw utterances. ``False`` -> ``None``
+    internally, i.e. raw retention, only on explicit opt-in. A
+    callable passes through. Anything else is a host bug and
+    raises instead of guessing."""
+    if mask_fn is None:
+        return default_mask
+    if mask_fn is False:
+        return None
+    if callable(mask_fn):
+        return mask_fn
+    raise TypeError(
+        "mask_fn must be None (default_mask), False (raw, explicit "
+        f"opt-in) or a callable, got {type(mask_fn).__name__}")
+
+
 def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
@@ -328,7 +348,7 @@ def build_log_entry(
     metadata: Optional[dict[str, Any]],
     result: RecognitionResult,
     latency_ms: float,
-    mask_fn: Optional[MaskFn] = None,
+    mask_fn: Optional[MaskFn] = default_mask,
     namespace: Optional[str] = None,
     turn_id: Optional[str] = None,
 ) -> dict[str, Any]:
@@ -416,7 +436,7 @@ def build_feedback_entry(
     note: Optional[str] = None,
     namespace: Optional[str] = None,
     turn_id: Optional[str] = None,
-    mask_fn: Optional[MaskFn] = None,
+    mask_fn: Optional[MaskFn] = default_mask,
 ) -> dict[str, Any]:
     entry: dict[str, Any] = {
         "kind": LOG_KIND_FEEDBACK,
@@ -458,14 +478,16 @@ def build_router_log_entry(
     latency_ms: float = 0.0,
     namespace: Optional[str] = None,
     session_id: Optional[str] = None,
-    mask_fn: Optional[MaskFn] = None,
+    mask_fn: Optional[MaskFn] = default_mask,
     error: Optional[str] = None,
 ) -> dict[str, Any]:
     """One Step 2 router decision for the real-log reflux loop
     (Step 4 定稿). Offline, join on ``id`` with the recognition /
     feedback entries to label gray-zone and false-direct samples:
     ``final_intent`` / ``outcome`` are filled by that join, never
-    guessed here. Raw text is masked when ``mask_fn`` is set."""
+    guessed here. Text is masked by ``default_mask`` unless the
+    caller passes ``mask_fn=None`` (raw, explicit opt-in -- the
+    Engine/SetFit ``mask_fn=False`` form resolves to this)."""
     top = candidates[0] if candidates else None
     second = candidates[1] if len(candidates) > 1 else None
     entry: dict[str, Any] = {

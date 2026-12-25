@@ -110,8 +110,9 @@ class BackendParity(unittest.IsolatedAsyncioTestCase):
     async def test_initial_and_expansion_errors(self):
         for expand in (False, True):
             class Backend:
-                def recognize(self, request, taxonomy, restrict_to=None):
-                    if expand and restrict_to == ["alpha"]:
+                def recognize(self, request, taxonomy,
+                              restrict_to=None, _expand=expand):
+                    if _expand and restrict_to == ["alpha"]:
                         return StageResult(candidates=[Candidate(NONE_OF_ABOVE, .99, "mock")])
                     raise ValueError("backend failed")
 

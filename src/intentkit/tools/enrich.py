@@ -72,6 +72,7 @@ import urllib.request
 from dataclasses import asdict, dataclass, field
 from typing import Awaitable, Callable, Iterable, Optional, Union
 
+from .._http import CHAT_MAX_RESPONSE_BYTES, read_limited
 from ..importer import import_tools
 from ..language import CONTROL_CANCEL_PHRASES, WEAK_AFFIRM_WORDS
 from ..models import META_ENRICHED_BY, IntentSpec, RecognitionRequest
@@ -1211,7 +1212,7 @@ def _run_gate(
                 crossfire=c)
             for name, (p, t, c) in details.items()
         }
-        for name, decision in decisions.items():
+        for name, _decision in decisions.items():
             spec = taxonomy.get(name)
             if spec is not None:
                 spec.rule_fast_path = True
@@ -1580,7 +1581,8 @@ def _env_chat() -> Optional[ChatFn]:
             },
         )
         with urllib.request.urlopen(request, timeout=60) as response:
-            data = json.loads(response.read().decode("utf-8"))
+            data = json.loads(read_limited(
+                response, CHAT_MAX_RESPONSE_BYTES).decode("utf-8"))
         return data["choices"][0]["message"]["content"]
 
     return chat

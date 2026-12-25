@@ -58,7 +58,7 @@ from array import array
 from pathlib import Path
 from typing import Any, Callable, Iterable, Optional, Sequence, Union
 
-from ...feedback import build_router_log_entry
+from ...feedback import build_router_log_entry, resolve_mask_fn
 from ...models import Candidate, RecognitionRequest, TraceStep
 from ...taxonomy import Taxonomy
 from ..base import DIRECT_HIT, GRAY_ZONE, LOW_CONFIDENCE, StageResult
@@ -289,7 +289,8 @@ class SetFitRecognizer:
     runtimes). ``router_mode`` overrides the manifest. ``log_sink``
     receives one ``router_decision`` entry per call (pair with
     ``AsyncJsonlLogSink`` for non-blocking JSONL reflux); sink
-    errors are swallowed. ``mask_fn`` masks logged text.
+    errors are swallowed. ``mask_fn`` masks logged text
+    (default ``default_mask``; ``False`` keeps raw text).
     """
 
     name = "setfit"
@@ -302,7 +303,10 @@ class SetFitRecognizer:
                  router_mode: Optional[str] = None,
                  top_k: int = 8,
                  log_sink: Optional[Callable[[dict], None]] = None,
-                 mask_fn: Optional[Callable[[str], str]] = None,
+                 # None = default_mask; False = raw (explicit
+                 # opt-in); callable = host mask. Same contract
+                 # as Engine(mask_fn=...).
+                 mask_fn: Any = None,
                  threads: int = 1):
         if artifact_dir is None and manifest is None:
             raise ValueError("artifact_dir or manifest is required")
@@ -316,7 +320,7 @@ class SetFitRecognizer:
             raise ValueError(f"router_mode must be one of {ROUTER_MODES}")
         self.top_k = max(1, int(top_k))
         self._log_sink = log_sink
-        self._mask_fn = mask_fn
+        self._mask_fn = resolve_mask_fn(mask_fn)
         self._threads = max(1, int(threads))
         # Lazy load state: (manifest, tokenizer, session, W, b) or
         # ("error", message). One atomic reference swap.

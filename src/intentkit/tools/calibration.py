@@ -142,7 +142,7 @@ def fit_platt(
     n = len(pairs)
     for _ in range(iterations):
         ga = gb = 0.0
-        for x, y in zip(xs, ys):
+        for x, y in zip(xs, ys, strict=False):
             err = _sigmoid(a * x + b) - y
             ga += err * x
             gb += err

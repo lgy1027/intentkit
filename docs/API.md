@@ -1,6 +1,6 @@
 # intentkit 接口文档
 
-版本 0.6.4 · Python ≥ 3.10 · 核心零依赖 · MIT
+Python ≥ 3.10 · 核心零依赖 · MIT（版本见 CHANGELOG.md）
 
 一句话进来，结构化决策出去：调哪个工具、参数是什么、能不能直接执行。
 用法叙事见 [USAGE.md](USAGE.md)，设计见 [PIPELINE.md](PIPELINE.md)。
@@ -17,6 +17,28 @@
 
 两条总原则：**配置错误大声失败**（装配期抛异常），**运行期故障显式降级**
 （trace 记录、不崩轮次、不误执行）。详见 §7。
+
+**API 稳定性分级**（Alpha 阶段，1.0 前不承诺兼容；破坏性变更记
+CHANGELOG 与 MIGRATION.md）：
+
+- **稳定契约**（可依赖，改动走迁移说明）：`Engine` /
+  `Taxonomy` / `IntentSpec` / `SlotSpec` / `RecognitionRequest` /
+  `RecognitionResult` / `Action` / `DecisionPolicy` /
+  `LLMRecognizer` / `RuleRecognizer` / `Recognizer` /
+  `StageResult` / `Candidate` / `TraceStep` / `import_tools` /
+  `tools_to_taxonomy_dict` / `Outcome` / `default_mask`，以及
+  taxonomy JSON 格式与 `next_state` 不透明存取约定。
+- **实验面**（可用，但可能随版本调整）：`AUTHORITY_*` 常量与
+  candidate authority 语义、`AsyncRecognizer` /
+  `FastPathRecognizer` / `Calibrator` 协议细节、
+  `AsyncJsonlLogSink`、`ReplayGuard` / `InMemoryReplayGuard`、
+  `STATE_VERSION`、`NamespaceNotFoundError`、`ReloadError`、
+  `cancel_requested`，及 `intentkit.recognizers.plugins` /
+  `intentkit.adapters` / `intentkit.tools` 下的全部接口。
+- **内部/遗留**（不要依赖）：`META_IMPORT_WARNINGS`、
+  `IntentMetadata`、`SubIntentResult`、`normalize_intent_name`、
+  `LogSink` / `MaskFn` 类型别名细节。它们仍在顶层导出只是
+  历史表面积，未来版本可能收回子模块。
 
 ---
 
@@ -140,7 +162,8 @@ Engine(taxonomy, recognizer=None, policy=None, coarse_retriever=None, ...)
 - `coarse_retriever`：第 2 步粗筛插件（§5.2）；工具数 < 8 时整级跳过。
 - `policy`：`DecisionPolicy` 决策阈值；默认是未校准占位值，上线前用标注集定线。
 - `state_secret`：state 经过不可信通道（HTTP 体、前端回传）时必须设。
-- `log_sink` / `mask_fn`：日志回流与脱敏（§6.2），默认关。
+- `log_sink` / `mask_fn`：日志回流与脱敏（§6.2），日志默认关、
+  脱敏默认开（`mask_fn=False` 才留原文）。
 
 一个 Engine 可并发 `recognize()`（前提：后端/插件自身线程安全）；
 注册表是不可变快照，热更新换指针不撕裂在飞请求。
@@ -328,7 +351,7 @@ LLM 后端走 `INTENTKIT_LLM_*` 环境变量（未设则规则+BM25 粗筛）。
 | `async_max_workers` | `8` | 异步路径同步段有界线程池大小（namespace 共享）；超时线程不强杀，靠 `cancel_requested()` 协作取消 + 迟到结果作废 + 排队任务跳过 |
 | `max_stage_candidates` | `16` | 每阶段候选上限（插件边界 cap，防粗筛撑爆 LLM 漏斗） |
 | `now_fn` / `state_now_fn` | 本地时钟 | 相对时间参考 / 信封过期时钟（测试固定用） |
-| `log_sink` / `mask_fn` | `None` | 日志回流 / 脱敏 |
+| `log_sink` / `mask_fn` | `None` | 日志回流 / 脱敏（None=default_mask，False=原文） |
 | `escape_phrases` | 内置 15 词 | 控制面逃生词覆盖（pending 态新命令信号；taxonomy 探针不受影响） |
 | `namespace` | `"default"` | 本引擎签发 state 的命名空间 |
 
@@ -492,7 +515,8 @@ manifest 关键字段：`schema_version`（当前 1）、`model_version`、
 
 ### 6.2 日志回流
 
-默认关；开启即留存用户原文，先定留存策略，`mask_fn` 入 sink 前脱敏
+默认关；开启后默认 `default_mask` 脱敏，保留原文须显式
+`mask_fn=False`，也可传自定义 `mask_fn`（入 sink 前脱敏）
 （采样/标注/回流/留存规则见 SHADOW.md「取证」）。
 
 ```python

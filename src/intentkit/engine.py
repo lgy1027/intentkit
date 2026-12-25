@@ -36,13 +36,13 @@ from .context import (
 )
 from .feedback import (
     LogSink,
-    MaskFn,
     Outcome,
     begin_turn,
     build_feedback_entry,
     build_log_entry,
     current_turn_id,
     end_turn,
+    resolve_mask_fn,
 )
 from .importer import import_tools
 from .models import (
@@ -107,6 +107,7 @@ from .state import (
     ReplayGuard,
     SessionState,
     StateCodec,
+    is_placeholder_secret,
     has_pending_confirm,
     new_nonce,
     pending_confirm_intents,
@@ -142,7 +143,9 @@ class Engine:
         backend_timeout: Optional[float] = None,
         max_llm_calls: Optional[int] = None,
         log_sink: Optional[LogSink] = None,
-        mask_fn: Optional[MaskFn] = None,
+        # None = default_mask (masked by default); False = raw
+        # retention, explicit opt-in only; callable = host mask.
+        mask_fn: Any = None,
         namespace: str = DEFAULT_NAMESPACE,
         state_ttl_seconds: Optional[float] = DEFAULT_STATE_TTL_SECONDS,
         pending_confirm_ttl_seconds: Optional[float] = DEFAULT_PENDING_CONFIRM_TTL_SECONDS,
@@ -184,7 +187,7 @@ class Engine:
         self.backend_timeout = backend_timeout
         self.max_llm_calls = max_llm_calls
         self._log_sink = log_sink
-        self._mask_fn = mask_fn
+        self._mask_fn = resolve_mask_fn(mask_fn)
         self._max_clarify_attempts = max_clarify_attempts
         self._topic_switch_threshold = topic_switch_threshold
         self._state_secret = state_secret
@@ -296,6 +299,10 @@ class Engine:
     def state_secret_set(self) -> bool:
         return self._state_codec.secret_set
 
+    @property
+    def state_secret_is_placeholder(self) -> bool:
+        return is_placeholder_secret(self._state_secret)
+
     def set_state_secret(self, secret: Optional[Union[str, bytes]]) -> None:
         self._state_secret = secret
         self._secret_overridden = True
@@ -395,7 +402,10 @@ class Engine:
             backend_timeout=self.backend_timeout,
             max_llm_calls=self.max_llm_calls,
             log_sink=self._log_sink,
-            mask_fn=self._mask_fn,
+            # Resolved form: None here means raw opt-in, which
+            # the constructor spells False (None = default_mask).
+            mask_fn=self._mask_fn if self._mask_fn is not None
+            else False,
             namespace=key,
             state_ttl_seconds=self._state_ttl_seconds,
             pending_confirm_ttl_seconds=self._pending_confirm_ttl_seconds,

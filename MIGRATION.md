@@ -11,6 +11,13 @@
 - **Review required fields before reimporting tools.** The importer preserves `required` for `reason`, `remark`, `note` and similar names. Remove optional fields from the tool's `required` list. Only required fields with a declared default are automatically marked `soft_required`. Reimport or update stored intent definitions to pick up this change.
 - **Handle missing values.** Failed conversions in rule extraction leave typed fields empty. Expect `CLARIFY` for missing required values.
 
+### Security defaults (breaking)
+
+- **Adapters refuse unsigned state.** `make_wsgi_app` / `MCPServer` raise `ValueError` when no real state secret is configured (placeholder values such as `secret`/`changeme` count as missing). Pass `allow_unsigned_state=True` only for local development. WSGI `GET /intents` is now off by default; `expose_intents=True` re-enables it.
+- **Logs are masked by default.** `Engine(mask_fn=None)` and `SetFitRecognizer(mask_fn=None)` now mean `default_mask`, not raw text. Hosts that relied on raw logs for feedback reflux will see masked logs after upgrading and reflux quality may drop; pass `mask_fn=False` to explicitly keep raw text.
+- **Built-in endpoint clients cap response size** (decision model 1MiB, chat completions 4MiB); oversize responses raise `ValueError` in offline tools and degrade to fallback/clarify on runtime paths.
+- **Importer risk default is unchanged:** undeclared tools default to `risk="low"` (maintainer decision). Irreversible tools must declare `risk: "high"` explicitly.
+
 ### Conversation state and calls
 
 - Finish or discard old clarification sessions before rollout. Even with `v=1`, an active clarification without a valid `context.clarify_kind` is rejected as malformed and recognition restarts on the current input. Pass back the complete `next_state` unchanged. The kinds are `slot_fill`, `disambiguation` and `intent_confirmation`.
