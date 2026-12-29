@@ -1,73 +1,70 @@
-# 双通道编排指南：单意图快通道 + 多意图慢通道升级（0.7.0）
+# 多意图提取与跨意图引用
 
-> 0.7.0 起，`intentkit` 移除了内置的复合句连接词拆句（`multi.py`）、执行队列（`queue.py`）与残余扫描探针（`probe.py`），将多意图编排与依赖调度交由上层宿主 Agent 的规划器负责，采用**快慢双通道**协同模式。
+配置 `Engine(taxonomy, recognizer=backend, escalate_multi=True)`。默认关闭。
+开启后，常规新请求由主后端一次判断单意图或多意图，并提取参数。规则命中与粗筛的工具直达
+改为提名，因此部分无参指令也会调用模型。明确的会话控制、固定工具补槽和闲聊短路仍走原路径。
+单意图候选未命中时仍可按插件规则扩容一次。可用 `max_llm_calls=1` 限制内置模型调用。
 
----
+## 可运行示例
 
-## 1. 为什么不把多意图队列放进 `intentkit`？
-
-1. **条件依赖无法前置识别**（如“余额够了再转账”）：必须看前一步工具返回结果才能决定下一步分支。
-2. **结果依赖缺少入参**（如“查最近一笔订单，然后把它退掉”）：`order_id` 在原句里根本不存在，只能先执行查询再拿结果去填参数。
-3. **连接词拆句脆弱**：自然口语与 ASR 文本里，“顺便 / 然后 / ，”极易误拆、断指代、丢失时序逻辑。
-
-因此，`intentkit` 专注做好**单意图快筛 + 槽位追问 + 高危确认门**；多意图与前后依赖由宿主慢通道规划器（如 Parallel Tool Calling / ReAct / LangGraph）处理。
-
----
-
-## 2. 快慢双通道架构与 `Action.ESCALATE`
-
-为避免复合句（如“查下订单，顺便把发票发我邮箱”）在单意图模式下被静默丢弃一半，`Engine` 提供可选开关 `escalate_multi=True`（默认 `False`，保持现有单意图宿主行为不变）：
-
-```text
-用户输入
-   │
-   ▼
-intentkit（快通道）
-   ├── 单意图明确 ──► execute / clarify / confirm / fallback / human
-   └── Step 4 LLM 检测到明确多意图（escalate_multi=True）
-          │
-          ▼
-     Action.ESCALATE
-       - metadata["escalate_reason"] = "multi_intent"
-       - result.candidates = 粗筛 Top-K + LLM 候选（已过滤 disallowed）
-          │
-          ▼
-宿主慢通道规划器（Planner）
-   └── 只挂载 result.candidates 对应的 Top-K 工具集，做 Parallel Tool Calls / 多步调度
-```
-
-### 设计原则
-- **零额外模型调用**：`multi` 标记只在已经进入 Step 4 的 LLM 调用时顺带输出，不唤醒额外探针，也不在规则层用连接词乱拆。
-- **透传 Top-K 缩小工具面**：`Action.ESCALATE` 返回时将 Step 2 粗筛出的 Top-K 候选一并放入 `result.candidates`，宿主慢通道无需重新把几百个工具全塞进 Planner prompt。候选字段白名单：只含漏斗内（restrict + `allowed_intents`）、非 veto、已知工具的提名（`authority=nominate_only`，不带槽位）；`Dispatcher` 对 escalate 拒绝执行 intent handler，规划器拿到的是同口径白名单副本。
-
-### 已知边界（Known Boundary）
-- **直达路径绕过检测**：`multi` 标记只在请求进入 **Step 4（LLM）** 时才会生成；若某条复合句在 **Step 1（精确规则）** 或 **Step 2（粗筛 `DIRECT_HIT`）** 直接命中并短路，则不会经过 Step 4，因而也不会触发 `Action.ESCALATE`（会按单意图直接处理）。
-- 这是快慢双通道架构下**刻意保留的取舍**（不在快通道复活连接词探针，保持直达路径零额外开销与 0 误拆）。若业务要求对所有复合句 100% 拦截升级，需在宿主入口或前置规划层处理。
-
----
-
-## 3. 接入方式
-
-### 3.1 Python 库接入
+下面用本地回调模拟模型，替换为自己的 `chat` 即可接入真实服务。
 
 ```python
-from intentkit import Action, Engine, LLMRecognizer
+import json
+from intentkit import Action, Engine, IntentSpec, LLMRecognizer, SlotSpec, Taxonomy
 
-engine = Engine(
-    taxonomy,
-    recognizer=LLMRecognizer(chat_fn),
-    coarse_retriever=retriever,
-    escalate_multi=True,  # 宿主有慢通道规划器时显式开启（默认 False）
-)
+taxonomy = Taxonomy([
+    IntentSpec(name="weather", description="查天气", slots=[
+        SlotSpec("city", required=True, inheritable=True)]),
+    IntentSpec(name="hotel", description="查酒店", slots=[
+        SlotSpec("destination", required=True, inheritable=True)]),
+])
 
-result = engine.recognize(user_text, state=session_state, history=history)
-if result.action == Action.ESCALATE:
-    # 将 Top-K 候选工具交给宿主慢通道 Planner（ReAct / LangGraph / Parallel Tool Calls）
-    candidate_tools = [c.intent for c in result.candidates]
-    return slow_path_planner(user_text, history=history, candidate_tools=candidate_tools)
+def chat(system, user):
+    return json.dumps({"multi": True, "intents": [
+        {"intent": "weather", "text": "查北京天气", "confidence": 0.96,
+         "slots": {"city": "北京"}},
+        {"intent": "hotel", "text": "再看那里的酒店", "confidence": 0.94,
+         "refs": {"destination": {"from": "1.city", "raw": "那里"}}}
+    ]})
+
+engine = Engine(taxonomy, recognizer=LLMRecognizer(chat),
+                escalate_multi=True, max_llm_calls=1)
+result = engine.recognize("查北京天气，再看那里的酒店")
+assert result.action is Action.ESCALATE
+assert result.intents[1].slots == {"destination": "北京"}
+assert result.metadata["llm_calls"] == 1
 ```
 
-### 3.2 内置适配器支持
-- **`Dispatcher`**：新增 `escalate=` 回调（未传时回退 `fallback=`）。
-- **`LangGraph`**：`make_router({"__escalate__": "planner_node", ...})` 直接路由到慢通道规划节点，且 `state["candidates"]` 携带 Top-K 候选。
-- **`MCPServer` / `WSGI`**：`recognize` 返回的 JSON 包含 `action: "escalate"`、`candidates` 与 `metadata.escalate_reason`。
+## 插件契约
+
+自定义后端在 `recognize` 或 `recognize_async` 中返回 `StageResult(intents=[...])`，
+数组元素与示例中的字典相同。非空列表自动表示多意图。仅做检测的插件返回 `multi=True` 时仍可升级，
+但没有结构化子项。插件可从 `request.metadata.get("_escalate_multi")` 判断本轮是否启用。
+
+- 每项包含 `intent`、`text`、`confidence`、可选的 `slots` 和 `refs`。
+  `text` 必须是原话中按顺序出现、互不重叠的连续片段。允许重复工具。
+  类型槽位可写为 `{"raw":"两个小时","value":2}`。引擎只在该片段中校验直接给出的参数。
+- 同轮引用使用从 1 开始的原始序号，如 `1.city`。只能引用前面已经核实的直接值，不能引用
+  默认值、其他引用或未执行的工具结果。引擎校验引用原话、字段类型、单位与目标约束。
+  不明确共享的参数留空。引用来源见 `slot_sources[field]["ref"]`。
+- 同轮并列省略仅接受一种保守情况。后一片段只含连接词和工具标签或关键词，模型明确重复
+  前一项同名字段的原值或显式引用该字段并引用包含该值的原文，且两个工具都是低风险、两个字段都是允许继承的普通文本时，
+  才可复用上一项的直接证据。省略字段、存在冲突或另有明确引用时，不自动补猜。
+- 跨轮时，宿主把上一次单意图执行决策的 `next_state` 原样传回。源字段和目标字段都需
+  `inheritable=True`，有效期 300 秒，并受会话有效期和白名单限制。
+  例如“订去那里的机票”可返回
+  `{"intent":"flight","confidence":0.95,"refs":{"destination":{"from":"previous.city","raw":"那里"}}}`。
+  在单意图插件结果上用 `StageResult(..., refs=...)`。模型只需引用可用字段名，
+  真实值由框架从状态读取。不要为金额、鉴权凭证等敏感字段开启继承。
+
+## 宿主接手
+
+- 复合请求顶层为 `ESCALATE`，`intent=None`、`slots={}`、`next_state={}`。
+  `result.intents` 按原话顺序保留通过范围和证据检查的子项。
+  缺参提示 `CLARIFY`，风险确认提示 `CONFIRM`，其余交接项为 `ESCALATE`。
+  这些提示不会自动创建会话或授予执行权限。
+- `result.candidates` 仅提供不带参数的工具建议。未知、被禁止、超出候选范围或片段无效的子项
+  会被过滤，数量受 `max_stage_candidates` 限制。宿主应结合原话核对遗漏，不要把序号当幂等键。
+- `Dispatcher` 只调用一次规划器或兜底处理器。宿主负责参数追问、业务授权、确认、执行顺序、
+  结果回填和后续状态。例如“查最近订单，再把它退掉”，订单号必须由宿主查询得到，退款前仍需确认。

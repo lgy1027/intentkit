@@ -3,8 +3,7 @@
 本地粗筛插件（SetFit）带 `router_mode` 三档：`off` / `shadow` /
 `active`。新工具集、新产物包上线不要直接 `active`：先 `shadow`
 旁路跑真实流量，攒够证据再切。本文是接入步骤和切流判定表。
-机制背景见 [USAGE.md](USAGE.md) §10.2（日志回流）、§10.5（粗筛
-插件与产物包），字段表见 [API.md](API.md) §6.1/§6.2。
+接入见[宿主指南](INTEGRATION.md)，字段表见 [API](API.md#6-产物包与日志)。
 
 ## 接入三步
 
@@ -16,7 +15,7 @@
    非阻塞的 `AsyncJsonlLogSink`。三种记录同一 JSONL 流：
    `recognition`（每轮识别结果）、`router_decision`（shadow
    每轮结论）、`feedback`（宿主回报），离线按 `turn_id`（router 与
-   recognition 同轮）/ `log_id` 关联。**开日志即留存用户原文**：留存期与脱敏口径先定
+   recognition 同轮）/ `log_id` 关联。**日志可能含用户敏感信息**：留存期与脱敏口径先定
    （见下「取证」），脱敏默认开（`default_mask`），不要改成原文留存。
 3. **宿主回报结果**：执行完成、被取消、被用户纠正时调
    `engine.report_outcome(Outcome..., turn_id=result.turn_id)`；

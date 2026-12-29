@@ -1,8 +1,17 @@
+> **历史快照** · 本文记录当时的设计或实验。当前用法见 [项目首页](../../README.md) 和 [API](../API.md)。
+
 # IntentKit 0.7.0 Migration Guide (`refactor/clean-core`)
 
 0.7.0 narrows `intentkit` into a clean, thin 6-step intent-recognition middleware and removes heavy multi-turn Dialogue Management (DM) and heuristic patch baggage.
 
 ## Unreleased changes after 0.7.0
+
+### Plugin and prompt migration
+
+- Classifiers keep their local extraction behavior. A semantic extractor can set `extracts_slots = True` or return `StageResult(..., extracts_slots=True)` for a single decision. A cascade uses the winning stage’s flag. Recheck missing-field behavior if a backend previously relied on loose text patterns to supply omitted values.
+- `LLMRecognizer` now renders the parameter role, constraints and optional `IntentSpec.metadata["input_example"]`. Rebuild prompt-keyed caches when measuring the new prompts. A replay using old prompts measures downstream logic only.
+- Review which state values may reach the model. The optional `context_mask` callback applies to state values. Separately control history, user text, examples and logging.
+- Check `engine.snapshot().new_intents` after a reload. Once validated, release specific tools with `engine.reload(calibrated_intents=["reserve"])`. Passing a bare string raises an error. Feedback refreshes retain pending tools.
 
 ### Tool parameters
 

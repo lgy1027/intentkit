@@ -3,12 +3,42 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循语义化版本。0.x 阶段 API 可能有破坏性变更，会在此标注。
 
+## [Unreleased]
+
+### Documentation
+- 以当前实现重写入门、接入和架构指南，增加[多轮会话](docs/MULTI-TURN.md)和[验证方法](docs/VALIDATION.md)。旧设计、迁移说明和评测快照移入[历史归档](docs/archive/README.md)。
+
+### Runtime
+- 拆分正则、模型参数核验、结果构建、授权及快照注册逻辑。同步和异步共享最终授权和状态封装。
+- 同一操作内追问不再延长有效期，防重放覆盖较长的父状态期限。签名状态与对外参数证据隔离。
+- 调整新请求切换、无效确认追问上限、同意图重述和参数纠正规则。
+
+### Fixed
+- 修复疑问表达中的槽位证据误判、口语数量规范化和低风险并列字段的引用校验。
+
+- Embedding 在收窄启用时对低分结果也应用 Top-K，默认单次分类。插件可通过 `bounded_top_k` 选择相同行为。
+
+### Configuration
+- `rule_fast_path` 仅接受 `full`、`guarded`、`exact`、`off`。删除旧字段 `conflict_neighbors` 和 `confusable_with` 的兼容处理。
+
+### Added
+- `escalate_multi=True` 支持按原文顺序提取多意图、逐项参数校验和显式跨意图引用。`Dispatcher` 将结果一次性交给宿主规划器。
+
+### Changed
+- 语义抽参后端可通过 `extracts_slots` 声明能力。级联按最终胜出阶段处理，纯分类插件保持本地抽取。
+- 分类与补槽共享参数说明，支持单位、约束、伴随字段、可选 `metadata.input_example` 和 `context_mask`。
+- BM25 使用倒排索引和稳定的同分排序，中文锚点可补充空余候选席位。
+- 热更新保留待校准状态，校准后复查实际胜出的工具。通过 `calibrated_intents` 显式解除保护。
+
+### Fixed
+- 修复语义可选参数漏提、非法时间默认值、枚举别名重新分配冲突和部分口语数量绑定问题。
+
 ## [0.7.0] - 2026-12-22
 
 ### Added
 - **充分性契约**：`SlotSpec.requires_any_of` 声明伴随槽（提醒 content 需 time/location 至少一个），缺失降 clarify 不薄执行；语义必填 free-text 槽值恰等于工具触发词时视为信息量为零追问。全可选槽工具不算“需要参数”可直达，但本轮实际说了可选值仍走 LLM 抽取。
 
-架构瘦身重构（不兼容变更，详见 [MIGRATION.md](MIGRATION.md)）：将核心引擎收口为纯粹的 6 步意图识别中间件，剥离重型对话管理（DM）与启发式补丁。
+架构瘦身重构（不兼容变更，详见 [MIGRATION.md](docs/archive/MIGRATION.md)）：将核心引擎收口为纯粹的 6 步意图识别中间件，剥离重型对话管理（DM）与启发式补丁。
 
 ### Breaking Changes
 - **删除 pending 四态裁决链**：`LLMRecognizer.adjudicate_pending` / `adjudicate_pending_async` 及 `PENDING_SYSTEM_PROMPT`、verdict 构造全家删除——clean-core 审计确认无任何调用方（上下文层从未接它），无调用方的状态裁决代码误接上会绕 authority 闸门。pending 补槽/确认/取消仍由上下文层确定性处理。
@@ -25,7 +55,7 @@
 
 - 移除按参数名猜测编号、手机号、车牌、邮箱和数字单位的规则。请在工具 Schema 中明确声明类型、枚举或提取正则。规则转换失败的值留空，模型生成的编号必须有原文依据。
 - 导入器保留 `reason`、`note` 等字段的必填约束。仅声明了默认值的必填字段自动标为 `soft_required`。已有配置需要重新导入或手动更新。
-- 活动澄清状态必须包含有效的 `clarify_kind`。缺少该字段的旧澄清状态会被重置，即使版本号仍为 `v=1`。详见 [迁移指南](MIGRATION.md)。
+- 活动澄清状态必须包含有效的 `clarify_kind`。缺少该字段的旧澄清状态会被重置，即使版本号仍为 `v=1`。详见 [迁移指南](docs/archive/MIGRATION.md)。
 
 ### Added
 - **Shadow 取证最小版**：`default_mask` 默认脱敏（邮箱/URL/身份证/手机号/长 ID/长数字占位符，trace detail 与 feedback note 同步过 mask）；`sample_shadow_turns` 按 (namespace, toolset_hash) 分桶采样（负信号+分歧全量、一致样本确定性随机 50/桶）；标注行 intent/action/slots/misexecuted 分开标并校验；回流默认进 dev，new locked 仅限采样时留出且未被调参看过的 locked_candidate。规则见 docs/SHADOW.md「取证」章。
@@ -340,7 +370,7 @@ top1 0.855 / direct 53.5%@精度 0.956，GLiNER 灰区实测淘汰，
 
 验收（合成集，deepseek-flash）：多轮最佳 256/320（80.0%），
 最新 253/320，漏确认 0；单轮严格/任务 0.965，误执行 0；
-P95 与调用增幅见 `docs/MULTI-TURN-ATTRIBUTION.md` v0.4.1 节。
+P95 与调用增幅见 `docs/archive/MULTI-TURN-ATTRIBUTION.md` v0.4.1 节。
 
 ## [0.4.0] - 2026-12-14
 
@@ -373,8 +403,8 @@ P95 与调用增幅见 `docs/MULTI-TURN-ATTRIBUTION.md` v0.4.1 节。
   高风险确认 nonce 一次性消费（ReplayGuard）。
 - 公平基准（Strong Native FC 对比）与 P95 优化后复跑写入
   README（全量档 P95 2.88s、两级路由 P95 3.97s；多轮整段
-  236/320 = 73.8%），详见 `docs/BENCHMARK-FC.md`、
-  `docs/P95-DIAGNOSIS.md`、`docs/MULTI-TURN-ATTRIBUTION.md`。
+  236/320 = 73.8%），详见 `docs/archive/BENCHMARK-FC.md`、
+  `docs/archive/P95-DIAGNOSIS.md`、`docs/archive/MULTI-TURN-ATTRIBUTION.md`。
 
 ### 迁移说明（0.3.0 → 0.4.0）
 - **State 信封**：`next_state` 仍是唯一 v1 形状并新增信封键
@@ -414,7 +444,7 @@ P95 与调用增幅见 `docs/MULTI-TURN-ATTRIBUTION.md` v0.4.1 节。
   `intentkit.snapshot` / `intentkit.models`)。
 - **PyPI 包名**:`intentkit` 与 `intentkit-py` 在 PyPI 均已被
   他人占用,本项目未发布到 PyPI;安装走 GitHub/源码,文档已
-  修正,核查记录见 `docs/PACKAGE-NAME.md`。
+  修正,核查记录见 `docs/archive/PACKAGE-NAME.md`。
 - **Taxonomy 变更走 reload**：`engine.taxonomy` 是冻结快照，
   原地改 taxonomy 对象（追加 examples、改 slots）不再自动
   生效；改完调用 `engine.reload(taxonomy=...)`，日志回灌示例
@@ -426,7 +456,7 @@ P95 与调用增幅见 `docs/MULTI-TURN-ATTRIBUTION.md` v0.4.1 节。
 
 ### 新增
 - 日志回流闭环：`log_sink` 记录、outcome 回传、疑似错误筛选、标注合并、enrich 示例回灌。
-- 八场景真实验证（328 个工具、2142 条单轮、320 条多轮剧本）与修复复测，见 `docs/VALIDATION-8-SCENARIOS.md`。
+- 八场景真实验证（328 个工具、2142 条单轮、320 条多轮剧本）与修复复测，见 `docs/archive/VALIDATION-8-SCENARIOS.md`。
 - 高风险意图默认一律 confirm；多轮改口继承、指代、取消优先。
 - enrich 分级门禁（full / guarded / exact / off）；意图分组两级路由（prompt token -45%）。
 - 打包：LICENSE、CI、双语 README、sdist/wheel 构建。

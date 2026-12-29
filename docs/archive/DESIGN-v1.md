@@ -1,6 +1,8 @@
+> **历史快照** · 本文记录当时的设计或实验。当前用法见 [项目首页](../../README.md) 和 [API](../API.md)。
+
 # intentkit 设计 v1
 
-> 历史记录：v1 设计稿，已被 DESIGN.md 取代，为当时快照，不随版本更新；现状见 [PIPELINE.md](PIPELINE.md) 与 [API.md](API.md)。
+> 历史记录：v1 设计稿，已被 DESIGN.md 取代，为当时快照，不随版本更新；现状见 [PIPELINE.md](../PIPELINE.md) 与 [API.md](../API.md)。
 
 
 通用意图识别框架:服务通用 Agent、语音助手、垂域 Agent。

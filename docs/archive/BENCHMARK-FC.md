@@ -1,6 +1,8 @@
+> **历史快照** · 本文记录当时的设计或实验。当前用法见 [项目首页](../../README.md) 和 [API](../API.md)。
+
 # 延迟成本账本：Strong Native FC vs intentkit
 
-> 历史记录：Function Calling 对比基准记录，为当时快照，不随版本更新；现状见 [PIPELINE.md](PIPELINE.md) 与 [API.md](API.md)。
+> 历史记录：Function Calling 对比基准记录，为当时快照，不随版本更新；现状见 [PIPELINE.md](../PIPELINE.md) 与 [API.md](../API.md)。
 
 
 报告头：

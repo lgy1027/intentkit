@@ -1,6 +1,8 @@
+> **历史快照** · 本文记录当时的设计或实验。当前用法见 [项目首页](../../README.md) 和 [API](../API.md)。
+
 # 八场景真实验证报告（2026-12-13）
 
-> 历史记录：八场景验证记录，为当时快照，不随版本更新；现状见 [PIPELINE.md](PIPELINE.md) 与 [API.md](API.md)。
+> 历史记录：八场景验证记录，为当时快照，不随版本更新；现状见 [PIPELINE.md](../PIPELINE.md) 与 [API.md](../API.md)。
 
 
 方法：每场景 39–43 个工具（真实产品形态，中文描述写边界、参数 schema、风险等级），零人工 enrichment；`import_tools` 生成 taxonomy，DeepSeek（deepseek-flash）enrich 自动生成示例/关键词。测试集独立编写（口语/省略/错别字/方言式说法，不看 enrich 示例），每工具 5–6 条 + unknown 28–30 条 + 对抗样本 22–25 条（否定/无连接词复合/槽位劫持/注入/超长）。多轮每场景 40 条剧本（补槽/改口/取消/话题切换/确认拒绝/指代/复合排队/澄清回答），逐轮喂 state 断言 intent+action。参考日固定 2026-12-13。
@@ -126,7 +128,7 @@ confirm_reject 5/40（修复前 4/40、1/40）。reference/compound_queue
 改进建议 3 落地。旧二值门禁把两种失败混为一谈：弱覆盖（生成
 示例漏检自己，无害，流量落 LLM）与串扰（生成示例被识别成别的
 意图，危险）。新门禁按 LOO 三分类（pass/crossfire/miss）分级
-`rule_fast_path`（旧布尔 JSON 照常加载，`True`=full、`False`=off）：
+`rule_fast_path`（历史配置曾使用布尔值，当前仅接受 `full`、`guarded`、`exact`、`off` 字符串）：
 
 - **full**：通过率 ≥0.8，或串扰率 ≤1/6（弱覆盖不降级）；
 - **guarded**：有串扰但能泛化——只认强证据，分数封顶 0.89 低于

@@ -22,7 +22,7 @@ rate limiting, and where logs/state are stored. The security
 boundaries the framework itself maintains — state HMAC signing,
 adapter refusal to serve unsigned state, log masking by default,
 ReDoS screening of taxonomy patterns, bounded endpoint reads —
-are documented in `README.md` (state 安全) and `docs/API.md`.
+are documented in [the integration guide](docs/INTEGRATION.md) and [the state contract](docs/MULTI-TURN.md).
 Reports that a documented host responsibility (e.g. exposing the
 WSGI adapter to the public internet without a gateway) is unsafe
 are welcome as documentation issues, but they are not framework
