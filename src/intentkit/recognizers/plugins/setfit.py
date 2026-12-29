@@ -241,7 +241,7 @@ class WordPieceTokenizer:
 
     # BERT's max_input_chars_per_word: longer words are [UNK].
     # Without it greedy longest-match is quadratic on a long
-    # spaceless token (8000 chars -> ~57s, audit 高15).
+    # spaceless token.
     _MAX_WORD_CHARS = 100
     _MAX_TEXT_CHARS = 4096
 

@@ -196,7 +196,7 @@ class ArtifactRestoreTest(unittest.TestCase):
         spec = IntentSpec(
             name="refund", description="退款【边界】与查询的区别:已付款才退",
             examples=["我要退款"], keywords=["退款"],
-            rule_fast_path=True,
+            rule_fast_path="full",
             slots=[SlotSpec(name="order_id", pattern=r"(AB\d+)")])
         artifact = extract_enrich_artifact(spec)
         fresh = IntentSpec(
@@ -204,7 +204,7 @@ class ArtifactRestoreTest(unittest.TestCase):
             slots=[SlotSpec(name="order_id")])
         self.assertEqual(fresh.rule_fast_path, "exact")
         apply_enrich_artifact(fresh, artifact)
-        self.assertIs(fresh.rule_fast_path, True)
+        self.assertEqual(fresh.rule_fast_path, "full")
         self.assertIn("【边界】", fresh.description)
         self.assertEqual(fresh.slots[0].pattern, r"(AB\d+)")
 

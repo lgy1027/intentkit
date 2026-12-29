@@ -105,7 +105,7 @@ class TestRuleBoost(unittest.TestCase):
                                "confidence": 0.9, "slots": {}})
 
         tax = _tax()
-        tax.get("stop_music").rule_fast_path = True
+        tax.get("stop_music").rule_fast_path = "full"
         tax.touch()
         r = _engine(chat, FakeCoarse(["stop_music"]), tax=tax,
                     ).recognize("停音乐别放歌")
@@ -128,20 +128,13 @@ class TestSiblingCoRetrievalRemoved(unittest.TestCase):
             self.assertNotIn(f"- {name}:", prompts[0])
         self.assertEqual(r.intent, "stop_music")
 
-    def test_legacy_confusable_json_still_loads(self):
-        # Old taxonomy JSON with confusable_with / conflict_neighbors
-        # loads, fields ignored and not re-emitted.
-        tax = Taxonomy.from_dict({
-            "conflict_neighbors": {"a": ["b"]},
-            "intents": [
-                {"name": "a", "confusable_with": ["b"]},
-                {"name": "b", "confusable_with": ["a"]},
-            ]})
-        self.assertEqual(tax.names(), ["a", "b"])
-        d = tax.to_dict()
-        self.assertNotIn("conflict_neighbors", d)
-        for intent in d["intents"]:
-            self.assertNotIn("confusable_with", intent)
+    def test_obsolete_config_keys_are_rejected(self):
+        with self.assertRaisesRegex(ValueError, "conflict_neighbors"):
+            Taxonomy.from_dict({"conflict_neighbors": {}, "intents": []})
+        with self.assertRaisesRegex(ValueError, "confusable_with"):
+            Taxonomy.from_dict({"intents": [{"name": "a", "confusable_with": ["b"]}]})
+
+    def test_thaw_keeps_names(self):
         thawed = thaw_taxonomy(_tax())
         self.assertEqual(thawed.names(), _tax().names())
 

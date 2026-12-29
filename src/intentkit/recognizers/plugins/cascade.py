@@ -42,7 +42,7 @@ import copy
 import time
 from dataclasses import dataclass
 
-from ...models import RecognitionRequest, TraceStep
+from ...models import Candidate, RecognitionRequest, TraceStep
 from ...taxonomy import UNKNOWN, Taxonomy
 from ..base import (
     DIRECT_HIT, LOW_CONFIDENCE, Recognizer, StageResult,
@@ -66,21 +66,24 @@ class CascadeRecognizer:
         self.stages = stages
 
     def recognize(self, request: RecognitionRequest, taxonomy: Taxonomy) -> StageResult:
-        # Trace is per-call, carried in the StageResult (audit #15):
+        # Trace is per-call, carried in the StageResult:
         # no shared mutable state, safe under concurrent recognize().
         trace: list[TraceStep] = []
-        candidates = []
+        candidates: list[Candidate] = []
         decision = None
         answers: dict = {}
         slots: dict = {}
         slots_raw: dict = {}
         multi = False
+        refs: dict = {}
+        parts: list[dict] = []
+        extracts_slots = False
 
         def build() -> StageResult:
             return StageResult(
                 candidates=candidates, decision=decision,
                 answers=answers, slots=slots, slots_raw=slots_raw,
-                trace=trace, multi=multi,
+                trace=trace, multi=multi, extracts_slots=extracts_slots, intents=parts, refs=refs,
             )
 
         # Held UNKNOWN direct-hit awaiting later stages (see the
@@ -119,6 +122,11 @@ class CascadeRecognizer:
             )
             trace.extend(result.trace)
             multi = multi or result.multi
+            if result.multi and request.metadata.get("_escalate_multi"):
+                # An explicit compound verdict supersedes earlier single-tool
+                # guesses. Never merge argument maps across stages.
+                result.trace = trace
+                return result
 
             if (result.decision == DIRECT_HIT and top is not None
                     and top.intent == UNKNOWN
@@ -130,7 +138,8 @@ class CascadeRecognizer:
                     result.candidates, dict(result.slots),
                     dict(result.slots_raw))
                 candidates, decision = [], None
-                slots, slots_raw = {}, {}
+                slots, slots_raw, refs, parts = {}, {}, {}, []
+                extracts_slots = False
                 answers = {**answers, **result.answers}
                 trace.append(TraceStep(
                     stage=stage.recognizer.name,
@@ -164,6 +173,9 @@ class CascadeRecognizer:
                 candidates = result.candidates
                 slots = dict(result.slots)
                 slots_raw = dict(result.slots_raw)
+                refs, parts = result.refs, result.intents
+                extracts_slots = (result.extracts_slots
+                                  or getattr(stage.recognizer, "extracts_slots", False) is True)
                 pending_unknown = None
             if result.decision is not None:
                 decision = result.decision

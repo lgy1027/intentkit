@@ -6,7 +6,7 @@ import unittest
 
 from intentkit import Engine, IntentSpec, SlotSpec, Taxonomy
 from intentkit.models import Action
-from intentkit.slots import check_pattern
+from intentkit.patterns import check_pattern
 from intentkit.state import SessionState
 
 

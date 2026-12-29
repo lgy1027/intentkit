@@ -60,30 +60,30 @@ def taxonomy():
     return Taxonomy([
         IntentSpec(name="ping", display_name="打卡",
                    description="打卡签到", examples=["打卡"],
-                   keywords=["打卡"], rule_fast_path=True),
+                   keywords=["打卡"], rule_fast_path="full"),
         IntentSpec(
             name="book", display_name="订票", description="预订行程",
             examples=["订票去深圳"], keywords=["订票", "深圳"],
-            rule_fast_path=True,
+            rule_fast_path="full",
             slots=[SlotSpec("destination", display_name="目的地",
                             required=True, free_text=True,
                             pattern=r"(深圳|广州|北京|上海)")]),
         IntentSpec(name="weather", display_name="查天气",
                    description="查询天气", examples=["深圳天气"],
-                   keywords=["天气"], rule_fast_path=True,
+                   keywords=["天气"], rule_fast_path="full",
                    slots=[SlotSpec("city", display_name="城市",
                                    required=True, free_text=True)]),
         IntentSpec(
             name="pay", display_name="转账", description="转账汇款",
             examples=["转账500元"], keywords=["转账", "500元"],
-            rule_fast_path=True, risk="high",
+            rule_fast_path="full", risk="high",
             slots=[SlotSpec("amount", display_name="金额",
                             type="number", required=True,
                             unit="元")]),
         IntentSpec(
             name="alarm", display_name="定闹钟", description="设置闹钟",
             examples=["定闹钟7点"], keywords=["闹钟", "7点"],
-            rule_fast_path=True,
+            rule_fast_path="full",
             slots=[SlotSpec("time", display_name="时间",
                             type="time", required=True)]),
     ])
@@ -238,12 +238,12 @@ class OptionalSlotsDoNotForceLlm(unittest.TestCase):
         tax = Taxonomy([
             IntentSpec(name="news", display_name="看新闻",
                        description="查看新闻", examples=["看新闻"],
-                       keywords=["看新闻"], rule_fast_path=True,
+                       keywords=["看新闻"], rule_fast_path="full",
                        slots=[SlotSpec("topic", display_name="主题",
                                        required=False, free_text=True)]),
             IntentSpec(name="book", display_name="订票",
                        description="预订行程", examples=["订票"],
-                       keywords=["订票"], rule_fast_path=True,
+                       keywords=["订票"], rule_fast_path="full",
                        slots=[SlotSpec("destination", required=True,
                                        free_text=True)]),
         ])
@@ -260,7 +260,7 @@ class SufficiencyContract(unittest.TestCase):
         return Taxonomy([
             IntentSpec(name="create_reminder", display_name="创建提醒",
                        description="创建提醒", examples=["提醒我开会"],
-                       keywords=["提醒", "开会"], rule_fast_path=True,
+                       keywords=["提醒", "开会"], rule_fast_path="full",
                        slots=[
                            SlotSpec("content", display_name="内容",
                                     required=True, free_text=True,
@@ -271,7 +271,7 @@ class SufficiencyContract(unittest.TestCase):
                                     free_text=True)]),
             IntentSpec(name="ping", display_name="打卡",
                        description="打卡", examples=["打卡"],
-                       keywords=["打卡"], rule_fast_path=True)])
+                       keywords=["打卡"], rule_fast_path="full")])
 
     def test_content_without_companion_clarifies(self):
         backend = Backend("create_reminder", {"content": "项目评审"})

@@ -9,8 +9,8 @@ from intentkit.normalize import parse_chinese_number
 from intentkit.recognizers.base import DIRECT_HIT, StageResult
 from intentkit.recognizers.llm import LLMRecognizer
 from intentkit.recognizers.plugins.decision import DecisionModelRecognizer
-from intentkit.slots import (
-    extract_slots_detailed, ground_backend_slots, hard_validate_value)
+from intentkit.slots import extract_slots_detailed, hard_validate_value
+from intentkit.grounding import ground_backend_slots
 from intentkit.tools.evaluate import GateReport, run_gate
 
 

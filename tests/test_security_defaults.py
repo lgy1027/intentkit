@@ -19,13 +19,13 @@ from intentkit.adapters import make_wsgi_app
 from intentkit.adapters.mcp import MCPServer
 from intentkit.feedback import build_log_entry, resolve_mask_fn
 from intentkit.models import RecognitionResult, Action
-import intentkit.slots as slots
-from intentkit.slots import check_pattern
+import intentkit.patterns as patterns
+from intentkit.patterns import check_pattern
 
 TAX = Taxonomy([
     IntentSpec(name="call", display_name="打电话",
                keywords=["打电话"], examples=["打电话"],
-               rule_fast_path=True),
+               rule_fast_path="full"),
 ])
 REAL_SECRET = "test-only-long-random-secret-0123456789"
 
@@ -190,7 +190,7 @@ class TestRedosFailClosed(unittest.TestCase):
     def test_parser_unavailable_rejects_complex(self):
         def boom():
             raise ImportError("parser gone")
-        with mock.patch.object(slots, "_load_re_parser", boom):
+        with mock.patch.object(patterns, "_load_re_parser", boom):
             # Simple strong-format shapes still pass.
             check_pattern(r"^[A-Z]+\d+$", "t")
             check_pattern(r"(深圳|广州)", "t")

@@ -12,15 +12,17 @@ list, or unknown fields inside an intent/slot object are load errors
 from __future__ import annotations
 
 import json
+import math
+import re
 from pathlib import Path
 from typing import Iterable, Optional, Union
 
-from .models import IntentSpec, SlotSpec, canonical_rule_fast_path
-from .normalize import SLOT_TYPES
-from .slots import check_pattern
+from .models import IntentSpec, SlotSpec, rule_fast_path_level
+from .normalize import SLOT_TYPES, normalize_value
+from .patterns import check_pattern
 
 UNKNOWN = "unknown"
-# Step 4 narrow-subset exit (P1): the request is real but none of
+# Step 4 narrow-subset exit: the request is real but none of
 # the Top-K subset matches -- distinct from UNKNOWN (chitchat /
 # out-of-domain). Only offered when the LLM sees a narrowed subset;
 # the engine may expand once to Rank 6-10, else it lands as
@@ -84,10 +86,14 @@ def _validate_slot(spec: IntentSpec, slot: SlotSpec) -> None:
         ):
             raise ValueError(f"{owner}: choices must be a list of non-empty strings")
     if slot.default is not None:
-        # Fail fast on illegal defaults (Codex P2): a default that
+        # Fail fast on illegal defaults: a default that
         # violates its own constraints must not load, let alone
         # execute via default fill.
         d = slot.default
+        if isinstance(d, float) and not math.isfinite(d):
+            raise ValueError(f"{owner}: default must be finite")
+        if slot.type in ("date", "time", "datetime") and not normalize_value(slot.type, d)[1]:
+            raise ValueError(f"{owner}: invalid {slot.type} default")
         if slot.choices and slot.canonical_choice(d) is None:
             raise ValueError(f"{owner}: default {d!r} not in choices")
         if isinstance(d, (int, float)) and not isinstance(d, bool):
@@ -108,8 +114,7 @@ def _validate_slot(spec: IntentSpec, slot: SlotSpec) -> None:
             raise ValueError(f"{owner}: default must be a string")
         if isinstance(d, str):
             if slot.pattern:
-                import re as _re
-                if not _re.search(slot.pattern, d):
+                if not re.search(slot.pattern, d):
                     raise ValueError(f"{owner}: default violates pattern")
             if slot.min_length is not None and len(d) < slot.min_length:
                 raise ValueError(f"{owner}: default shorter than min_length")
@@ -164,14 +169,14 @@ class Taxonomy:
         self._intents: dict[str, IntentSpec] = {}
         # Bumped on every register(); recognizers key their prompt/rule
         # caches on it so taxonomy changes invalidate cached structures
-        # (audit #15). In-place mutation of a registered spec does NOT
+        #. In-place mutation of a registered spec does NOT
         # bump it -- re-register or rebuild instead.
         self.version_counter = 0
         for spec in intents:
             self.register(spec)
 
     def register(self, spec: IntentSpec) -> None:
-        # Full type validation at load (audit #6/#11): config errors and
+        # Full type validation at load: config errors and
         # bad regexes fail here with the intent named, not per-request.
         if not isinstance(spec, IntentSpec):
             raise ValueError(f"expected IntentSpec, got {type(spec).__name__}")
@@ -234,11 +239,7 @@ class Taxonomy:
                 f"other than {UNKNOWN!r}, or null"
             )
         try:
-            # Bool (historical JSON) or graded level string;
-            # "full"/"off" fold back to True/False so stored form
-            # is canonical and old files round-trip unchanged.
-            spec.rule_fast_path = canonical_rule_fast_path(
-                spec.rule_fast_path)
+            rule_fast_path_level(spec.rule_fast_path)
         except ValueError as exc:
             raise ValueError(f"intent {spec.name}: {exc}") from exc
         if hasattr(spec.metadata, "items") and not isinstance(spec.metadata, dict):
@@ -309,10 +310,7 @@ class Taxonomy:
     def from_dict(cls, d: dict) -> "Taxonomy":
         if not isinstance(d, dict):
             raise ValueError(f"taxonomy must be an object, got {type(d).__name__}")
-        # "conflict_neighbors" is a legacy key from the removed
-        # sibling co-retrieval (0.6.6 slim): ignored on load.
-        unknown = set(d) - {"name", "version", "intents",
-                            "conflict_neighbors"}
+        unknown = set(d) - {"name", "version", "intents"}
         if unknown:
             raise ValueError(f"taxonomy: unknown field(s) {sorted(unknown)}")
         intents = d.get("intents", [])

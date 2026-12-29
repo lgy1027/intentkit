@@ -44,7 +44,7 @@
       ],
       "risk": "low",
       "tool": "web_search",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "metadata": {
         "imported_from_tool": "web_search"
       }
@@ -79,7 +79,7 @@
       ],
       "risk": "low",
       "tool": "read_file",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "metadata": {
         "imported_from_tool": "read_file"
       }
@@ -127,7 +127,7 @@
       ],
       "risk": "medium",
       "tool": "write_code",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "metadata": {
         "imported_from_tool": "write_code"
       }
@@ -195,7 +195,7 @@
       ],
       "risk": "high",
       "tool": "book_flight",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "metadata": {
         "imported_from_tool": "book_flight"
       }
@@ -252,7 +252,7 @@
       ],
       "risk": "high",
       "tool": "send_email",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "metadata": {
         "imported_from_tool": "send_email"
       }
@@ -288,7 +288,7 @@
       ],
       "risk": "low",
       "tool": "check_calendar",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "metadata": {
         "imported_from_tool": "check_calendar"
       }
@@ -342,7 +342,7 @@
       ],
       "risk": "low",
       "tool": "translate_text",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "metadata": {
         "imported_from_tool": "translate_text"
       }
@@ -378,7 +378,7 @@
       ],
       "risk": "low",
       "tool": "summarize_text",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "metadata": {
         "imported_from_tool": "summarize_text"
       }
@@ -424,7 +424,7 @@
       ],
       "risk": "low",
       "tool": "create_reminder",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "metadata": {
         "imported_from_tool": "create_reminder"
       }
@@ -471,7 +471,7 @@
       ],
       "risk": "low",
       "tool": "analyze_data",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "metadata": {
         "imported_from_tool": "analyze_data"
       }

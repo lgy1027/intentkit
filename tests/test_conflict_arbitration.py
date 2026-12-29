@@ -51,7 +51,7 @@ def book_taxonomy():
         IntentSpec(
             name="book", display_name="订票", description="预订行程",
             examples=["订票去深圳"], keywords=["订票", "广州"],
-            rule_fast_path=True,
+            rule_fast_path="full",
             slots=[
                 SlotSpec("destination", display_name="目的地",
                          required=True, free_text=True,

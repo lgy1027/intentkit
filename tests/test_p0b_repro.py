@@ -14,7 +14,7 @@ import hashlib
 import unittest
 
 from intentkit import Engine, IntentSpec, SlotSpec, Taxonomy
-from intentkit.context import build_result
+from intentkit.result import build_result
 from intentkit.models import Action, Candidate
 from intentkit.recognizers.base import StageResult
 

@@ -21,14 +21,14 @@ class SlimExportTest(unittest.TestCase):
     def test_defaults_omitted_nondefaults_kept(self):
         spec = IntentSpec(
             name="pay", description="付款", examples=["付钱"],
-            risk="high", tool="pay.run", rule_fast_path=True,
+            risk="high", tool="pay.run", rule_fast_path="full",
             slots=[SlotSpec(name="amount", required=True,
                             type="money", minimum=0, default=0,
                             allow_default=True, unit="元"),
                    SlotSpec(name="note")])
         d = Taxonomy([spec]).to_dict()["intents"][0]
         self.assertEqual(d["risk"], "high")
-        self.assertIs(d["rule_fast_path"], True)
+        self.assertEqual(d["rule_fast_path"], "full")
         self.assertNotIn("keywords", d)
         self.assertNotIn("patterns", d)
         self.assertNotIn("display_name", d)

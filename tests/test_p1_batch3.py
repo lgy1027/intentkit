@@ -5,7 +5,8 @@ import unittest
 
 from intentkit import IntentSpec, SlotSpec
 from intentkit.language import parse_relative_delta
-from intentkit.slots import extract_slots, ground_backend_slots
+from intentkit.slots import extract_slots
+from intentkit.grounding import ground_backend_slots
 
 
 class TestRelativeComparison(unittest.TestCase):
@@ -323,27 +324,27 @@ class TestMentionNegationScope(unittest.TestCase):
     not kill slot mentions (voice eval slot regression)."""
 
     def test_control_stop_object_binds(self):
-        from intentkit.slots import _mention_negated
-        self.assertFalse(_mention_negated("取消订单AB123456", 4))
-        self.assertFalse(_mention_negated("撤销工单WO9900", 4))
+        from intentkit.slots import mention_negated
+        self.assertFalse(mention_negated("取消订单AB123456", 4))
+        self.assertFalse(mention_negated("撤销工单WO9900", 4))
 
     def test_distant_negation_does_not_bind(self):
-        from intentkit.slots import _mention_negated
+        from intentkit.slots import mention_negated
         self.assertFalse(
-            _mention_negated("这个订单不想要了帮我退掉CD998877", 12))
-        self.assertFalse(_mention_negated("不对不对是去深圳", 6))
+            mention_negated("这个订单不想要了帮我退掉CD998877", 12))
+        self.assertFalse(mention_negated("不对不对是去深圳", 6))
 
     def test_tight_negation_still_binds(self):
-        from intentkit.slots import _mention_negated
-        self.assertTrue(_mention_negated("不要去北京", 3))
-        self.assertTrue(_mention_negated("不要查AB123456，查CD654321", 3))
-        self.assertFalse(_mention_negated("不要查AB123456，查CD654321", 13))
-        self.assertTrue(_mention_negated("别订经济舱", 2))
+        from intentkit.slots import mention_negated
+        self.assertTrue(mention_negated("不要去北京", 3))
+        self.assertTrue(mention_negated("不要查AB123456，查CD654321", 3))
+        self.assertFalse(mention_negated("不要查AB123456，查CD654321", 13))
+        self.assertTrue(mention_negated("别订经济舱", 2))
 
     def test_boolean_wide_scope_kept(self):
-        from intentkit.slots import _mention_negated
+        from intentkit.slots import mention_negated
         self.assertTrue(
-            _mention_negated("不要把灯打开", 5, tight=False))
+            mention_negated("不要把灯打开", 5, tight=False))
 
 
 if __name__ == "__main__":

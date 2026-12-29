@@ -6,7 +6,7 @@ from intentkit import Action, Engine, IntentSpec, SlotSpec, Taxonomy
 from intentkit.models import Candidate
 from intentkit.recognizers.base import StageResult
 from intentkit.recognizers.rule import RuleRecognizer, SINGLE_KEYWORD_CAP
-from intentkit.slots import ground_backend_slots
+from intentkit.grounding import ground_backend_slots
 from intentkit.tools import enrich_taxonomy
 
 
@@ -103,7 +103,7 @@ class TestRelativeOrder(unittest.TestCase):
     def _engine(self):
         tax = _tax([IntentSpec(
             name="book_table", description="订桌", examples=["订桌"],
-            keywords=["订桌"], rule_fast_path=True,
+            keywords=["订桌"], rule_fast_path="full",
             slots=[SlotSpec("party", type="integer", required=True,
                             prompt="几个人")]),
             IntentSpec(name="query", description="查询")])
@@ -209,7 +209,7 @@ class TestEnrichControlSuffix(unittest.TestCase):
 class TestKeywordDedup(unittest.TestCase):
     def _stage(self, keywords, text="我要退款"):
         tax = _tax([IntentSpec(name="refund", description="退款",
-                               keywords=keywords, rule_fast_path=True),
+                               keywords=keywords, rule_fast_path="full"),
                     IntentSpec(name="query", description="查询")])
         from intentkit.models import RecognitionRequest
         return RuleRecognizer().recognize(

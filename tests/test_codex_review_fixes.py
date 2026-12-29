@@ -12,7 +12,7 @@ def reminder_tax():
     return Taxonomy([
         IntentSpec(name="create_reminder", display_name="创建提醒",
                    description="创建提醒", examples=["提醒我开会"],
-                   keywords=["提醒", "开会"], rule_fast_path=True,
+                   keywords=["提醒", "开会"], rule_fast_path="full",
                    slots=[
                        SlotSpec("content", required=True, free_text=True,
                                 requires_any_of=["time", "location"]),
@@ -20,7 +20,7 @@ def reminder_tax():
                        SlotSpec("location", free_text=True)]),
         IntentSpec(name="ping", display_name="打卡", description="打卡",
                    examples=["打卡"], keywords=["打卡"],
-                   rule_fast_path=True)])
+                   rule_fast_path="full")])
 
 
 class Backend:
@@ -74,11 +74,11 @@ class TestCodexFixes(unittest.TestCase):
         tax = Taxonomy([
             IntentSpec(name="news", display_name="看新闻",
                        description="新闻", examples=["看新闻"],
-                       keywords=["新闻"], rule_fast_path=True,
+                       keywords=["新闻"], rule_fast_path="full",
                        slots=[SlotSpec("topic", free_text=True)]),
             IntentSpec(name="ping", description="打卡",
                        examples=["打卡"], keywords=["打卡"],
-                       rule_fast_path=True)])
+                       rule_fast_path="full")])
         backend = Backend("news", {"topic": "科技"})
         engine = Engine(tax, recognizer=backend)
         r = engine.recognize("看科技新闻")
@@ -105,7 +105,7 @@ class TestSecondReview(unittest.TestCase):
         tax2 = reminder_tax()
         tax2.register(IntentSpec(name="new_tool", description="新工具",
                                  examples=["新工具"], keywords=["新工具"],
-                                 rule_fast_path=True))
+                                 rule_fast_path="full"))
         snap = engine.reload(taxonomy=tax2)
         self.assertIn("new_tool", snap.new_intents)
         snap = engine.reload(feedback_examples={})
@@ -118,11 +118,11 @@ class TestSecondReview(unittest.TestCase):
         tax = Taxonomy([
             IntentSpec(name="news", description="新闻",
                        examples=["看新闻", "看科技新闻"],
-                       keywords=["新闻"], rule_fast_path=True,
+                       keywords=["新闻"], rule_fast_path="full",
                        slots=[SlotSpec("topic", free_text=True)]),
             IntentSpec(name="ping", description="打卡",
                        examples=["打卡"], keywords=["打卡"],
-                       rule_fast_path=True)])
+                       rule_fast_path="full")])
         backend = Backend("news", {"topic": "科技"})
         engine = Engine(tax, recognizer=backend)
         r = engine.recognize("看科技新闻")

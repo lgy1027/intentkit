@@ -19,6 +19,15 @@ PSEUDO_NEGATION_WORDS = (
     "没关系", "没事", "没错", "没问题", "没什么", "没准",
 )
 
+# Mask only the internal negator of an A-not-A question. Keep offsets
+# stable so nearby genuine negation still applies to the right mention.
+_POLAR_QUESTION = re.compile(r"有没有|能不能|可不可以|是不是")
+
+
+def _question_scope(prefix: str) -> str:
+    return _POLAR_QUESTION.sub(lambda m: "·" * len(m[0]), prefix)
+
+
 SEMANTIC_NEGATION_RE = re.compile(
     r"(不要|不想|不用|不许|不准|别再|别|勿|禁止|不|没)")
 CONTROL_STOP_RE = re.compile(r"(取消|撤销|停止)")
@@ -59,7 +68,7 @@ def is_negated_before(text: str, match_start: int, *, tight: bool = False) -> bo
     clause_start = 0
     for m in _CLAUSE_SPLIT.finditer(text, 0, match_start):
         clause_start = m.end()
-    prefix = text[clause_start:match_start][-8:]
+    prefix = _question_scope(text[clause_start:match_start])[-8:]
     for word in PSEUDO_NEGATION_WORDS:
         prefix = prefix.replace(word, "")
     if tight:
@@ -70,7 +79,7 @@ def is_negated_before(text: str, match_start: int, *, tight: bool = False) -> bo
     return bool(SEMANTIC_NEGATION_RE.search(prefix) or CONTROL_STOP_RE.search(prefix))
 
 
-# Unified negation scope (72f724a audit H1): one mechanism for
+# Unified negation scope: one mechanism for
 # every slot type. A negation governs coordinated mentions in its
 # clause ("不要明天和后天" negates both dates, not just enum
 # choices) until a reassertion marker re-opens it
@@ -125,7 +134,7 @@ def negation_scopes_mention(
     clause_start = 0
     for m in _CLAUSE_SPLIT.finditer(text, 0, idx):
         clause_start = m.end()
-    prefix = text[clause_start:idx]
+    prefix = _question_scope(text[clause_start:idx])
     negs = list(_negation_matches(prefix))
     if negs:
         between = prefix[negs[-1].end():]

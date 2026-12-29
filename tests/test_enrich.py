@@ -259,7 +259,7 @@ class GateTest(unittest.TestCase):
             self.assertEqual(r.rule_fast_path_level, "full", r)
             self.assertFalse(r.rule_fast_path_disabled, r)
             self.assertTrue(r.warnings)
-        self.assertIs(tax.get("alpha").rule_fast_path, True)
+        self.assertEqual(tax.get("alpha").rule_fast_path, "full")
         self.assertEqual(Engine(tax).recognize("甲一").intent, "alpha")
         self.assertIsNone(Engine(tax).recognize("今天天气怎么样").intent)
 

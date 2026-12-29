@@ -57,6 +57,9 @@ def parse_chinese_number(text: str) -> Optional[float]:
     s = text.strip().replace(",", "").replace("，", "")
     if not s:
         return None
+    # Standalone spoken quantities, never digits inside a larger numeral.
+    if s in ("俩", "仨"):
+        return 2.0 if s == "俩" else 3.0
     # Mixed Arabic mantissa with a Chinese big unit: 3.5万 / 12亿
     m = re.fullmatch(r"(\d+(?:\.\d+)?)([万亿])", s)
     if m:
@@ -164,9 +167,9 @@ def _as_number(value: float) -> int | float:
     return int(value) if float(value).is_integer() else float(value)
 
 
-_NUMBER_TOKEN = re.compile(
+NUMBER_TOKEN = re.compile(
     r"-?\d[\d,]*(?:\.\d+)?[万亿]?"
-    r"|-?[" + _CN_NUM_CHARS + r"]+"
+    r"|[俩仨]|-?[" + _CN_NUM_CHARS + r"]+"
 )
 _MONEY_MARKERS = re.compile(r"[¥￥$]|人民币|元|块钱|块")
 _MEASURE_SUFFIX = re.compile(r"(个人|个|人|条|张|份|次|件|台|本)$")
@@ -476,7 +479,7 @@ def _extract_number(
         busy_spans.append(found_time[1])
 
     candidates: list[tuple[int, int, str, float]] = []
-    for m in _NUMBER_TOKEN.finditer(text):
+    for m in NUMBER_TOKEN.finditer(text):
         raw = m.group(0)
         if any(m.start() < end and start < m.end()
                for start, end in busy_spans):

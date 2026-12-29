@@ -122,7 +122,10 @@ def copy_stage(stage: StageResult) -> StageResult:
         answers=_copy_slots(stage.answers),
         slots=_copy_slots(stage.slots),
         slots_raw=_copy_slots(stage.slots_raw),
-        trace=list(stage.trace), multi=stage.multi)
+        trace=list(stage.trace), multi=stage.multi,
+        extracts_slots=stage.extracts_slots is True,
+        intents=_copy_parts(stage.intents, None),
+        refs=_copy_slots(stage.refs))
 
 
 def normalize_candidates(candidates: Any) -> list[Candidate]:
@@ -153,7 +156,7 @@ def normalize_candidates(candidates: Any) -> list[Candidate]:
             slots=_copy_slots(cand.slots),
             # Unspecified (None) stays unspecified for the engine
             # grant decision; an invalid value is explicit junk and
-            # caps at nominate_only, never upgrades (P0-A).
+            # caps at nominate_only, never upgrades.
             authority=(cand.authority
                        if cand.authority is None
                        or cand.authority in AUTHORITY_LEVELS
@@ -177,6 +180,13 @@ LOW_CONFIDENCE = "low_confidence"  # no trust: LLM sees full scope
 STAGE_DECISIONS = (DIRECT_HIT, GRAY_ZONE, LOW_CONFIDENCE)
 
 
+def _copy_parts(parts: Any, limit: Optional[int]) -> list[dict]:
+    # Preserve original positions for 1-based references even when malformed.
+    if not isinstance(parts, list):
+        return []
+    return [_copy_slots(part) for part in parts[:limit]]
+
+
 @dataclass
 class StageResult:
     candidates: list[Candidate] = field(default_factory=list)
@@ -190,15 +200,22 @@ class StageResult:
     answers: dict[str, Any] = field(default_factory=dict)
     slots: dict[str, Any] = field(default_factory=dict)
     # Raw wording behind typed slot values, when the backend supplies
-    # it (LLM {"raw": "明天下午三点", "value": "2026-12-14T15:00"}).
+    # it.
     # The engine grounds the raw fragment against the user text.
     slots_raw: dict[str, Any] = field(default_factory=dict)
-    # Per-call trace steps travel WITH the result (audit #15). The old
+    # Per-call trace steps travel WITH the result. The old
     # recognizer.last_trace shared attribute crossed traces between
     # concurrent calls on one engine; there is no shared state now.
     trace: list[TraceStep] = field(default_factory=list)
     # True when backend detects multiple distinct intents in one utterance.
     multi: bool = False
+    # A mixed cascade must distinguish a classifier-only result from
+    # an extractor that deliberately returned no semantic fields.
+    extracts_slots: bool = False
+    # Ordered semantic proposals, distinct from ranked tool candidates.
+    # {intent, text, confidence, slots, refs}. No execution authority.
+    intents: list[dict] = field(default_factory=list)
+    refs: dict = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         self.candidates = normalize_candidates(self.candidates)
@@ -213,7 +230,11 @@ class StageResult:
         if not isinstance(self.trace, list):
             self.trace = []
         self.trace = [t for t in self.trace if isinstance(t, TraceStep)]
-        self.multi = bool(self.multi)
+        if not isinstance(self.intents, list):
+            self.intents = []
+        if not isinstance(self.refs, dict):
+            self.refs = {}
+        self.multi = bool(self.multi or self.intents)
 
     def top(self) -> Candidate | None:
         return self.candidates[0] if self.candidates else None
@@ -251,6 +272,9 @@ def validate_stage_result(
         slots_raw=_copy_slots(stage.slots_raw),
         trace=list(stage.trace) if isinstance(stage.trace, list) else [],
         multi=bool(stage.multi),
+        extracts_slots=stage.extracts_slots is True,
+        intents=_copy_parts(stage.intents, cap),
+        refs=_copy_slots(stage.refs),
     )
 
 

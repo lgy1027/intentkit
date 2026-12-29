@@ -16,7 +16,7 @@ def catalog(add=True):
     specs = [IntentSpec(name="old", description="旧工具")]
     if add:
         specs.append(IntentSpec(name="new", description="新工具", examples=["打卡"],
-                                keywords=["打卡"], rule_fast_path=True))
+                                keywords=["打卡"], rule_fast_path="full"))
     return Taxonomy(specs)
 
 
@@ -54,7 +54,7 @@ def test_inflight_decision_uses_pinned_snapshot():
 
 def test_optional_value_in_exact_example():
     tax = Taxonomy([IntentSpec(name="news", description="查看新闻",
-        examples=["看新闻", "看科技新闻"], keywords=["新闻"], rule_fast_path=True,
+        examples=["看新闻", "看科技新闻"], keywords=["新闻"], rule_fast_path="full",
         slots=[SlotSpec("topic", display_name="主题", required=False, free_text=True)])])
     engine = Engine(tax, recognizer=Backend("news", {"topic": "科技"}))
     result = engine.recognize("看科技新闻")

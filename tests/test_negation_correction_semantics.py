@@ -11,7 +11,8 @@ from datetime import datetime
 from intentkit.context import resolve_relative_slots
 from intentkit.language import parse_relative_delta
 from intentkit.models import IntentSpec, SlotSpec
-from intentkit.slots import extract_slots, ground_backend_slots
+from intentkit.slots import extract_slots
+from intentkit.grounding import ground_backend_slots
 
 NOW = datetime(2026, 12, 24, 10, 0)
 

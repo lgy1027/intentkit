@@ -10,8 +10,8 @@ from intentkit import Engine, IntentSpec, LLMRecognizer, SlotSpec, Taxonomy
 from intentkit.models import Action, Candidate, RecognitionRequest
 from intentkit.recognizers.base import DIRECT_HIT, StageResult
 from intentkit.recognizers.plugins import BM25Recognizer
-from intentkit.slots import (extract_slots, extract_slots_detailed,
-                             ground_backend_slots)
+from intentkit.slots import extract_slots, extract_slots_detailed
+from intentkit.grounding import ground_backend_slots
 from intentkit.tools.report import summarize_shadow_logs
 
 

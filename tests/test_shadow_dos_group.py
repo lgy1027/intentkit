@@ -16,7 +16,7 @@ from intentkit.feedback import build_log_entry, build_router_log_entry
 from intentkit.models import Action, Candidate, RecognitionResult
 from intentkit.recognizers.base import StageResult
 from intentkit.recognizers.plugins.setfit import WordPieceTokenizer
-from intentkit.slots import check_pattern
+from intentkit.patterns import check_pattern
 from intentkit.tools.feedback import merge_into_dataset
 
 

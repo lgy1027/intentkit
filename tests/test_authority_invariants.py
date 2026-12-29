@@ -35,7 +35,8 @@ from intentkit.recognizers.base import (
     DIRECT_HIT, GRAY_ZONE, LOW_CONFIDENCE, StageResult,
     normalize_candidates)
 from intentkit.recognizers.plugins.common import expand_answers, three_state
-from intentkit.slots import ground_backend_slots
+from intentkit.authority import cap_authority, grant_unspecified, stamp_direct
+from intentkit.grounding import ground_backend_slots
 
 
 class Backend:
@@ -286,8 +287,8 @@ class TestAuthorityMonotonicProperty(unittest.TestCase):
                      for j in range(rng.randint(1, 6))]
             msg = f"seed=102 iter={i} in={[c.authority for c in cands]}"
             for transform in (
-                    lambda cs: Engine._stamp_direct(cs, "prop"),
-                    lambda cs: Engine._grant_unspecified(cs, "prop")):
+                    lambda cs: stamp_direct(cs, "prop"),
+                    lambda cs: grant_unspecified(cs, "prop")):
                 out = transform(copy.deepcopy(cands))
                 lifted = 0
                 for before, after in zip(cands, out, strict=False):
@@ -301,7 +302,7 @@ class TestAuthorityMonotonicProperty(unittest.TestCase):
                 self.assertLessEqual(lifted, 1, msg)
             cap = rng.choice(AUTHORITY_LEVELS)
             for before, after in zip(
-                    cands, Engine._cap_authority(
+                    cands, cap_authority(
                         copy.deepcopy(cands), cap, "prop"), strict=False):
                 self.assertGreaterEqual(_rank(after.authority),
                                         _rank(before.authority), msg)

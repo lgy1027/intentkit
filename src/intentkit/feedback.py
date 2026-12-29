@@ -194,7 +194,7 @@ _MASK_PATTERNS = (
      "[number]"),
     # any remaining long digit run (bank card, landline, long
     # account/amount): >=7 contiguous digits. Short numbers --
-    # quantities, times, separated dates (2026-12-24) -- survive,
+    # quantities, times, separated dates -- survive,
     # so slot completeness stays annotatable for those.
     (re.compile(r"(?<!\d)\d{7,}(?!\d)"), "[number]"),
 )

@@ -16,8 +16,9 @@ BERT classifier) must honour:
    answers travel in ``StageResult.answers``. Index swaps are a
    single atomic reference assignment.
 4. Failure = exception: the engine catches plugin errors and
-   downgrades to low_confidence (Step 4 LLM, full scope). A
-   coarse-stage fault must never become a recognition failure.
+   downgrades to low_confidence. Rankers exposing bounded_top_k
+   retain their cap even on failure. An empty shortlist without
+   a rule nominee falls back without a model call.
 5. Expand tail (P1 none_of_above): alongside the Top-K candidates
    the plugin returns ``answers["expand"]`` = Rank K+1..2K with
    raw scores plus its OWN ``min_score`` bar for Rank K+1 (scores

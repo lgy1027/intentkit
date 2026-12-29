@@ -5,6 +5,7 @@ per intent, or one fallback handler for unknown/clarify traffic.
 """
 from __future__ import annotations
 
+from copy import deepcopy
 from typing import Any, Callable, Optional
 
 from ..models import (
@@ -64,10 +65,8 @@ class Dispatcher:
     def dispatch_all(self, result: RecognitionResult, context: Any = None):
         """Dispatch a single-intent result.
 
-        Returns [(sub_intent, handler_return)]. Compound requests
-        are not split by the framework -- they arrive as
-        Action.ESCALATE for the host to orchestrate -- so this is
-        dispatch() plus the result's single sub-intent entry."""
+        Returns one pair per turn. For ESCALATE the planner receives the
+        complete list once, and no individual intent handler runs."""
         if result.action == Action.ESCALATE:
             # No executable sub-intent on the escalate path.
             sub = SubIntentResult(id="turn-1", action=Action.ESCALATE)
@@ -100,6 +99,10 @@ def _escalate_whitelist(result: RecognitionResult) -> RecognitionResult:
             c.intent, c.confidence, c.source, c.evidence,
             authority=AUTHORITY_NOMINATE_ONLY,
             authority_reason="escalate_handoff"))
+    admitted = {c.intent for c in candidates}
+    parts = [deepcopy(part) for part in result.intents
+             if isinstance(part, SubIntentResult) and part.intent in admitted
+             and part.action in (Action.ESCALATE, Action.CLARIFY, Action.CONFIRM)]
     metadata = {}
     reason = (result.metadata or {}).get("escalate_reason")
     if isinstance(reason, str):
@@ -108,7 +111,7 @@ def _escalate_whitelist(result: RecognitionResult) -> RecognitionResult:
         intent=None,
         confidence=result.confidence,
         action=Action.ESCALATE,
-        candidates=candidates,
+        candidates=candidates, intents=parts,
         source=result.source,
         trace=list(result.trace or []),
         metadata=metadata,

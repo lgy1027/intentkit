@@ -148,7 +148,7 @@ def fit_platt(
             gb += err
         ga = ga / n + l2 * (a - 1.0) / n
         gb = gb / n + l2 * b / n
-        # Projected gradient: a >= 0 always (audit #12). Without this,
+        # Projected gradient: a >= 0 always. Without this,
         # anti-correlated pairs fit a negative slope and flip semantics.
         a = max(0.0, a - lr * ga)
         b -= lr * gb

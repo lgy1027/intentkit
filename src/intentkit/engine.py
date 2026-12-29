@@ -19,27 +19,21 @@ from __future__ import annotations
 
 import asyncio
 import contextvars
-import copy
-import hashlib
 import inspect
-import json
 import math
 import threading
 import time
 import warnings
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
-from typing import Any, Callable, Optional, Union
+from typing import Any, Callable, Iterable, Optional, Union
 
+from ._registry import Registry, import_registry
+from .authority import authorize_final, cap_authority, grant_unspecified, stamp_direct
 from .context import (
     ContextHandler,
     PendingFill,
-    apply_defaults,
-    apply_inheritable,
-    build_result,
     resolve_relative_slots,
-    slot_question,
-    slot_raw_strings,
 )
 from .feedback import (
     LogSink,
@@ -51,10 +45,9 @@ from .feedback import (
     end_turn,
     resolve_mask_fn,
 )
-from .importer import import_tools
+from .grounding import ground_backend_slots
 from .models import (
     AUTHORITY_DIRECT,
-    AUTHORITY_NEEDS_REVIEW,
     AUTHORITY_NOMINATE_ONLY,
     AUTHORITY_VETO,
     Action,
@@ -86,22 +79,19 @@ from .recognizers.base import (
 )
 from .recognizers.llm import llm_call_budget
 from .recognizers.rule import RuleRecognizer
+from .result import apply_inheritable, build_result, slot_question
+from .semantic import extract_parts, previous_fields, resolve_refs
 from .slots import (
     extract_slots_detailed,
-    ground_backend_slots,
     has_correction,
     missing_required,
+    slot_raw_strings,
     slot_source,
     validate_slots,
 )
 from .snapshot import (
     ENRICH_PROMPT_VERSION,
-    MAX_SNAPSHOT_HISTORY,
     NamespaceSnapshot,
-    ReloadError,
-    apply_enrich_artifact,
-    build_snapshot,
-    enrich_cache_key,
     thaw_taxonomy,
 )
 from .state import (
@@ -112,10 +102,8 @@ from .state import (
     ReplayGuard,
     SessionState,
     StateCodec,
+    consume_chain,
     is_placeholder_secret,
-    has_pending_confirm,
-    new_nonce,
-    pending_confirm_intents,
 )
 from .taxonomy import NONE_OF_ABOVE, UNKNOWN, Taxonomy
 
@@ -130,7 +118,6 @@ def _needs_params(spec) -> bool:
     Optional slots have tool-layer defaults and do not force the
     LLM path -- an all-optional tool may direct-execute."""
     return any(s.required for s in spec.slots)
-
 
 
 def _optional_filled(spec, text, now) -> bool:
@@ -148,7 +135,7 @@ def _optional_filled(spec, text, now) -> bool:
     # rule extraction cannot prove the user stated no value
     # ("看科技新闻" topic=科技), so do not direct-execute and
     # silently drop it. Exact trigger-only text may direct.
-    if any(s.free_text and not s.pattern for s in optional):
+    if any(Engine._is_semantic_slot(s) for s in optional):
         stripped = text.strip()
         # Only bare keywords are parameter-free triggers; an
         # example may itself carry a parameter value
@@ -197,6 +184,7 @@ class Engine:
         max_stage_candidates: int = 16,
         async_max_workers: int = 8,
         _async_executor: Any = None,
+        _tool_schemas: Optional[dict[str, Any]] = None,
     ):
         if int(retrieval_min_tools) < 1:
             raise ValueError("retrieval_min_tools must be >= 1")
@@ -252,9 +240,6 @@ class Engine:
             InMemoryReplayGuard(now_fn=self._state_now_fn)
             if replay_guard is _UNSET else replay_guard
         )
-        self._write_lock = threading.Lock()
-        self._history: list[NamespaceSnapshot] = []
-        self._next_version = 1
 
         self.recognizer = recognizer
         self.coarse_retriever = coarse_retriever
@@ -274,17 +259,13 @@ class Engine:
             if rule_accept_margin is not None and hasattr(self.fast_path, "accept_margin"):
                 self.fast_path.accept_margin = rule_accept_margin
 
-        initial = build_snapshot(self._namespace, self._next_version, taxonomy, taxonomy)
-        self._next_version += 1
-        self._attach_handlers(initial)
-        self._snapshot = initial
-        self._history: list[NamespaceSnapshot] = []
+        self._registry = Registry(self._namespace, taxonomy, self._attach_handlers, _tool_schemas)
 
     def _serving_snapshot(self) -> NamespaceSnapshot:
         active = _ACTIVE_SNAPSHOT.get()
         if active is not None and active[0] == id(self):
             return active[1]
-        return self._snapshot
+        return self._registry.current
 
     @property
     def namespace(self) -> str:
@@ -311,7 +292,7 @@ class Engine:
 
     def snapshot_history(self, namespace: Optional[str] = None) -> list[NamespaceSnapshot]:
         space = self._resolve_namespace(namespace)
-        return list(space._history)
+        return list(space._registry.history)
 
     def _attach_handlers(self, snap: NamespaceSnapshot) -> None:
         object.__setattr__(
@@ -324,15 +305,9 @@ class Engine:
                 max_clarify_attempts=self._max_clarify_attempts,
                 topic_switch_threshold=self._topic_switch_threshold,
                 now_fn=self.now_fn,
+                state_now_fn=self._state_now_fn,
             ),
         )
-
-    def _install_snapshot(self, snap: NamespaceSnapshot) -> None:
-        self._attach_handlers(snap)
-        self._history.append(self._snapshot)
-        if len(self._history) > MAX_SNAPSHOT_HISTORY:
-            self._history = self._history[-MAX_SNAPSHOT_HISTORY:]
-        self._snapshot = snap
 
     # ------------------------------------------------------- namespace & reload
     @property
@@ -376,19 +351,7 @@ class Engine:
         *,
         state_secret: Any = _UNSET,
     ) -> Taxonomy:
-        tool_list = tools.get("tools") if isinstance(tools, dict) else list(tools)
-        taxonomy = import_tools(tool_list)
-        raw_by_tool = {}
-        for tool in tool_list:
-            if isinstance(tool, dict):
-                fn = tool.get("function") if tool.get("type") == "function" else None
-                raw_name = (fn or tool).get("name")
-                if isinstance(raw_name, str):
-                    raw_by_tool[raw_name] = copy.deepcopy(tool)
-        tool_schemas = {
-            spec.name: raw_by_tool[spec.tool]
-            for spec in taxonomy.all() if spec.tool in raw_by_tool
-        }
+        taxonomy, tool_schemas = import_registry(tools)
         if namespace is None and self._namespace == DEFAULT_NAMESPACE and DEFAULT_NAMESPACE not in self._namespaces:
             if state_secret is not _UNSET:
                 self._state_secret = state_secret
@@ -457,14 +420,9 @@ class Engine:
             max_stage_candidates=self.max_stage_candidates,
             async_max_workers=self.async_max_workers,
             _async_executor=self._async_executor,
+            _tool_schemas=tool_schemas,
         )
         space._secret_overridden = state_secret is not _UNSET
-        if tool_schemas:
-            snap = build_snapshot(key, 1, taxonomy, taxonomy, tool_schemas=tool_schemas)
-            space._attach_handlers(snap)
-            space._snapshot = snap
-            space._history = []
-            space._next_version = 2
         self._namespaces[key] = space
         return space.taxonomy
 
@@ -487,124 +445,14 @@ class Engine:
         enrich_prompt_version: str = ENRICH_PROMPT_VERSION,
         tool_schemas: Optional[dict[str, Any]] = None,
         feedback_examples: Optional[dict[str, list[str]]] = None,
-        calibrated_intents: Optional[Any] = None,
+        calibrated_intents: Optional[Iterable[str]] = None,
     ) -> NamespaceSnapshot:
         space = self._resolve_namespace(namespace)
-        if space is not self:
-            return space.reload(
-                taxonomy, tools=tools, enrich_chat=enrich_chat,
-                enrich_prompt_version=enrich_prompt_version,
-                tool_schemas=tool_schemas, feedback_examples=feedback_examples,
-                calibrated_intents=calibrated_intents)
-        with self._write_lock:
-            prev = self._snapshot
-            schemas = dict(tool_schemas) if tool_schemas is not None else dict(prev.tool_schemas)
-            if tools is not None:
-                tool_list = tools.get("tools") if isinstance(tools, dict) else list(tools)
-                base = import_tools(tool_list)
-                raw_by_tool: dict[str, Any] = {}
-                for tool in tool_list:
-                    if isinstance(tool, dict):
-                        fn = tool.get("function") if tool.get("type") == "function" else None
-                        raw_name = (fn or tool).get("name")
-                        if isinstance(raw_name, str):
-                            raw_by_tool[raw_name] = copy.deepcopy(tool)
-                schemas = {
-                    spec.name: raw_by_tool[spec.tool]
-                    for spec in base.all() if spec.tool in raw_by_tool
-                }
-            else:
-                base = taxonomy if taxonomy is not None else thaw_taxonomy(prev.base_taxonomy)
-
-            fb = feedback_examples if feedback_examples is not None else prev.feedback_examples
-            merged = thaw_taxonomy(base)
-
-            if tools is not None:
-                uncached_specs: list[IntentSpec] = []
-                new_keys: dict[str, str] = {}
-                for spec in merged.all():
-                    new_raw = schemas.get(spec.name)
-                    if new_raw is None:
-                        continue
-                    ckey = enrich_cache_key(new_raw, enrich_prompt_version)
-                    # Fingerprints live on the snapshot that built
-                    # the artifact (prev), never engine-global:
-                    # rollback reinstalls that snapshot, so its
-                    # fingerprints roll back with it.
-                    if (spec.name in prev.enrich_artifacts
-                            and prev.enrich_keys.get(spec.name) == ckey):
-                        apply_enrich_artifact(spec, prev.enrich_artifacts[spec.name])
-                        new_keys[spec.name] = ckey
-                    else:
-                        uncached_specs.append(spec)
-                if uncached_specs and enrich_chat is not None:
-                    from .tools.enrich import enrich_taxonomy
-                    # Enrich in the FULL merged taxonomy, targeting
-                    # only the uncached intents: example/keyword/
-                    # pattern collision checks and the LOO gate see
-                    # every cached intent, so a new tool cannot
-                    # exact-collide with a cached one unseen.
-                    try:
-                        report = enrich_taxonomy(
-                            merged, enrich_chat,
-                            intents=[s.name for s in uncached_specs])
-                    except Exception as exc:
-                        raise ReloadError(f"enrich failed: {exc}") from exc
-                    if not report.gate_passed or any(r.status == "failed" for r in report.intents):
-                        raise ReloadError("enrich gate failed")
-                    # Only a successful enrich earns the fingerprint;
-                    # an unenriched reload (no chat) must not poison
-                    # the cache with an empty artifact.
-                    for spec in uncached_specs:
-                        new_keys[spec.name] = enrich_cache_key(
-                            schemas[spec.name], enrich_prompt_version)
-            elif taxonomy is None:
-                # Feedback-only reload: base is prev base, so the
-                # enrich layer must be reapplied or recognition
-                # material silently vanishes. Artifacts/keys carry.
-                for spec in merged.all():
-                    if spec.name in prev.enrich_artifacts:
-                        apply_enrich_artifact(
-                            spec, prev.enrich_artifacts[spec.name])
-                new_keys = dict(prev.enrich_keys)
-            else:
-                new_keys = {}
-
-            # Capture enrich artifacts BEFORE feedback merge so
-            # feedback examples never enter the enrich cache.
-            from .snapshot import extract_enrich_artifact
-            pre_feedback_artifacts = {
-                spec.name: extract_enrich_artifact(spec)
-                for spec in merged.all()}
-            if fb:
-                for intent_name, ex_list in fb.items():
-                    spec = merged.get(intent_name)
-                    if spec is None:
-                        raise ReloadError(f"unknown intent {intent_name!r} in feedback_examples")
-                    existing = set(spec.examples)
-                    for ex in ex_list:
-                        if ex not in existing:
-                            spec.examples.append(ex)
-                            existing.add(ex)
-            prev_names = {spec.name for spec in prev.taxonomy.all()}
-            cand = build_snapshot(
-                self._namespace, self._next_version, base, merged,
-                tool_schemas=schemas, feedback_examples=fb,
-                enrich_keys=new_keys,
-                enrich_artifacts=pre_feedback_artifacts,
-                # Calibration protection is persistent state, not
-                # a one-reload diff: carried forward until the
-                # host explicitly releases via calibrated_intents.
-                new_intents=tuple(sorted(
-                    ({spec.name for spec in merged.all()}
-                     & (set(prev.new_intents)
-                        | {spec.name for spec in merged.all()
-                           if spec.name not in prev_names}))
-                    - set(calibrated_intents or ()))),
-            )
-            self._next_version += 1
-            self._install_snapshot(cand)
-            return cand
+        return space._registry.reload(
+            taxonomy, tools=tools, enrich_chat=enrich_chat,
+            enrich_prompt_version=enrich_prompt_version,
+            tool_schemas=tool_schemas, feedback_examples=feedback_examples,
+            calibrated_intents=calibrated_intents)
 
     def rollback(
         self,
@@ -614,25 +462,7 @@ class Engine:
         namespace: Optional[str] = None,
     ) -> NamespaceSnapshot:
         space = self._resolve_namespace(namespace)
-        if space is not self:
-            return space.rollback(steps, to_version=to_version)
-        with self._write_lock:
-            if to_version is not None:
-                target = next((s for s in self._history if s.registry_version == to_version), None)
-                if target is None:
-                    raise ReloadError(f"version {to_version} is not in snapshot history")
-            else:
-                if steps < 1:
-                    raise ValueError("rollback steps must be >= 1")
-                if len(self._history) < steps:
-                    raise ReloadError(f"cannot rollback {steps} step(s): only {len(self._history)} snapshot(s)")
-                target = self._history[-steps]
-            # Enrich fingerprints are snapshot-bound, so they roll
-            # back with the artifacts they describe.
-            reinstalled = target.with_version(self._next_version)
-            self._next_version += 1
-            self._install_snapshot(reinstalled)
-            return reinstalled
+        return space._registry.rollback(steps, to_version=to_version)
 
     # ------------------------------------------------------- observability
     def _emit_log(self, text: str, state: Any, metadata: Any, result: RecognitionResult, latency_ms: float) -> None:
@@ -713,6 +543,8 @@ class Engine:
 
         history = list(history) if isinstance(history, (list, tuple)) else []
         metadata = dict(metadata) if isinstance(metadata, dict) else {}
+        metadata.pop("_escalate_multi", None)
+        metadata.pop("_reference_slots", None)
 
         allowed_tuple: Optional[tuple[str, ...]] = None
         raw_allowed = allowed_intents if allowed_intents is not None else metadata.get("allowed_intents")
@@ -774,109 +606,6 @@ class Engine:
         return request, flat_state, envelope_info, notes, reset_reason
 
 
-    def _authorize_final(
-        self, req: RecognitionRequest, result: RecognitionResult,
-        prior_flat: dict[str, Any],
-    ) -> RecognitionResult:
-        """Single final authorization choke point (audit 2026-12-24).
-
-        Every pipeline path -- context, rule, coarse, LLM, slot
-        fill, disambiguation -- passes here before sealing.
-        Authority is monotonic: transformations may only keep or
-        lower it, so an EXECUTE whose candidate is not direct is
-        downgraded here however it was produced. Fail-closed on
-        invalid confidence, disallowed intent, missing required
-        slots, and ungrounded required enum/bool slots."""
-        if result.action not in (Action.EXECUTE, Action.CONFIRM):
-            return result
-        spec = self.taxonomy.get(result.intent) if result.intent else None
-        cand = next((c for c in result.candidates
-                     if c.intent == result.intent), None)
-        authority = cand.authority if cand is not None else None
-
-        def downgrade(action, question, reason, missing=None):
-            trace = [*result.trace,
-                     TraceStep("authorize", f"{reason} -> {action.value}")]
-            return build_result(
-                spec=spec if action != self.policy.fallback_action else None,
-                confidence=result.confidence
-                if math.isfinite(result.confidence) else 0.0,
-                action=action, candidates=result.candidates,
-                slots=result.slots if spec is not None else {},
-                missing=missing or [], question=question,
-                source=result.source, trace=trace,
-                prior_state=prior_flat, clarify_text=req.text,
-                slots_raw=result.slots_raw,
-                slot_sources=result.slot_sources,
-                now_ts=self.now_fn().timestamp(),
-                metadata={"authorize_downgrade": reason})
-
-        if spec is None or not req.allows(spec.name):
-            return downgrade(self.policy.fallback_action, None,
-                             "intent unavailable/disallowed")
-        if not math.isfinite(result.confidence) \
-                or not 0.0 <= result.confidence <= 1.0:
-            return downgrade(self.policy.fallback_action, None,
-                             "invalid confidence")
-        if authority == AUTHORITY_VETO:
-            return downgrade(self.policy.fallback_action, None,
-                             "veto authority")
-        clean = validate_slots(spec, apply_defaults(spec, result.slots))
-        missing = missing_required(spec, clean)
-        # Required enum/bool slots need a recorded source
-        # (rule/llm-grounded/inherited/user); a value with no
-        # provenance is a hallucination until proven otherwise.
-        for sl in spec.required_slots():
-            if (sl.choices or sl.type == "boolean") \
-                    and sl.name in clean and sl.name not in missing:
-                src = (result.slot_sources or {}).get(sl.name)
-                prior_slots = {}
-                for key in ("slots", "pending_confirm", "inheritable_slots"):
-                    val = prior_flat.get(key)
-                    if isinstance(val, dict):
-                        prior_slots.update(
-                            val.get("slots") if key == "pending_confirm"
-                            and isinstance(val.get("slots"), dict) else val)
-                has_source = (isinstance(src, dict)
-                              and bool(src.get("source"))) \
-                    or sl.name in prior_slots
-                is_default = (sl.allow_default
-                              and clean.get(sl.name) == sl.default)
-                if not has_source and not is_default:
-                    missing.append(sl.name)
-        if missing:
-            return downgrade(Action.CLARIFY,
-                             slot_question(spec, missing),
-                             "missing/ungrounded required slots",
-                             missing=missing)
-        if result.action == Action.CONFIRM:
-            return result
-        # EXECUTE from here: only direct authority may execute.
-        if authority == AUTHORITY_NEEDS_REVIEW:
-            return downgrade(Action.CONFIRM,
-                             confirm_question(spec, result.slots),
-                             "needs_review authority")
-        if authority != AUTHORITY_DIRECT:
-            return downgrade(Action.CLARIFY,
-                             f"你是想「{spec.label}」吗?",
-                             "non-direct authority")
-        prior_pending = (prior_flat.get("pending_confirm") or {})
-        confirmed = prior_pending.get("intent") == spec.name
-        if not confirmed and self.policy.needs_confirm(
-                spec, result.confidence):
-            return downgrade(Action.CONFIRM,
-                             confirm_question(spec, result.slots),
-                             "high-risk confirm owed")
-        return result
-
-    def _consume_replay(self, key: str, ttl: float) -> bool:
-        """Guard failure degrades to blocked, never crashes the
-        turn and never lets a replay through."""
-        try:
-            return bool(self._replay_guard.consume(key, ttl))
-        except Exception:
-            return False
-
     def _seal_result(
         self,
         result: RecognitionResult,
@@ -892,76 +621,18 @@ class Engine:
         elif reset_reason:
             result.metadata["state_reset_reason"] = reset_reason
 
-        # Single-consumption pending chain (高3): one logical
-        # clarify/confirm chain executes at most once, at any risk
-        # level. Confirm consumes its stable confirm_id; a
-        # chain-intent execute out of a clarify state (low-risk
-        # slot-fill / disambiguation picks included) consumes the
-        # lineage, so forked copies cannot double-execute.
-        pending = prior_flat.get("pending_confirm")
-        pending = pending if isinstance(pending, dict) else {}
-        in_confirm = bool(result.intent) and \
-            result.intent in pending_confirm_intents(prior_flat)
-        # Only a chain-intent execute consumes the lineage; an
-        # escape to an unrelated intent leaves the pending chain
-        # answerable, same as confirm's unrelated-turn rule.
-        chain_intents = {prior_flat.get("active_intent"),
-                         pending.get("intent")}
-        options = prior_flat.get("clarify_options")
-        if isinstance(options, list):
-            chain_intents.update(o for o in options if isinstance(o, str))
-        in_clarify = bool(prior_flat.get("clarify_kind")
-                          or prior_flat.get("active_intent")) \
-            and result.intent in chain_intents
-        lineage = prior_flat.get("lineage_id") or pending.get("lineage_id")
         if (result.action == Action.EXECUTE and result.intent
-                and (in_confirm or in_clarify)):
-            spec = self.taxonomy.get(result.intent)
-            if spec is not None and self._replay_guard is not None:
-                nonce = pending.get("confirm_id") or prior_env.get("nonce")
-                if self._state_codec.secret_set and not isinstance(
-                        prior_env.get("nonce"), str):
-                    nonce = None
-                exp = prior_env.get("exp")
-                if isinstance(exp, (int, float)) \
-                        and math.isfinite(exp):
-                    ttl = max(1.0, float(exp - self._state_now_fn()))
-                else:
-                    # No expiry on the state (state_ttl_seconds=
-                    # None): the consumed lineage/confirm must
-                    # outlive the state, i.e. never expire --
-                    # a 300s guard TTL would reopen forked
-                    # double-execute after 300s. Fail closed.
-                    ttl = math.inf
-                blocked = False
-                if in_confirm:
-                    if self._state_codec.secret_set and not isinstance(nonce, str):
-                        blocked = True
-                    elif isinstance(nonce, str) and not self._consume_replay(f"{self._namespace}:confirm:{nonce}", ttl):
-                        blocked = True
-                if isinstance(lineage, str) and lineage:
-                    if not self._consume_replay(
-                            f"{self._namespace}:lineage:{lineage}", ttl):
-                        blocked = True
-                elif in_clarify:
-                    # Legacy clarify state (pre-lineage) executes
-                    # once: derive the lineage from the state
-                    # content, so forked copies share it and the
-                    # second copy is blocked. Signed state cannot
-                    # be tweaked to mint a fresh derivation.
-                    derived = hashlib.sha256(json.dumps(
-                        prior_flat, sort_keys=True, default=str,
-                    ).encode()).hexdigest()
-                    if not self._consume_replay(
-                            f"{self._namespace}:lineage:legacy:{derived}", ttl):
-                        blocked = True
-                if blocked:
-                    result.trace.append(TraceStep("replay_guard", "nonce replay blocked -> fallback"))
-                    result = build_result(
-                        spec=None, confidence=0.0, action=self.policy.fallback_action,
-                        candidates=[], slots={}, missing=[], question=None,
-                        source=result.source, trace=result.trace, metadata={"replay_blocked": True},
-                    )
+                and self._replay_guard is not None
+                and not consume_chain(
+                    self._replay_guard, result.intent, prior_flat, prior_env,
+                    namespace=self._namespace, signed=self._state_codec.secret_set,
+                    now=self._state_now_fn(), state_ttl=self._state_ttl_seconds)):
+            result.trace.append(TraceStep("replay_guard", "nonce replay blocked -> fallback"))
+            result = build_result(
+                spec=None, confidence=0.0, action=self.policy.fallback_action,
+                candidates=[], slots={}, missing=[], question=None,
+                source=result.source, trace=result.trace, metadata={"replay_blocked": True},
+            )
 
         snap = self._serving_snapshot()
         result.metadata["registry_version"] = snap.registry_version
@@ -970,22 +641,23 @@ class Engine:
             result.next_state = {}
             return result
 
-        sess = SessionState.from_flat(result.next_state)
-        ttl = (
-            self._pending_confirm_ttl_seconds
-            if has_pending_confirm(result.next_state)
-            else self._state_ttl_seconds
-        )
-        sess.envelope = {
-            "ns": self._namespace,
-            "schema_hash": snap.schema_hash,
-            "snapshot_id": snap.snapshot_id,
-            "nonce": new_nonce(),
-        }
-        if ttl is not None:
-            sess.envelope["exp"] = self._state_now_fn() + float(ttl)
-        result.next_state = self._state_codec.sign(sess.to_dict())
+        result.next_state = self._state_codec.seal(
+            result.next_state, prior_flat, prior_env, namespace=self._namespace,
+            schema_hash=snap.schema_hash, snapshot_id=snap.snapshot_id,
+            now=self._state_now_fn(), state_ttl=self._state_ttl_seconds,
+            confirm_ttl=self._pending_confirm_ttl_seconds)
         return result
+
+    def _finish_turn(self, req, result, flat_state, env_info, notes, reset_reason,
+                     budget, state, metadata, start):
+        """Authorize, seal and log exactly once for sync and async calls."""
+        result = authorize_final(req, result, flat_state, taxonomy=self.taxonomy,
+                                 policy=self.policy, now_fn=self.now_fn)
+        result.metadata["llm_calls"] = budget.used if budget else 0
+        sealed = self._seal_result(result, flat_state, env_info, notes, reset_reason)
+        sealed.turn_id = current_turn_id()
+        self._emit_log(req.text, state, metadata, sealed, (time.perf_counter() - start) * 1000)
+        return sealed
 
     # ------------------------------------------------------- public recognize
     def recognize(
@@ -1003,7 +675,7 @@ class Engine:
                 text, history=history, state=state, metadata=metadata,
                 allowed_intents=allowed_intents,
             )
-        token = _ACTIVE_SNAPSHOT.set((id(self), self._snapshot))
+        token = _ACTIVE_SNAPSHOT.set((id(self), self._registry.current))
         start = time.perf_counter()
         turn_token = begin_turn()
         try:
@@ -1011,12 +683,9 @@ class Engine:
                 text, history, state, metadata, allowed_intents)
             with llm_call_budget(self._call_budget_limit()) as budget:
                 result = self._run_pipeline(req, flat_state)
-            result = self._authorize_final(req, result, flat_state)
-            result.metadata["llm_calls"] = budget.used if budget else 0
-            sealed = self._seal_result(result, flat_state, env_info, notes, reset_reason)
-            sealed.turn_id = current_turn_id()
-            self._emit_log(req.text, state, metadata, sealed, (time.perf_counter() - start) * 1000)
-            return sealed
+            return self._finish_turn(
+                req, result, flat_state, env_info, notes, reset_reason,
+                budget, state, metadata, start)
         finally:
             end_turn(turn_token)
             _ACTIVE_SNAPSHOT.reset(token)
@@ -1037,7 +706,7 @@ class Engine:
                 text, state=state, history=history, metadata=metadata,
                 timeout=timeout, allowed_intents=allowed_intents,
             )
-        token = _ACTIVE_SNAPSHOT.set((id(self), self._snapshot))
+        token = _ACTIVE_SNAPSHOT.set((id(self), self._registry.current))
         start = time.perf_counter()
         turn_token = begin_turn()
         try:
@@ -1067,12 +736,9 @@ class Engine:
                 # on-loop cannot land its EXECUTE late.
                 result = self._timeout_fallback(
                     req, list(result.trace), flat_state)
-            result = self._authorize_final(req, result, flat_state)
-            result.metadata["llm_calls"] = budget.used if budget else 0
-            sealed = self._seal_result(result, flat_state, env_info, notes, reset_reason)
-            sealed.turn_id = current_turn_id()
-            self._emit_log(req.text, state, metadata, sealed, (time.perf_counter() - start) * 1000)
-            return sealed
+            return self._finish_turn(
+                req, result, flat_state, env_info, notes, reset_reason,
+                budget, state, metadata, start)
         finally:
             end_turn(turn_token)
             _ACTIVE_SNAPSHOT.reset(token)
@@ -1083,12 +749,27 @@ class Engine:
         return 4
 
     # ------------------------------------------------------- 6-step pipeline
+    def _semantic_fill_targets(self, pending: PendingFill, text: str) -> None:
+        """Keep exact replies local. Review semantic fragments of longer replies
+        in the same fixed-tool call as the other open fields."""
+        if not pending.detailed or getattr(self.recognizer, "extracts_slots", False) is not True:
+            return
+        for slot in pending.spec.slots:
+            hit = pending.detailed.get(slot.name)
+            if (hit and self._is_semantic_slot(slot)
+                    and str(hit[1]).strip() != text.strip()
+                    and slot_source(text, hit[1], hit[2])["source"] != "user_correction"):
+                pending.detailed.pop(slot.name)
+                pending.targets.append(slot.name)
+
     def _step0_context(self, req: RecognitionRequest, flat_state: dict[str, Any]) -> Optional[RecognitionResult]:
         pending = self._context.handle(req, flat_state)
         if not isinstance(pending, PendingFill):
             return pending
         fill = getattr(self.recognizer, "fill_slots", None)
         backend = None
+        if fill:
+            self._semantic_fill_targets(pending, req.text)
         if pending.targets and fill:
             try:
                 backend = fill(req, pending.spec, pending.targets)
@@ -1189,6 +870,8 @@ class Engine:
         fill_async = getattr(self.recognizer, "fill_slots_async", None)
         fill = getattr(self.recognizer, "fill_slots", None)
         backend = None
+        if fill_async or fill:
+            self._semantic_fill_targets(pending, req.text)
         if pending.targets and (fill_async or fill):
             args = (req, pending.spec, pending.targets)
             try:
@@ -1374,6 +1057,13 @@ class Engine:
             clarify_text=req.text,
         )
 
+    def _rank_limit(self) -> Optional[int]:
+        """Only rankers that opt in may expose low-confidence candidates."""
+        limit = getattr(self.coarse_retriever, "bounded_top_k", None)
+        if type(limit) is int and limit > 0:
+            return min(limit, self.max_stage_candidates)
+        return None
+
     def _coarse_outcome(
         self, req: RecognitionRequest, flat_state: dict[str, Any],
         coarse_stage: Optional[StageResult],
@@ -1391,7 +1081,8 @@ class Engine:
         if coarse_stage is None:
             return None, None
         top = coarse_stage.top()
-        if top is not None and top.intent in (UNKNOWN, NONE_OF_ABOVE):
+        if (top is not None and top.intent in (UNKNOWN, NONE_OF_ABOVE)
+                and self._rank_limit() is None):
             # Short-circuit was guard-blocked (or decision was not
             # direct): the LLM must see the full scope, never an
             # empty restriction derived from the unknown verdict.
@@ -1419,10 +1110,10 @@ class Engine:
         direct_eligible = (
             top_c is not None and original_top is not None
             and original_top.intent == top_c.intent)
-        if coarse_stage.decision == DIRECT_HIT and direct_eligible:
+        if coarse_stage.decision == DIRECT_HIT and direct_eligible and top_c is not None:
             spec = self.taxonomy.get(top_c.intent)
             if spec is not None:
-                keep_review = False
+                keep_review = self.escalate_multi and self.recognizer is not None
                 if rule_nominee is not None and spec.name != rule_nominee \
                         and self.recognizer is not None:
                     # Evidence conflict: rules decisively nominated a
@@ -1464,14 +1155,32 @@ class Engine:
                         keep_review = True
                     else:
                         det = extract_slots_detailed(spec, req.text, self.now_fn())
-                        sl = validate_slots(spec, apply_defaults(spec, {k: v for k, (v, _r, _s) in det.items()}))
+                        sl = validate_slots(spec, {k: v for k, (v, _r, _s) in det.items()})
                         if missing_required(spec, sl):
                             keep_review = True
                 if not keep_review:
                     return None, self._step3_and_5_fixed_tool(
-                        req, self._stamp_direct(allowed_cands, "coarse_direct_hit", expected=top_c.intent),
+                        req, stamp_direct(allowed_cands, "coarse_direct_hit", expected=top_c.intent),
                         top_c.source or "coarse", trace,
                         trusted_direct=True)
+        limit = self._rank_limit()
+        if limit is not None:
+            # Preserve ranking even below the direct/gray thresholds. Never
+            # turn a failed/empty retrieval into a full-catalog model call.
+            pool = [c.intent for c in allowed_cands
+                    if c.authority != AUTHORITY_VETO and c.intent in self.taxonomy]
+            if (rule_nominee and rule_nominee not in pool[:limit]
+                    and not any(c.intent == rule_nominee and c.authority == AUTHORITY_VETO
+                                for c in allowed_cands)):
+                pool.insert(0, rule_nominee)
+            if not pool:
+                trace.append(TraceStep("step2", "no usable ranked candidates -> fallback"))
+                return None, build_result(
+                    spec=None, confidence=0.0, action=self.policy.fallback_action,
+                    candidates=[], slots={}, missing=[], question=None, source="coarse",
+                    trace=trace, prior_state=flat_state, clarify_text=req.text)
+            trace.append(TraceStep("step2", f"bounded shortlist={min(limit, len(pool))} limit={limit}"))
+            return pool[:limit], None
         restrict = None
         if coarse_stage.decision in (DIRECT_HIT, GRAY_ZONE) and allowed_cands:
             restrict = self._boost_rule_candidates(
@@ -1494,7 +1203,7 @@ class Engine:
         fn = getattr(self.calibrator, "apply", None) or getattr(self.calibrator, "calibrate", None)
         if fn is None:
             return cands
-        # Plugin boundary fail-closed (boundary 1, 高2): calibrator
+        # Plugin boundary fail-closed: calibrator
         # output must keep the same intent set with finite scores
         # and may only weaken authority (veto -> direct or veto ->
         # unspecified-then-granted are both upgrades). Anything
@@ -1562,55 +1271,52 @@ class Engine:
         return cls._slot_kind(slot)[0]
 
     def _merge_grounded_slots(
-        self, spec, text, slots, sources, grounded, grounded_raw,
-        trace,
+        self, spec, text, slots, raw_slots, sources, grounded, grounded_raw, trace,
     ) -> None:
-        """Arbitrate rule vs grounded backend slot values in place.
-
-        Position no longer decides: a correction always wins;
-        semantic slots take the grounded backend value (rules
-        cannot tell which mention the user meant); strong-format
-        slots keep the rule value (the deterministic parser beats
-        model arithmetic). Parallel alternatives never reach here:
-        grounding drops them back to clarify."""
+        """Keep a corrected or strong local value unless the evidence favors
+        the backend. Keep the value, raw fragment and source in sync."""
         declared = {s.name: s for s in spec.slots}
         correction = has_correction(text)
         for name, value in grounded.items():
-            if name not in slots:
-                slots[name] = value
-                sources[name] = {
-                    "source": "llm",
-                    "raw_span": grounded_raw.get(name, text)}
-                continue
-            if slots[name] == value:
-                continue
-            slot = declared.get(name)
-            semantic, basis = (self._slot_kind(slot)
-                               if slot is not None
-                               else (False, "undeclared"))
-            if (sources.get(name) or {}).get("source") == "user_correction":
-                # The rule value is the user's explicit correction
-                # target; a differing backend value is the superseded
-                # mention it replaced, whatever the slot kind.
+            if name in slots:
+                if slots[name] == value:
+                    continue
+                semantic, basis = self._slot_kind(declared[name])
+                if sources[name]["source"] == "user_correction":
+                    trace.append(TraceStep(
+                        "slots", f"{name}: correction value wins over backend ({basis})"))
+                    continue
+                if not (correction or semantic):
+                    trace.append(TraceStep(
+                        "slots", f"{name}: rule value wins over backend ({basis})"))
+                    continue
                 trace.append(TraceStep(
-                    "slots",
-                    f"{name}: correction value wins over backend "
-                    f"({basis})"))
-                continue
-            if correction or semantic:
-                trace.append(TraceStep(
-                    "slots",
-                    f"{name}: backend value wins over rule "
+                    "slots", f"{name}: backend value wins over rule "
                     f"({'correction' if correction else basis})"))
-                slots[name] = value
-                sources[name] = {
-                    "source": "llm",
-                    "raw_span": grounded_raw.get(name, text)}
-            else:
-                trace.append(TraceStep(
-                    "slots",
-                    f"{name}: rule value wins over backend "
-                    f"({basis})"))
+            slots[name] = value
+            fragment = grounded_raw.get(name, value)
+            sources[name] = {"source": "llm", "raw_span": str(fragment)}
+            raw_slots.pop(name, None)
+            if fragment != value:
+                raw_slots[name] = str(fragment)
+
+    @staticmethod
+    def _finalize_slots(
+        req: RecognitionRequest, spec: IntentSpec, slots: dict[str, Any],
+        sources: dict[str, Any], now: datetime, trace: list[TraceStep],
+    ) -> tuple[dict[str, Any], dict[str, Any], list[str]]:
+        """Apply the same inheritance, relative values and validation on both paths."""
+        slots, inherited_names = apply_inheritable(spec, slots, req.state, now_ts=now.timestamp())
+        for k in inherited_names:
+            sources[k] = {"source": "inherited", "raw_span": str(slots[k])}
+        slots, sources = resolve_relative_slots(spec, req.text, slots, sources, req.state)
+        slots = validate_slots(spec, slots)
+        missing = missing_required(spec, slots)
+        for sl in spec.slots:
+            if sl.type != "string" and sl.name in slots and isinstance(slots[sl.name], str):
+                if not normalize_value(sl.type, slots[sl.name], now)[1]:
+                    trace.append(TraceStep("slots", f"{sl.name}: normalization failed for {slots[sl.name]!r}"))
+        return slots, sources, missing
 
     def _step3_and_5_fixed_tool(
         self,
@@ -1625,32 +1331,16 @@ class Engine:
         if top is None:
             return self._step5_gate(req, cands, None, 0.0, {}, {}, {}, [], source, trace)
         spec = self.taxonomy.get(top.intent)
+        if spec is None:
+            return self._step5_gate(req, cands, None, 0.0, {}, {}, {}, [], source, trace)
         confidence = top.confidence
-
-        detailed = extract_slots_detailed(spec, req.text, self.now_fn())
+        now = self.now_fn()
+        detailed = extract_slots_detailed(spec, req.text, now)
         slots = {k: v for k, (v, _r, _s) in detailed.items()}
         raw_slots = slot_raw_strings(detailed)
         sources = {k: slot_source(req.text, r, s) for k, (_v, r, s) in detailed.items()}
-        now = self.now_fn()
-        slots, inherited_names = apply_inheritable(spec, slots, req.state, now_ts=now.timestamp())
-        for k in inherited_names:
-            sources[k] = {"source": "inherited", "raw_span": str(slots[k])}
-        slots, sources = resolve_relative_slots(spec, req.text, slots, sources, req.state)
-        slots = validate_slots(spec, apply_defaults(spec, slots))
-        missing = missing_required(spec, slots)
-
-        # No single-schema fill/review here any more: with a
-        # backend configured a slotted tool never reaches the
-        # fixed-tool path (it nominates and the LLM decides +
-        # extracts); without one there is nothing to fill with.
-        # Step-0 slot-fill replies keep their own fill channel
-        # in the context handler.
-        now = self.now_fn()
-        for sl in spec.slots:
-            if sl.type != "string" and sl.name in slots and isinstance(slots[sl.name], str):
-                if not normalize_value(sl.type, slots[sl.name], now)[1]:
-                    trace.append(TraceStep("slots", f"{sl.name}: normalization failed for {slots[sl.name]!r}"))
-
+        slots, sources, missing = self._finalize_slots(
+            req, spec, slots, sources, now, trace)
         return self._step5_gate(req, cands, spec, confidence, slots, raw_slots, sources, missing, source, trace, trusted_direct=trusted_direct)
 
     def _step5_gate(
@@ -1667,7 +1357,16 @@ class Engine:
         trace: list[TraceStep],
         cap_execute: bool = False,
         trusted_direct: bool = False,
+        backend_selected: bool = False,
     ) -> RecognitionResult:
+        # Inspect the final winner, after scope filtering and calibration.
+        # A backend grant applies only to the tool actually selected by it.
+        if (spec is not None and not backend_selected
+                and spec.name in self._serving_snapshot().new_intents):
+            trusted_direct = False
+            cap_execute = True
+            candidates = cap_authority(candidates, AUTHORITY_NOMINATE_ONLY, "uncalibrated")
+            trace.append(TraceStep("calibration", f"{spec.name} pending review"))
         if spec is not None and not req.allows(spec.name):
             spec = None
         # No-backend degrade must be a real degrade: without an
@@ -1725,10 +1424,10 @@ class Engine:
         action, question, _ = self.policy.decide(candidates, spec, missing, labels=labels, slots=slots)
         if cap_execute and action == Action.EXECUTE and spec is not None:
             # Backend failure must only downgrade authority: the
-            # fallback candidate may ask, never execute (P0).
+            # fallback candidate may ask, never execute.
             action = Action.CLARIFY
             question = f"你是想「{spec.label}」吗?"
-            trace.append(TraceStep("step5", "execute capped to clarify: backend failure"))
+            trace.append(TraceStep("step5", "execute capped to clarify: review required"))
         if action == Action.EXECUTE and spec is not None \
                 and no_backend_semantic \
                 and not self.policy.needs_confirm(spec, confidence):
@@ -1769,7 +1468,7 @@ class Engine:
     ) -> RecognitionResult:
         stage_cands = stage.candidates
         if restrict is not None:
-            # Hard filter (P0): restrict_to is the funnel contract,
+            # Hard filter: restrict_to is the funnel contract,
             # not prompt advice -- a backend returning an intent
             # outside the Top-K subset (e.g. lifted from history)
             # must not execute it. unknown/none_of_above pass.
@@ -1783,7 +1482,7 @@ class Engine:
                     "step4",
                     f"restrict filtered {len(stage.candidates) - len(stage_cands)} out-of-subset candidate(s)"))
         if cap_execute:
-            stage_cands = self._cap_authority(
+            stage_cands = cap_authority(
                 stage_cands, AUTHORITY_NOMINATE_ONLY, "backend_failure_cap")
         cands = self._decision_candidates(req, stage_cands, trace)
         if grant_reason and not cap_execute:
@@ -1791,7 +1490,7 @@ class Engine:
             # calibration: the first ELIGIBLE candidate re-runs
             # full policy (margin/threshold/authority) in step 5;
             # runners-up never inherit a filtered top's grant.
-            cands = self._grant_unspecified(cands, grant_reason)
+            cands = grant_unspecified(cands, grant_reason)
         top = next((c for c in cands if c.intent not in (UNKNOWN, NONE_OF_ABOVE)), None)
         if top is None:
             return self._step5_gate(req, cands, None, 0.0, {}, {}, {}, [], source, trace)
@@ -1799,29 +1498,43 @@ class Engine:
         if spec is None:
             return self._step5_gate(req, cands, None, 0.0, {}, {}, {}, [], source, trace)
 
-        detailed = extract_slots_detailed(spec, req.text, self.now_fn())
+        now = self.now_fn()
+        original_top = stage.top()
+        same_tool = original_top is not None and original_top.intent == spec.name
+        backend_selected = grant_reason == "host_recognizer" and same_tool
+        owns_semantics = backend_selected and (
+            stage.extracts_slots or getattr(self.recognizer, "extracts_slots", False) is True)
+        # A classifier-only plugin may rely on local extraction. A slot-aware
+        # backend owns semantic roles, even when it omitted one. Explicit
+        # replacement spans still take precedence over a stale model value.
+        semantic = (frozenset(s.name for s in spec.slots if self._is_semantic_slot(s))
+                    if owns_semantics else frozenset())
+        correction = bool(semantic) and has_correction(req.text)
+        excluded = frozenset() if correction else semantic
+        detailed = (extract_slots_detailed(spec, req.text, now, exclude=excluded)
+                    if len(excluded) < len(spec.slots) else {})
+        sources = {k: slot_source(req.text, r, span) for k, (_, r, span) in detailed.items()}
+        if correction:
+            for name in semantic.intersection(detailed):
+                if sources[name]["source"] != "user_correction":
+                    detailed.pop(name)
+                    sources.pop(name)
         slots = {k: v for k, (v, _r, _s) in detailed.items()}
         raw_slots = slot_raw_strings(detailed)
-        sources = {k: slot_source(req.text, r, s) for k, (_v, r, s) in detailed.items()}
-        original_top = stage.top()
-        if stage.slots and original_top and original_top.intent == spec.name:
-            grounded, _g_raw, _dropped = ground_backend_slots(
-                spec, stage.slots, stage.slots_raw, req.text, self.now_fn())
+        if stage.slots and same_tool:
+            grounded, fragments, _ = ground_backend_slots(
+                spec, stage.slots, stage.slots_raw, req.text, now,
+                confirm_money=spec.risk == "high" and self.policy.needs_confirm(spec, 1.0))
             self._merge_grounded_slots(
-                spec, req.text, slots, sources, grounded, _g_raw, trace)
-        now = self.now_fn()
-        slots, inherited_names = apply_inheritable(spec, slots, req.state, now_ts=now.timestamp())
-        for k in inherited_names:
-            sources[k] = {"source": "inherited", "raw_span": str(slots[k])}
-        slots, sources = resolve_relative_slots(spec, req.text, slots, sources, req.state)
-        slots = validate_slots(spec, apply_defaults(spec, slots))
-        missing = missing_required(spec, slots)
-        now = self.now_fn()
-        for sl in spec.slots:
-            if sl.type != "string" and sl.name in slots and isinstance(slots[sl.name], str):
-                if not normalize_value(sl.type, slots[sl.name], now)[1]:
-                    trace.append(TraceStep("slots", f"{sl.name}: normalization failed for {slots[sl.name]!r}"))
-        return self._step5_gate(req, cands, spec, top.confidence, slots, raw_slots, sources, missing, source, trace, cap_execute=cap_execute)
+                spec, req.text, slots, raw_slots, sources, grounded, fragments, trace)
+        if self.escalate_multi and backend_selected and stage.refs:
+            resolve_refs(spec, req.text, stage.refs, previous_fields(req, self.taxonomy, now),
+                         slots, sources, now)
+        slots, sources, missing = self._finalize_slots(
+            req, spec, slots, sources, now, trace)
+        return self._step5_gate(
+            req, cands, spec, top.confidence, slots, raw_slots, sources,
+            missing, source, trace, cap_execute=cap_execute, backend_selected=backend_selected)
 
     def _expand_tail(
         self, req: RecognitionRequest,
@@ -1831,6 +1544,11 @@ class Engine:
         {"tail": [{"intent", "score"}, ...], "min_score": bar}.
         Expansion spends its one extra call only when Rank K+1
         (tail[0]) clears the plugin-owned min_score bar."""
+        if self.max_llm_calls is not None and self.max_llm_calls < 2:
+            return []
+        if self.max_llm_calls is None and self._rank_limit() is not None:
+            # Bounded retrieval is single-pass unless the host budgets a retry.
+            return []
         if coarse_stage is None or not isinstance(coarse_stage.answers, dict):
             return []
         expand = coarse_stage.answers.get("expand")
@@ -1855,67 +1573,7 @@ class Engine:
                     and name not in names and req.allows(name) \
                     and self.taxonomy.get(name) is not None:
                 names.append(name)
-        return names[:self.max_stage_candidates]
-
-    @staticmethod
-    def _stamp_direct(candidates: list[Candidate], reason: str,
-                      expected: Optional[str] = None) -> list[Candidate]:
-        """Grant direct authority to the top real candidate only.
-
-        Called solely on paths that already earned it: rule
-        accepts() and coarse plugin direct_hit. Every other
-        candidate keeps its (default nominate_only) authority."""
-        out = []
-        stamped = False
-        for c in candidates:
-            # Explicit nominate/needs_review/veto is never upgraded,
-            # even on a direct path -- the contradiction resolves
-            # conservatively in policy.
-            if not stamped and c.intent not in (UNKNOWN, NONE_OF_ABOVE) \
-                    and (expected is None or c.intent == expected) \
-                    and c.authority in (None, AUTHORITY_DIRECT):
-                c = Candidate(
-                    c.intent, c.confidence, c.source, c.evidence,
-                    slots=dict(c.slots), authority=AUTHORITY_DIRECT,
-                    authority_reason=reason)
-                stamped = True
-            out.append(c)
-        return out
-
-    @staticmethod
-    def _cap_authority(candidates: list[Candidate], cap: str,
-                       reason: str) -> list[Candidate]:
-        """Downgrade-only cap (backend failure / budget): weak
-        evidence may ask, never execute."""
-        return [
-            Candidate(
-                c.intent, c.confidence, c.source, c.evidence,
-                slots=dict(c.slots),
-                authority=downgrade_authority(c.authority, cap),
-                authority_reason=(reason if downgrade_authority(c.authority, cap) != c.authority
-                                  else c.authority_reason))
-            for c in candidates
-        ]
-
-    @staticmethod
-    def _grant_unspecified(candidates: list[Candidate],
-                           reason: str) -> list[Candidate]:
-        """Host-installation grant: only the backend's top real
-        candidate may be granted direct; runners-up keep their
-        authority so filtering the top cannot promote them.
-        Explicit nominate_only/needs_review/veto is preserved."""
-        out = []
-        granted = False
-        for c in candidates:
-            if not granted and c.intent not in (UNKNOWN, NONE_OF_ABOVE):
-                granted = True
-                if c.authority is None:
-                    c = Candidate(
-                        c.intent, c.confidence, c.source, c.evidence,
-                        slots=dict(c.slots), authority=AUTHORITY_DIRECT,
-                        authority_reason=reason)
-            out.append(c)
-        return out
+        return names[:self._rank_limit() or self.max_stage_candidates]
 
     @staticmethod
     def _stage_source(stage: StageResult, default: str) -> str:
@@ -1938,32 +1596,32 @@ class Engine:
         except (TypeError, ValueError):
             return False
 
+    def _backend_request(self, req: RecognitionRequest) -> RecognitionRequest:
+        if not self.escalate_multi:
+            return req
+        previous = previous_fields(req, self.taxonomy, self.now_fn()).get("previous")
+        return RecognitionRequest(
+            text=req.text, history=req.history, state=req.state,
+            metadata={**req.metadata, "_escalate_multi": True,
+                      "_reference_slots": list(previous[1]) if previous else []},
+            allowed_intents=req.allowed_intents)
+
     def _call_recognizer(self, req: RecognitionRequest, restrict: Optional[list[str]]) -> StageResult:
-        eff_req = req
-        if self.escalate_multi:
-            eff_req = RecognitionRequest(
-                text=req.text, history=req.history, state=req.state,
-                metadata={**req.metadata, "_escalate_multi": True},
-                allowed_intents=req.allowed_intents,
-            )
-        if restrict is not None and self._supports_restrict_to(self.recognizer.recognize):
-            return self.recognizer.recognize(eff_req, self.taxonomy, restrict_to=restrict)
-        sub_tax = self._scoped_taxonomy(eff_req, restrict)
-        return self.recognizer.recognize(eff_req, sub_tax)
+        eff_req = self._backend_request(req)
+        if self.recognizer is None:
+            return StageResult()
+        recognize: Callable[..., StageResult] = self.recognizer.recognize
+        if restrict is not None and self._supports_restrict_to(recognize):
+            return recognize(eff_req, self.taxonomy, restrict_to=restrict)
+        return recognize(eff_req, self._scoped_taxonomy(eff_req, restrict))
 
     async def _call_recognizer_async(self, req: RecognitionRequest, restrict: Optional[list[str]]) -> StageResult:
-        eff_req = req
-        if self.escalate_multi:
-            eff_req = RecognitionRequest(
-                text=req.text, history=req.history, state=req.state,
-                metadata={**req.metadata, "_escalate_multi": True},
-                allowed_intents=req.allowed_intents,
-            )
-        if hasattr(self.recognizer, "recognize_async"):
-            if restrict is not None and self._supports_restrict_to(self.recognizer.recognize_async):
-                return await self.recognizer.recognize_async(eff_req, self.taxonomy, restrict_to=restrict)
-            sub_tax = self._scoped_taxonomy(eff_req, restrict)
-            return await self.recognizer.recognize_async(eff_req, sub_tax)
+        eff_req = self._backend_request(req)
+        recognize_async = getattr(self.recognizer, "recognize_async", None)
+        if callable(recognize_async):
+            if restrict is not None and self._supports_restrict_to(recognize_async):
+                return await recognize_async(eff_req, self.taxonomy, restrict_to=restrict)
+            return await recognize_async(eff_req, self._scoped_taxonomy(eff_req, restrict))
         result = await offload_sync(self._call_recognizer, req, restrict)
         return result if isinstance(result, StageResult) else StageResult()
 
@@ -1976,35 +1634,39 @@ class Engine:
         trace: list[TraceStep],
         restrict: Optional[list[str]] = None,
     ) -> RecognitionResult:
-        # Field whitelist for the host planner: only funnel-
-        # admitted (restrict + allowed_intents), non-veto,
-        # known-taxonomy candidates, re-issued as nominations
-        # with no slots -- ungrounded backend slots and direct
-        # authority never ride the escalate handoff.
-        def admitted(c: Candidate) -> bool:
-            return (c.intent not in (UNKNOWN, NONE_OF_ABOVE)
-                    and req.allows(c.intent)
-                    and (restrict is None or c.intent in restrict)
-                    and c.authority != AUTHORITY_VETO
-                    and c.intent in self.taxonomy)
-
-        merged: list[Candidate] = [
-            c for c in llm_stage.candidates if admitted(c)]
-        if coarse_stage is not None:
-            merged.extend(
-                c for c in coarse_stage.candidates if admitted(c))
+        # Only validated sub-intents may carry slots. The ranked tool list
+        # remains a slot-free nomination list, including for legacy plugins.
+        ranked = [*llm_stage.candidates, *(coarse_stage.candidates if coarse_stage else [])]
+        veto = {c.intent for c in ranked if c.authority == AUTHORITY_VETO}
+        allowed = {name for name in self.taxonomy.names() if req.allows(name)
+                   and name not in veto and (restrict is None or name in restrict)}
+        parts = extract_parts(req, llm_stage.intents, allowed, self.taxonomy,
+                              self.policy, self.now_fn())
+        merged = [c for c in ranked if c.intent in allowed]
+        present = {c.intent for c in merged}
+        for part in parts:
+            if part.intent and part.intent not in present:
+                merged.append(Candidate(part.intent, part.confidence, source))
+                present.add(part.intent)
+        # Keep every supported proposal visible to the planner even when
+        # high-scoring alternatives would fill the candidate cap.
+        selected = {p.intent for p in parts}
+        ranked = normalize_candidates(merged)
+        if len(ranked) > self.max_stage_candidates:
+            keep = sorted(ranked, key=lambda c: c.intent not in selected)[:self.max_stage_candidates]
+            ranked = normalize_candidates(keep)
         cands = [
             Candidate(c.intent, c.confidence, c.source, c.evidence,
                       authority=AUTHORITY_NOMINATE_ONLY,
                       authority_reason="escalate_handoff")
-            for c in normalize_candidates(merged)
-        ][:self.max_stage_candidates]
+            for c in ranked
+        ]
         trace.append(TraceStep("step5", f"action=escalate reason=multi_intent candidates={len(cands)}"))
         return RecognitionResult(
             intent=None,
             confidence=cands[0].confidence if cands else 0.0,
             action=Action.ESCALATE,
-            candidates=cands,
+            candidates=cands, intents=parts,
             next_state={},
             source=source,
             trace=trace,
@@ -2055,6 +1717,9 @@ class Engine:
             top = fast_stage.top()
             spec = self.taxonomy.get(top.intent) if top else None
             if spec is not None and req.allows(spec.name):
+                if self.escalate_multi and self.recognizer is not None:
+                    trace.append(TraceStep("rule", "multi enabled: rule hit nominated for review"))
+                    return None, spec.name
                 if spec.name in self._serving_snapshot().new_intents:
                     trace.append(TraceStep(
                         "rule",
@@ -2079,7 +1744,7 @@ class Engine:
                         f"conf={top.confidence:.3f} "
                         f"margin={fast_stage.margin():.3f}"))
                 return self._step3_and_5_fixed_tool(
-                    req, self._stamp_direct(
+                    req, stamp_direct(
                         fast_stage.candidates, "rule_accepts",
                         expected=top.intent),
                     "rule", trace), None
@@ -2103,14 +1768,12 @@ class Engine:
             best_stage = (coarse_stage
                           if (coarse_stage and coarse_stage.candidates)
                           else (fast_stage or StageResult()))
-            top_b = best_stage.top()
             return restrict, self._finalize_backend_stage(
                 req, best_stage, "rule", trace,
-                cap_execute=bool(
-                    top_b and top_b.intent
-                    in self._serving_snapshot().new_intents),
                 grant_reason=("rule_no_backend"
                               if best_stage is fast_stage else None))
+        if restrict is not None and self._rank_limit() is not None:
+            return restrict, None
         if rule_nominee is not None:
             # The rule nomination is guaranteed a seat in the
             # LLM pool: narrowing must not squeeze out the one
@@ -2153,6 +1816,9 @@ class Engine:
         the top candidate."""
         if llm_stage.trace:
             trace.extend(llm_stage.trace)
+        if self.escalate_multi and llm_stage.multi:
+            trace.append(TraceStep("llm", f"multi proposals={len(llm_stage.intents)}", ms))
+            return None
         if not llm_stage.candidates and (
                 (coarse_stage and coarse_stage.candidates)
                 or (fast_stage and fast_stage.candidates)):
@@ -2221,7 +1887,8 @@ class Engine:
         top_l = llm_stage.top()
 
         # Optional 1-shot none_of_above tail expansion
-        if (top_l is not None and top_l.intent == NONE_OF_ABOVE
+        if (not (self.escalate_multi and llm_stage.multi)
+                and top_l is not None and top_l.intent == NONE_OF_ABOVE
                 and coarse_stage is not None and isinstance(coarse_stage.answers, dict)):
             tail = self._expand_tail(req, coarse_stage, trace)
             if tail:
@@ -2239,7 +1906,7 @@ class Engine:
                 trace.extend(llm_stage.trace)
                 # The first pass rejected the shortlist. Empty expansion results
                 # (including handled backend errors) must not revive it.
-                if not llm_stage.candidates:
+                if not llm_stage.candidates and not (self.escalate_multi and llm_stage.multi):
                     trace.append(TraceStep("expand", "empty result -> fallback"))
                     return self._finalize_backend_stage(req, StageResult(), "llm", trace)
 
@@ -2315,7 +1982,8 @@ class Engine:
         top_l = llm_stage.top()
 
         # Optional 1-shot none_of_above tail expansion
-        if (top_l is not None and top_l.intent == NONE_OF_ABOVE
+        if (not (self.escalate_multi and llm_stage.multi)
+                and top_l is not None and top_l.intent == NONE_OF_ABOVE
                 and coarse_stage is not None and isinstance(coarse_stage.answers, dict)):
             tail = self._expand_tail(req, coarse_stage, trace)
             if tail:
@@ -2343,7 +2011,7 @@ class Engine:
                 trace.extend(llm_stage.trace)
                 # The first pass rejected the shortlist. Empty expansion results
                 # (including handled backend errors) must not revive it.
-                if not llm_stage.candidates:
+                if not llm_stage.candidates and not (self.escalate_multi and llm_stage.multi):
                     trace.append(TraceStep("expand", "empty result -> fallback"))
                     timed_out, terminal = await self._offload_terminal(
                         lambda tr: self._finalize_backend_stage(

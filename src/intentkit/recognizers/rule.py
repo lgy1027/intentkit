@@ -9,9 +9,9 @@ Per-intent fast-path levels (IntentSpec.rule_fast_path; default
 a whole-utterance verbatim example; keyword / example-substring /
 pattern hits score capped and merely boost the intent into the
 LLM Top-K pool (engine force-include, LLM may veto). "guarded"
-never directs, boost only. "full" (True) is host-explicit opt-in:
+never directs, boost only. "full" is host-explicit opt-in:
 multi-keyword hits may direct, a single keyword still only boosts
-(SINGLE_KEYWORD_CAP). "off" (False) never matches here (control
+(SINGLE_KEYWORD_CAP). "off" never matches here (control
 plane confirm/cancel/negation lives outside this stage).
 
 Negation (audit #5): a substring hit inside a negated clause ("我不要
@@ -34,7 +34,7 @@ from collections import deque
 from ..feedback import record_gate, set_rule_hit_kind
 from ..language import is_negated_before
 from ..models import Candidate, IntentSpec, RecognitionRequest
-from ..slots import compile_pattern
+from ..patterns import compile_pattern
 from ..taxonomy import Taxonomy
 from .base import StageResult
 
@@ -261,7 +261,7 @@ class _SpecIndex:
         self.substring_examples = [e for e in spec.examples if len(e) >= 2]
         # Dedup exact repeats and drop empty keywords: ["退款",
         # "退款"] must not count as multi-keyword evidence, and
-        # "" matches every utterance (guard-bypass audit).
+        # "" matches every utterance.
         seen_kw: set[str] = set()
         self.keywords = []
         for k in spec.keywords:
@@ -304,7 +304,7 @@ class RuleRecognizer:
     ) -> None:
         self.accept_confidence = accept_confidence
         self.accept_margin = accept_margin
-        # Recall-boost mode (2026-12-21, default): fuzzy keyword /
+        # Recall-boost mode: fuzzy keyword /
         # example-substring hits never accept (skip the backend);
         # the engine force-includes them in the LLM Top-K pool
         # where the LLM can veto. Only exact-example / pattern

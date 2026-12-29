@@ -137,14 +137,21 @@ class BM25Recognizer:
             self._cache.store(taxonomy, self._context(), current)
             return current
         docs = {name: Counter(tokenize(doc)) for name, doc in pairs}
+        # Precompute per-document weights once. Queries only visit postings
+        # for their terms, with the same corpus-wide IDF as the linear scan.
         df: Counter = Counter()
         for counts in docs.values():
             df.update(counts.keys())
         n = max(len(docs), 1)
+        avgdl = sum(sum(c.values()) for c in docs.values()) / n or 1.0
         idf = {t: math.log(1 + (n - c + 0.5) / (c + 0.5))
                for t, c in df.items()}
-        avgdl = (sum(sum(c.values()) for c in docs.values()) / n
-                 if docs else 0.0)
+        postings: dict[str, list[tuple[str, float]]] = {}
+        for name, terms in docs.items():
+            norm = self.k1 * (1 - self.b + self.b * sum(terms.values()) / avgdl)
+            for term, tf in terms.items():
+                weight = idf[term] * tf * (self.k1 + 1) / (tf + norm)
+                postings.setdefault(term, []).append((name, weight))
         anchors = {
             name: (
                 {ch for ch in anchor if "一" <= ch <= "鿿"},
@@ -152,38 +159,26 @@ class BM25Recognizer:
             )
             for name, anchor in anchor_pairs
         }
-        index = (fingerprint, docs, idf, avgdl, anchors)
+        index = (fingerprint, postings, anchors)
         self._index = index  # atomic swap
         self._cache.store(taxonomy, self._context(), index)
         return index
 
     def recognize(self, request: RecognitionRequest,
                   taxonomy: Taxonomy) -> StageResult:
-        _fp, docs, idf, avgdl, anchors = self._index_for(taxonomy)
-        scoped = scoped_specs(request, taxonomy)
-        allowed = {s.name for s in scoped}
-        risk_by_name = {s.name: s.risk for s in scoped}
+        _fp, postings, anchors = self._index_for(taxonomy)
+        allowed = (set(request.allowed_intents) if request.allowed_intents is not None
+                   else None)
         query = Counter(tokenize(request.text))
-        if not query or not allowed:
+        if not query or not anchors or (allowed is not None and not allowed):
             return StageResult(decision=LOW_CONFIDENCE)
-        scored: list[tuple[str, float]] = []
-        for name in allowed:
-            counts = docs.get(name)
-            if not counts:
-                continue
-            dl = sum(counts.values()) or 1
-            score = 0.0
-            for term, qtf in query.items():
-                tf = counts.get(term, 0)
-                if not tf:
-                    continue
-                denom = tf + self.k1 * (
-                    1 - self.b + self.b * dl / (avgdl or 1))
-                score += idf.get(term, 0.0) * tf * (self.k1 + 1) \
-                    / denom * min(qtf, 2)
-            if score > 0:
-                scored.append((name, score))
-        scored.sort(key=lambda kv: kv[1], reverse=True)
+        scores: dict[str, float] = {}
+        for term, qtf in query.items():
+            for name, weight in postings.get(term, ()):
+                if allowed is None or name in allowed:
+                    scores[name] = scores.get(name, 0.0) + weight * min(qtf, 2)
+        scored = list(scores.items())
+        scored.sort(key=lambda kv: (-kv[1], kv[0]))
         top_score = scored[0][1] if scored else 0.0
         # Candidate confidence carries the raw BM25 score squashed
         # to 0..1 for the shared Candidate shape; the raw score
@@ -206,6 +201,11 @@ class BM25Recognizer:
                            if "一" <= ch <= "鿿"}
             query_words = set(_ASCII_WORD.findall(
                 request.text.lower()))
+            scoped = scoped_specs(request, taxonomy)
+            if not scoped:
+                return StageResult(decision=LOW_CONFIDENCE)
+            risk_by_name = {s.name: s.risk for s in scoped}
+            allowed = set(risk_by_name)
             anchored = any(
                 query_chars & anchors.get(name, (set(), set()))[0]
                 or query_words & anchors.get(name, (set(), set()))[1]
@@ -246,6 +246,19 @@ class BM25Recognizer:
                 answers={"unknown_anchor_guard": True, **telemetry})
         decision = GRAY_ZONE if top_score >= self.gray_min_score \
             else LOW_CONFIDENCE
+        # A spoken label may lose its bigrams to ASR while the rest of
+        # the query still matches generic prose. Use only spare seats.
+        if decision == GRAY_ZONE and len(candidates) < self.top_k and scores:
+            chars = {ch for ch in request.text if "一" <= ch <= "鿿"}
+            rescue = []
+            for name, (anchor, _) in anchors.items():
+                if name in scores or (allowed is not None and name not in allowed):
+                    continue
+                overlap = len(chars & anchor)
+                if overlap >= 2 and overlap * 2 >= len(anchor):
+                    rescue.append((-overlap, name))
+            for _, name in sorted(rescue)[:self.top_k - len(candidates)]:
+                candidates.append(Candidate(name, 0.0, self.name, "anchor overlap"))
         return StageResult(
             candidates=candidates, decision=decision,
             answers=expand_answers(

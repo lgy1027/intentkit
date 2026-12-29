@@ -9,15 +9,14 @@ topic-suspend stacks) is deliberately left to the host agent.
 """
 from __future__ import annotations
 
-import hashlib
 import math
 import re
-import secrets
-from collections import Counter
+import time
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Callable, Optional
 
+from .grounding import ground_backend_slots
 from .language import (
     classify_confirm_reply,
     is_cancel,
@@ -34,54 +33,22 @@ from .models import (
     IntentSpec,
     RecognitionRequest,
     RecognitionResult,
-    SubIntentResult,
     TraceStep,
 )
-from .policy import DecisionPolicy, confirm_question
 from .normalize import find_date, find_time
+from .policy import DecisionPolicy, confirm_question
+from .result import build_result, finite_timestamp, safe_attempts, slot_question
 from .slots import (
     extract_slots_detailed,
-    ground_backend_slots,
     has_correction,
     missing_required,
+    slot_raw_strings,
     slot_source,
     validate_slots,
 )
-
-
-def apply_defaults(spec: IntentSpec, slots: dict[str, Any]) -> dict[str, Any]:
-    out = dict(slots)
-    for slot in spec.slots:
-        if slot.name not in out and slot.allow_default and slot.default is not None:
-            out[slot.name] = slot.default
-    return out
-
-
-def slot_raw_strings(detailed: dict[str, tuple[Any, Any, Any]]) -> dict[str, str]:
-    return {
-        k: str(raw) for k, (val, raw, _span) in detailed.items()
-        if raw is not None and raw != val
-    }
 from .taxonomy import Taxonomy
 
 DEFAULT_STATE_CONFIDENCE = 0.85
-
-
-def _safe_int(value: Any, default: int = 0) -> int:
-    # Defense in depth behind SessionState.parse: NaN/inf/negative
-    # attempts must neither crash (int(inf) OverflowError) nor
-    # clarify forever.
-    if isinstance(value, bool) or not isinstance(value, (int, float)) \
-            or not math.isfinite(value):
-        return default
-    return max(0, int(value))
-
-
-def _finite_ts(value: Any) -> Optional[float]:
-    if isinstance(value, bool) or not isinstance(value, (int, float)) \
-            or not math.isfinite(value):
-        return None
-    return float(value)
 
 
 def _safe_confidence(value: Any) -> float:
@@ -89,95 +56,6 @@ def _safe_confidence(value: Any) -> float:
         return DEFAULT_STATE_CONFIDENCE
     v = float(value)
     return v if 0.0 <= v <= 1.0 else DEFAULT_STATE_CONFIDENCE
-
-
-INHERITABLE_TTL_SECONDS = 300.0
-
-
-def collect_inheritable(
-    spec: Optional[IntentSpec],
-    slots: dict[str, Any],
-    prior_state: Optional[dict[str, Any]] = None,
-    now_ts: Optional[float] = None,
-) -> dict[str, Any]:
-    out: dict[str, Any] = {}
-    if spec is None:
-        return out
-    if (isinstance(prior_state, dict)
-            and prior_state.get("last_intent") == spec.name
-            and isinstance(prior_state.get("inheritable_slots"), dict)):
-        ts = _finite_ts(prior_state.get("inheritable_ts"))
-        if now_ts is None or (ts is not None and 0.0 <= (now_ts - ts) <= INHERITABLE_TTL_SECONDS):
-            out.update(prior_state["inheritable_slots"])
-    for sl in spec.slots:
-        if sl.inheritable and sl.name in slots and slots[sl.name] is not None:
-            out[sl.name] = slots[sl.name]
-    return out
-
-
-def apply_inheritable(
-    spec: IntentSpec,
-    slots: dict[str, Any],
-    prior_state: Optional[dict[str, Any]] = None,
-    now_ts: Optional[float] = None,
-) -> tuple[dict[str, Any], list[str]]:
-    if not isinstance(prior_state, dict):
-        return slots, []
-    if prior_state.get("last_intent") != spec.name:
-        return slots, []
-    ts = _finite_ts(prior_state.get("inheritable_ts"))
-    if ts is None or now_ts is None:
-        return slots, []
-    age = now_ts - ts
-    if age < 0.0 or age > INHERITABLE_TTL_SECONDS:
-        return slots, []
-    inh = prior_state.get("inheritable_slots")
-    if not isinstance(inh, dict) or not inh:
-        return slots, []
-    out = dict(slots)
-    inherited: list[str] = []
-    for sl in spec.slots:
-        if sl.inheritable and sl.name not in out and sl.name in inh and inh[sl.name] is not None:
-            out[sl.name] = inh[sl.name]
-            inherited.append(sl.name)
-    return out, inherited
-
-
-
-PENDING_CONFIRM_TTL_SECONDS = 300.0
-
-
-def build_slot_ledger(
-    spec: Optional[IntentSpec],
-    slots: dict[str, Any],
-    sources: dict[str, Any],
-    status: str,
-    now_ts: Optional[float] = None,
-) -> dict[str, Any]:
-    """Minimal inheritance ledger (3+1): one entry per filled slot
-    with value/evidence/source/status; relative entries also carry
-    base/delta/resolved. This is the baseline a later "再加两个"
-    resolves against -- without it the delta has nothing to add to."""
-    if spec is None or not slots:
-        return {}
-    entries: dict[str, Any] = {}
-    for name, value in slots.items():
-        src = sources.get(name) if isinstance(sources, dict) else None
-        src = src if isinstance(src, dict) else {}
-        entry: dict[str, Any] = {
-            "value": value,
-            "evidence": src.get("raw_span", ""),
-            "source": src.get("source", "unknown"),
-            "status": status,
-        }
-        for key in ("base", "delta", "resolved"):
-            if key in src:
-                entry[key] = src[key]
-        entries[name] = entry
-    # No timestamp in the ledger: next_state must stay
-    # deterministic for sync/async parity; freshness rides the
-    # state envelope expiry / inheritable_ts.
-    return {"intent": spec.name, "slots": entries}
 
 
 def _ledger_base(spec: IntentSpec, name: str,
@@ -348,201 +226,6 @@ def resolve_relative_slots(
     return out_slots, out_sources
 
 
-def slot_question(spec: IntentSpec, missing: list[str]) -> str:
-    for slot in spec.slots:
-        if slot.name == missing[0] and slot.prompt:
-            return slot.prompt
-    for slot in spec.slots:
-        if slot.name == missing[0] and slot.choices:
-            options = "/".join(slot.choice_label(c) for c in slot.choices[:10])
-            return f"还需要补充:{slot.name}（可选:{options}）"
-    return f"还需要补充:{'、'.join(missing)}"
-
-
-def build_result(
-    *,
-    spec: Optional[IntentSpec],
-    confidence: float,
-    action: Action,
-    candidates: list[Candidate],
-    slots: dict[str, Any],
-    missing: list[str],
-    question: Optional[str],
-    source: str,
-    trace: list[TraceStep],
-    prior_state: Optional[dict[str, Any]] = None,
-    metadata: Optional[dict[str, Any]] = None,
-    clarify_text: str = "",
-    clarify_options: Optional[list[str]] = None,
-    slots_raw: Optional[dict[str, str]] = None,
-    slot_sources: Optional[dict[str, Any]] = None,
-    now_ts: Optional[float] = None,
-) -> RecognitionResult:
-    """Assemble a RecognitionResult + clean next_state."""
-    intent = spec.name if spec and action not in (Action.FALLBACK, Action.HUMAN) else None
-    merged_sources: dict[str, Any] = {}
-    if isinstance(prior_state, dict) and isinstance(prior_state.get("slot_sources"), dict):
-        merged_sources.update({
-            k: v for k, v in prior_state["slot_sources"].items()
-            if k in (slots or {}) and isinstance(v, dict)
-        })
-    if isinstance(slot_sources, dict):
-        merged_sources.update({
-            k: v for k, v in slot_sources.items()
-            if k in (slots or {}) and isinstance(v, dict)
-        })
-
-    inh = (
-        collect_inheritable(spec, slots, prior_state, now_ts=now_ts)
-        if spec and action in (Action.EXECUTE, Action.CONFIRM, Action.CLARIFY)
-        else {}
-    )
-    # Transition invariants (P0-A): origin_text is written once by
-    # the turn that opened the pending state and never overwritten
-    # by follow-up replies; pending_confirm carries an absolute
-    # expiry that re-asking does not slide.
-    prior = prior_state if isinstance(prior_state, dict) else {}
-    prior_pending = prior.get("pending_confirm")
-    prior_pending = prior_pending if isinstance(prior_pending, dict) else {}
-    same_pending = bool(spec) and (
-        prior.get("active_intent") == spec.name
-        or prior_pending.get("intent") == spec.name)
-    # Same chain (高4): lineage/attempts carry only within one
-    # pending chain -- same spec, or a disambiguation option of
-    # that clarify (forked picks must still share one lineage).
-    # A new intent starts a fresh chain: inheriting the old
-    # lineage would derive an already-consumed confirm_id and
-    # block a legitimate confirm; inheriting attempts would
-    # exhaust a fresh clarify.
-    prior_options = prior.get("clarify_options")
-    same_chain = same_pending or bool(spec) and isinstance(
-        prior_options, list) and spec.name in prior_options
-    prior_origin = prior.get("origin_text") or prior_pending.get(
-        "origin_text", "")
-    origin_text = (prior_origin if same_chain and prior_origin
-                   else clarify_text or prior_origin)
-    ledger_status = {
-        Action.EXECUTE: "filled",
-        Action.CONFIRM: "pending_confirm",
-        Action.CLARIFY: "pending",
-    }.get(action, "pending")
-    ledger = build_slot_ledger(spec, slots, merged_sources, ledger_status, now_ts)
-    # Pending lineage: one clarify->confirm chain = one lineage.
-    # Forked copies of a clarify state share the lineage, and the
-    # confirm_id is derived from it deterministically, so forks
-    # cannot mint distinct confirm ids and double-execute; the
-    # replay guard consumes the shared id once (boundary 2).
-    lineage_id = ((prior.get("lineage_id")
-                   or prior_pending.get("lineage_id"))
-                  if same_chain else None)
-    if not isinstance(lineage_id, str) or not lineage_id:
-        lineage_id = None
-    next_state: dict[str, Any] = {}
-    if action == Action.CONFIRM and spec:
-        lineage_id = lineage_id or secrets.token_hex(16)
-        confirm_id = (prior_pending.get("confirm_id")
-                      if same_pending else None) or hashlib.sha256(
-                          f"confirm:{lineage_id}".encode()).hexdigest()[:32]
-        expires_at = _finite_ts(prior_pending.get("expires_at")) \
-            if same_pending else None
-        if expires_at is None and now_ts is not None:
-            expires_at = float(now_ts) + PENDING_CONFIRM_TTL_SECONDS
-        next_state = {
-            "pending_confirm": {
-                "confirm_id": confirm_id,
-                "lineage_id": lineage_id,
-                "intent": spec.name,
-                "slots": dict(slots),
-                "confidence": float(confidence),
-                "slot_sources": merged_sources,
-                "origin_text": origin_text,
-                **({"expires_at": float(expires_at)}
-                   if expires_at is not None else {}),
-            },
-            "slot_sources": merged_sources,
-        }
-    elif action == Action.EXECUTE and spec:
-        next_state = {"last_intent": spec.name}
-    elif action == Action.CLARIFY and spec:
-        kind = "disambiguation" if clarify_options else ("slot_fill" if missing else "intent_confirmation")
-        prior_attempts = (_safe_int(prior_state.get("attempts"), 0)
-                          if prior_state and same_chain else 0)
-        option_authorities = {
-            c.intent: c.authority for c in candidates
-            if c.authority is not None
-        }
-        # Carry authority from prior clarify state when this turn
-        # re-asks without fresh candidates.
-        if not option_authorities and same_chain and isinstance(
-                prior.get("clarify_option_authorities"), dict):
-            option_authorities = dict(prior["clarify_option_authorities"])
-        next_state = {
-            "active_intent": spec.name,
-            "lineage_id": lineage_id or secrets.token_hex(16),
-            "clarify_kind": kind,
-            **({"clarify_options": clarify_options} if clarify_options else {}),
-            **({"clarify_option_authorities": option_authorities}
-               if option_authorities else {}),
-            "slots": dict(slots),
-            "missing_slots": list(missing),
-            "awaiting_slot": missing[0] if kind == "slot_fill" else None,
-            "origin_text": origin_text,
-            "confidence": float(confidence),
-            "slot_sources": merged_sources,
-            "attempts": prior_attempts,
-        }
-    if ledger and next_state:
-        next_state["slot_ledger"] = ledger
-    if inh and next_state:
-        next_state["inheritable_slots"] = inh
-        if now_ts is not None:
-            next_state["inheritable_ts"] = float(now_ts)
-
-    meta = dict(metadata or {})
-    if merged_sources:
-        meta["slot_sources"] = merged_sources
-    if action == Action.CONFIRM and spec:
-        meta["confirm_display"] = {
-            "intent": spec.label,
-            "slots": {
-                k: {
-                    "value": v,
-                    "source": (merged_sources.get(k) or {}).get("source", "unknown"),
-                }
-                for k, v in (slots or {}).items()
-            },
-        }
-
-    sub = SubIntentResult(
-        id="turn-1",
-        text=clarify_text or (prior_state or {}).get("origin_text", ""),
-        intent=intent,
-        confidence=float(confidence),
-        action=action,
-        slots=dict(slots),
-        slots_raw=dict(slots_raw or {}),
-        slot_sources=merged_sources,
-        missing_slots=list(missing),
-        clarify_question=question,
-    )
-    return RecognitionResult(
-        intent=intent,
-        confidence=float(confidence),
-        action=action,
-        slots=dict(slots),
-        slots_raw=dict(slots_raw or {}),
-        slot_sources=merged_sources,
-        missing_slots=list(missing),
-        clarify_question=question,
-        candidates=candidates,
-        intents=[sub],
-        next_state=next_state,
-        source=source,
-        trace=trace,
-        metadata=meta,
-    )
-
-
 @dataclass
 class PendingFill:
     """Per-turn rule matches for one fixed tool, before optional backend IO."""
@@ -554,7 +237,7 @@ class PendingFill:
     # Non-pure-value reply (去深圳/回深圳/我想去深圳玩): the whole
     # reply must not bind as the value. Only a grounded backend
     # extract binds; backend failure/empty/no-backend clarifies
-    # instead of binding the dirty whole (fail-open audit group).
+    # instead of binding the dirty whole.
     reply_needs_backend: bool = False
 
 
@@ -583,7 +266,7 @@ def _strip_closed_fillers(value: str) -> str:
 
 # Whitelist for direct binding a focused free-text reply without a
 # backend call. Inverted from the old filler-marker blacklist
-# (audit 18b9d7e high 5/6): a reply direct-binds only when shaped
+#: a reply direct-binds only when shaped
 # like a pure value -- an ASCII phrase, or a Han noun phrase with
 # no sentence-function character (particle/pronoun/directional
 # residue) and no possessive trailing 的. Long noun phrases
@@ -635,6 +318,7 @@ class ContextHandler:
         max_clarify_attempts: int = 2,
         topic_switch_threshold: float = 0.85,
         now_fn: Optional[Callable[[], datetime]] = None,
+        state_now_fn: Callable[[], float] = time.time,
     ):
         self.taxonomy = taxonomy
         self.policy = policy
@@ -642,9 +326,10 @@ class ContextHandler:
         self.max_clarify_attempts = max(1, int(max_clarify_attempts))
         self.topic_switch_threshold = float(topic_switch_threshold)
         self.now_fn = now_fn or datetime.now
+        self.state_now_fn = state_now_fn
 
-    def _escape_intent(self, text: str, request: RecognitionRequest, exclude: Optional[str] = None) -> Optional[str]:
-        """Detect a clear high-confidence switch to another allowed intent via fast_path."""
+    def _matched_intent(self, text: str, request: RecognitionRequest, current: str) -> Optional[str]:
+        """Prefer a clear topic switch, otherwise detect a restated request."""
         if self.fast_path is None:
             return None
         try:
@@ -660,13 +345,17 @@ class ContextHandler:
         if (request.state.get("clarify_kind") == "slot_fill"
                 and text.lstrip().startswith(("另外", "换个话题", "还有件事", "还有一件事"))):
             top = stage.top()
-            if (top and top.intent != exclude and request.allows(top.intent)
+            if (top and top.intent != current and request.allows(top.intent)
                     and top.confidence >= self.policy.clarify_threshold):
                 return top.intent
+        matched = None
         for c in stage.candidates:
-            if c.intent != exclude and c.confidence >= self.topic_switch_threshold and request.allows(c.intent):
+            if c.confidence < self.topic_switch_threshold or not request.allows(c.intent):
+                continue
+            if c.intent != current:
                 return c.intent
-        return None
+            matched = current
+        return matched
 
     def handle(
         self,
@@ -676,7 +365,16 @@ class ContextHandler:
         if not state:
             return None
         if isinstance(state.get("pending_confirm"), dict) and state["pending_confirm"]:
-            return self._handle_confirm(request, state)
+            result = self._handle_confirm(request, state)
+            # Only unchanged re-asks consume the budget. Corrections reset it.
+            if (result is not None and result.action == Action.CONFIRM
+                    and result.slots == state["pending_confirm"].get("slots", {})):
+                attempts = safe_attempts(state.get("attempts")) + 1
+                if attempts > self.max_clarify_attempts:
+                    request.state = {}
+                    return None
+                result.next_state["attempts"] = attempts
+            return result
         if isinstance(state.get("active_intent"), str) and state["active_intent"]:
             if state.get("clarify_kind") == "slot_fill":
                 return self._prepare_slot_fill(request, state)
@@ -698,10 +396,10 @@ class ContextHandler:
         # Present-but-non-finite expiry (NaN/inf/junk) is expired,
         # never immortal; absent expiry is the legacy hand-built
         # shape and stays governed by the envelope TTL.
-        expires_at = _finite_ts(pending.get("expires_at"))
+        expires_at = finite_timestamp(pending.get("expires_at"))
         if ("expires_at" in pending and expires_at is None) or (
                 expires_at is not None
-                and self.now_fn().timestamp() > expires_at):
+                and self.state_now_fn() >= expires_at):
             # Absolute expiry: a stale confirm must not execute,
             # however explicit the late "确认" is.
             return build_result(
@@ -713,8 +411,13 @@ class ContextHandler:
                 metadata={"confirm_expired": spec.name},
             )
 
+        # A business request such as 取消提醒 can contain a rejection marker.
+        matched = None if is_cancel(request.text) else self._matched_intent(request.text, request, spec.name)
+        if matched and matched != spec.name:
+            return None
+
         raw_slots = pending.get("slots") if isinstance(pending.get("slots"), dict) else {}
-        slots = validate_slots(spec, apply_defaults(spec, raw_slots))
+        slots = validate_slots(spec, raw_slots)
         missing = missing_required(spec, slots)
         conf = _safe_confidence(pending.get("confidence"))
         sources = pending.get("slot_sources") if isinstance(pending.get("slot_sources"), dict) else {}
@@ -723,15 +426,24 @@ class ContextHandler:
         # ignore it and execute stale slots. Adopt extracted slot
         # changes, revoke this confirm and re-ask; an unparseable
         # correction is explicitly re-asked, not silently dropped.
-        if (has_correction(request.text)
-                or re.search(r"不对|改一下|换一个", request.text)) \
-                and not is_cancel(request.text):
-            detailed = extract_slots_detailed(spec, request.text, self.now_fn())
-            changed = {k: v for k, (v, _r, _s) in detailed.items()
-                       if slots.get(k) != v}
+        reply = classify_confirm_reply(request.text, strict=(spec.risk == "high"))
+        correction = has_correction(request.text) or re.search(r"不对|改一下|换一个", request.text)
+        # A bare replacement or a restated request needs a fresh confirmation.
+        # Incidental values in unrelated questions must not change the order.
+        text = request.text.strip().strip("。！!")
+        detailed = (extract_slots_detailed(spec, text, self.now_fn())
+                    if correction or reply not in ("reject", "cancel") else {})
+        changed = {}
+        for key, (value, raw, _) in detailed.items():
+            if slots.get(key) == value:
+                continue
+            bare_value = reply is None and str(raw) == text
+            with_confirmation = reply == "confirm" and str(raw) != text
+            if correction or (key in slots and (matched or bare_value or with_confirmation)):
+                changed[key] = value
+        if (correction or changed) and not is_cancel(request.text):
             if changed:
-                merged = validate_slots(spec, apply_defaults(
-                    spec, {**slots, **changed}))
+                merged = validate_slots(spec, {**slots, **changed})
                 new_sources = {**sources, **{
                     k: {"source": "user_correction",
                         "raw_span": detailed[k][1]} for k in changed}}
@@ -761,13 +473,9 @@ class ContextHandler:
                     prior_state=state, clarify_text=request.text,
                     slot_sources=new_sources,
                     now_ts=self.now_fn().timestamp())
-            if classify_confirm_reply(request.text,
-                                      strict=(spec.risk == "high")) \
-                    in ("reject", "cancel") \
+            if reply in ("reject", "cancel") \
                     and not re.search(r"改|换|纠正|更正", request.text):
                 pass  # Plain denial ("不要") falls through to reject.
-            elif self._escape_intent(request.text, request, exclude=spec.name):
-                return None  # Intent correction: re-enter routing.
             else:
                 return build_result(
                     spec=spec, confidence=conf, action=Action.CONFIRM,
@@ -781,7 +489,6 @@ class ContextHandler:
                     prior_state=state, clarify_text=request.text,
                     slot_sources=sources, now_ts=self.now_fn().timestamp())
 
-        reply = classify_confirm_reply(request.text, strict=(spec.risk == "high"))
         if reply == "confirm":
             if missing:
                 q = slot_question(spec, missing)
@@ -810,9 +517,6 @@ class ContextHandler:
                 metadata={"cancelled_intent": spec.name} if reply == "cancel" else {"confirm_rejected": spec.name},
             )
 
-        if self._escape_intent(request.text, request, exclude=spec.name):
-            return None  # Escape hatch: clear confirm and re-enter pipeline
-
         q = f"请明确回复「确认」以执行「{spec.label}」，或回复「取消」"
         return build_result(
             spec=spec, confidence=conf, action=Action.CONFIRM,
@@ -825,9 +529,8 @@ class ContextHandler:
 
     def _handle_choice(self, request: RecognitionRequest, state: dict[str, Any]) -> Optional[RecognitionResult]:
         names = state.get("clarify_options", [state["active_intent"]])
-        specs = [self.taxonomy.get(name) for name in names]
         reply = classify_confirm_reply(request.text, strict=False)
-        attempts = _safe_int(state.get("attempts")) + 1
+        attempts = safe_attempts(state.get("attempts")) + 1
 
         def stop(reason: str) -> RecognitionResult:
             return build_result(
@@ -836,13 +539,20 @@ class ContextHandler:
                 trace=[TraceStep("context", reason)], clarify_text=request.text,
             )
 
-        if any(not spec or not request.allows(spec.name) for spec in specs):
+        specs = []
+        for name in names:
+            option = self.taxonomy.get(name)
+            if option is None or not request.allows(option.name):
+                return stop("clarification unavailable")
+            specs.append(option)
+        if not specs:
             return stop("clarification unavailable")
-        if reply in ("reject", "cancel"):
+        if is_cancel(request.text):
             return stop("clarification rejected")
 
         answer = request.text.strip().strip("。.!！").casefold()
         matches = [spec for spec in specs if answer in (spec.name.casefold(), spec.label.casefold())]
+        question: Optional[str]
         selected = matches[0] if len(matches) == 1 else None
         if len(specs) == 2:
             question = f"你是想「{specs[0].label}」，还是「{specs[1].label}」?"
@@ -875,10 +585,16 @@ class ContextHandler:
                     state = {**state, "slots": {
                         **(state.get("slots") or {}), **refill}}
 
-        if selected is None:
-            switch = self._escape_intent(request.text, request, exclude=names[0])
-            if switch and switch not in names:
+        # "确认告警" looks affirmative but can be a standalone command.
+        if selected is None or reply is not None:
+            switch = self._matched_intent(request.text, request, names[0])
+            # A complete request can name another option. Keep review/veto binding.
+            authority = (state.get("clarify_option_authorities") or {}).get(switch)
+            if switch and switch != names[0] and authority not in (AUTHORITY_VETO, AUTHORITY_NEEDS_REVIEW):
                 return None
+        if reply in ("reject", "cancel"):
+            return stop("clarification rejected")
+        if selected is None:
             if attempts > self.max_clarify_attempts:
                 return stop("clarification attempts exhausted")
             return build_result(
@@ -899,7 +615,7 @@ class ContextHandler:
             slots = {k: v for k, (v, _, _) in detailed.items()}
             origin = state.get("origin_text") or ""
             sources = {k: slot_source(origin, raw, span) for k, (_, raw, span) in detailed.items()}
-        slots = validate_slots(selected, apply_defaults(selected, slots))
+        slots = validate_slots(selected, slots)
         missing = missing_required(selected, slots)
         # Authority is monotonic: picking from a menu is new
         # evidence for nominate_only, but veto is terminal and
@@ -945,7 +661,8 @@ class ContextHandler:
                 metadata={"cancelled_intent": spec.name},
             )
 
-        if self._escape_intent(request.text, request, exclude=spec.name):
+        matched = self._matched_intent(request.text, request, spec.name)
+        if matched and matched != spec.name:
             return None  # Escape hatch: clear clarify and re-enter pipeline
 
         prior_slots = dict(state.get("slots") or {})
@@ -959,21 +676,21 @@ class ContextHandler:
             )
         now = self.now_fn()
         detailed = extract_slots_detailed(spec, request.text, now, awaiting_slot=awaiting)
-        # One literal can match multiple fields of the same type (e.g. two dates).
-        # Leave the assignment to the fixed-tool extractor or the next question.
-        counts = Counter(span for _, _, span in detailed.values())
+        # The extractor already resolves shared spans in favor of the awaited
+        # field and drops ambiguous values. Keep current evidence over old slots.
         # A schema default has no user source and may be replaced by this reply.
         prior_sources = state.get("slot_sources") or {}
         fixed = set(prior_slots) - {
             s.name for s in spec.slots if s.allow_default and s.default is not None
             and s.name not in prior_sources and prior_slots.get(s.name) == s.default
         }
-        # Explicit correction replaces frozen prior values; without
-        # a correction marker prior slots stay fixed.
+        # Only explicit corrections let the backend revisit filled fields.
         if has_correction(request.text):
             fixed = set()
-        detailed = {k: item for k, item in detailed.items()
-                    if counts[item[2]] == 1 and k not in fixed}
+        elif matched != spec.name:
+            # A short answer belongs to the open fields. Do not reinterpret an
+            # incidental date or number as a correction of a previous answer.
+            detailed = {k: item for k, item in detailed.items() if k not in fixed}
         if awaiting in detailed and re.match(
             r"^(?:查一下|查查|帮我查|帮我找|我要|我想|请帮我)", request.text.strip()
         ) and not any(label and label in request.text for label in (awaiting, slot_spec.display_name)):
@@ -1005,6 +722,9 @@ class ContextHandler:
             # a control word or sentence fragment.
             explicit = bool(reply and re.match(
                 r"^(?:就选|就用|选)", request.text.strip()))
+            if not explicit and reply in ("谢谢", "再见", "暂停"):
+                reply = None
+                targets = []
             if reply and (explicit or _pure_value_reply(reply)):
                 # Whitelist pure value binds directly, no backend
                 # call. Anything else keeps its targets so LLM
@@ -1036,7 +756,8 @@ class ContextHandler:
         if backend is not None:
             values, raw = backend
             grounded, fragments, _ = ground_backend_slots(
-                spec, values, raw, request.text, now, awaiting_slot=awaiting)
+                spec, values, raw, request.text, now, awaiting_slot=awaiting,
+                confirm_money=spec.risk == "high" and self.policy.needs_confirm(spec, 1.0))
             for name, value in grounded.items():
                 if name not in fill.targets:
                     continue
@@ -1064,7 +785,7 @@ class ContextHandler:
         merged_raw, merged_sources = resolve_relative_slots(
             spec, request.text, {**prior_slots, **new_slots},
             {**prior_sources, **new_sources}, state)
-        merged = validate_slots(spec, apply_defaults(spec, merged_raw))
+        merged = validate_slots(spec, merged_raw)
         missing = missing_required(spec, merged)
         conf = _safe_confidence(state.get("confidence"))
 
@@ -1102,7 +823,7 @@ class ContextHandler:
             )
 
         progress = any(k in merged and merged[k] != prior_slots.get(k) for k in new_slots)
-        attempts = 0 if progress else _safe_int(state.get("attempts"), 0) + 1
+        attempts = 0 if progress else safe_attempts(state.get("attempts"), 0) + 1
         if attempts > self.max_clarify_attempts:
             return build_result(
                 spec=None, confidence=0.0, action=self.policy.fallback_action,

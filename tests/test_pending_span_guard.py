@@ -9,7 +9,8 @@ import unittest
 
 from intentkit import Action, Engine, IntentSpec, SlotSpec, Taxonomy
 from intentkit.importer import import_tools
-from intentkit.slots import extract_slots, ground_backend_slots
+from intentkit.slots import extract_slots
+from intentkit.grounding import ground_backend_slots
 
 
 def park_engine():

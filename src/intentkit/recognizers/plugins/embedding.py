@@ -20,8 +20,8 @@ fingerprint and swapped atomically; per-call state never lands on
 Threshold defaults are the Step C bge-small-zh calibration point
 (precision ~0.95档: direct >= 0.80, margin >= 0.05, direct share
 29.9% on the synthetic calibration set; gray floor 0.70 --
-below that the Top-K restriction hurt LLM accuracy more than
-the full-scope prompt cost). Other embedders MUST
+lower scores still provide a bounded ranking for LLM review).
+Other embedders MUST
 recalibrate (examples/calibrate_step_b.py) -- cosine scales differ.
 """
 from __future__ import annotations
@@ -77,13 +77,18 @@ class _Index:
     __slots__ = ("names", "seeds", "matrix", "vectors")
 
     def __init__(self, pairs, vectors):
+        if len(vectors) != len(pairs):
+            raise ValueError("embedder returned the wrong number of seed vectors")
+        valid = [(pair, clean) for pair, vector in zip(pairs, vectors, strict=True)
+                 if any(clean := _finite_vec(vector))]
+        pairs = [pair for pair, _ in valid]
+        vectors = [vector for _, vector in valid]
         self.names = tuple(name for name, _seed in pairs)
         self.seeds = tuple(seed for _name, seed in pairs)
         self.matrix = None
         self.vectors = None
         if _np is not None and vectors:
-            mat = _np.asarray([_finite_vec(v) for v in vectors],
-                              dtype=_np.float32)
+            mat = _np.asarray(vectors, dtype=_np.float32)
             norms = _np.linalg.norm(mat, axis=1, keepdims=True)
             norms[norms == 0] = 1.0
             # C-contiguous float32: the per-query dot is one matmul.
@@ -123,6 +128,11 @@ class EmbeddingRecognizer:
         self._index: Optional[tuple[str, _Index]] = None
         self._cache = TaxonomyIndexCache()
 
+    @property
+    def bounded_top_k(self) -> int:
+        """Low absolute cosine still yields an ordered retrieval shortlist."""
+        return self.top_k
+
     def _context(self) -> tuple:
         # Embedder identity: swapping the embed function must
         # never serve vectors from the previous model.
@@ -159,10 +169,12 @@ class EmbeddingRecognizer:
                 if name in allowed]
         if not rows:
             return StageResult(decision=LOW_CONFIDENCE)
-        # Colloquial denoise before embedding (P0): filler
+        # Colloquial denoise before embedding: filler
         # affixes carry no intent signal.
         query_vec = _normalized(
             self._embed([clean_query(request.text)])[0])
+        if not any(query_vec):
+            return StageResult(decision=LOW_CONFIDENCE)
         scores = index.scores(query_vec, rows)
         best: dict[str, Candidate] = {}
         for row, score in zip(rows, scores, strict=False):

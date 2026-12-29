@@ -30,43 +30,13 @@ class IntentMetadata(TypedDict, total=False):
     enriched_by: str
 
 
-# Rule fast-path levels (IntentSpec.rule_fast_path). The field keeps
-# its historical bool shape for the two ends -- True == "full",
-# False == "off" -- so existing taxonomy JSON loads and round-trips
-# unchanged; the graded middle levels are strings:
-#   True / "full"   host-explicit: multi-keyword hits may skip the
-#                   main backend (single keyword still boost-only)
-#   "guarded"       never direct; hits only boost into LLM pool
-#   "exact"         DEFAULT: whole-utterance exact-example match
-#                   directs; keyword/substring/pattern hits only
-#                   boost into the LLM Top-K pool (LLM may veto)
-#   False / "off"   rule stage never matches this intent
-#                   (control plane confirm/cancel/negation stays)
-# Assigned by the enrichment gate (tools/enrich.py), which separates
-# weak coverage (harmless misses) from cross-fire (stealing other
-# intents) instead of disabling the fast path wholesale.
 RULE_FAST_PATH_LEVELS = ("full", "guarded", "exact", "off")
 
 
-def rule_fast_path_level(value: Any) -> str:
-    """Normalize a rule_fast_path field value to its level name.
-    Raises ValueError on anything that is not a bool or a level."""
-    if value is True:
-        return "full"
-    if value is False:
-        return "off"
-    if isinstance(value, str) and value in RULE_FAST_PATH_LEVELS:
-        return value
-    raise ValueError(
-        f"rule_fast_path must be a bool or one of "
-        f"{RULE_FAST_PATH_LEVELS}, got {value!r}")
-
-
-def canonical_rule_fast_path(value: Any) -> Any:
-    """Stored form of a level: True / "guarded" / "exact" / False
-    ("full"/"off" spellings fold back to the historical bools)."""
-    level = rule_fast_path_level(value)
-    return {"full": True, "off": False}.get(level, level)
+def rule_fast_path_level(value: str) -> str:
+    if not isinstance(value, str) or value not in RULE_FAST_PATH_LEVELS:
+        raise ValueError(f"rule_fast_path must be one of {RULE_FAST_PATH_LEVELS}, got {value!r}")
+    return value
 
 
 class Action(str, Enum):
@@ -82,7 +52,7 @@ class Action(str, Enum):
 class SlotSpec:
     name: str
     description: str = ""
-    # Human-facing label for clarify/confirm questions (audit #17).
+    # Human-facing label for clarify/confirm questions.
     # Internal names like "apply_refund" should not leak into user-facing
     # text; when unset, questions fall back to the intent name.
     display_name: Optional[str] = None
@@ -94,7 +64,7 @@ class SlotSpec:
     # filled in at slot-completion time so the caller executes
     # with the same value the tool would have applied.
     default: Any = None
-    # P0: a schema default does NOT count as filled unless the
+    # a schema default does NOT count as filled unless the
     # tool author explicitly opts in (allow_default=True; the
     # importer sets it for defaults declared in the tool schema).
     # Otherwise a defaulted required slot still clarifies instead
@@ -134,7 +104,7 @@ class SlotSpec:
     maximum: Optional[float] = None
     min_length: Optional[int] = None
     max_length: Optional[int] = None
-    # Cross-turn slot inheritance (2026-12-21): when the previous
+    # Cross-turn slot inheritance: when the previous
     # executed turn was the SAME intent and this turn did not
     # restate this slot, the engine fills it from the structured
     # last-turn snapshot (state last_intent/last_slots) -- the
@@ -158,7 +128,7 @@ class SlotSpec:
     # in trace. The declaration, not the regex's looks, is the
     # contract when present.
     extraction_kind: Optional[str] = None
-    # Companion contract (sufficiency, 2026-12-25): when this slot
+    # Companion contract: when this slot
     # is filled, at least one named companion slot must also be
     # filled or the turn clarifies instead of executing thin.
     # Host-declared (e.g. reminder content requires time or
@@ -273,7 +243,7 @@ class IntentSpec:
     """One intent in the taxonomy. This is the unit you port between systems."""
     name: str
     description: str = ""
-    # Human-facing label for clarify/confirm questions (audit #17).
+    # Human-facing label for clarify/confirm questions.
     # Internal names like "apply_refund" should not leak into user-facing
     # text; when unset, questions fall back to the intent name.
     display_name: Optional[str] = None
@@ -289,17 +259,8 @@ class IntentSpec:
     # This is only a pointer for the caller's intent->tool mapping layer;
     # the tool definition itself lives outside the framework (DESIGN-v1 §6).
     tool: Optional[str] = None
-    # How far the deterministic fast path may go for this intent:
-    # True ("full") / "guarded" / "exact" / False ("off") -- see
-    # RULE_FAST_PATH_LEVELS above. The enrichment gate grades
-    # generated material into these levels instead of the old binary
-    # disable: cross-firing material is demoted to guarded/exact/off
-    # so it cannot misfire or skip the main backend, while merely
-    # weak-coverage material stays full (its misses are harmless).
-    # This is a runtime behaviour switch, so it is an explicit
-    # field, not a metadata magic key. It is read from this field
-    # only; putting it in metadata is a load error (see from_dict).
-    rule_fast_path: Any = "exact"
+    # Explicit grade, validated at registration and on JSON load.
+    rule_fast_path: str = "exact"
     # Host domain grouping, retained as metadata only: the
     # runtime never consumes it (no group routing, no
     # auto-clustering). Additive field: taxonomy JSON without
@@ -335,9 +296,8 @@ class IntentSpec:
                 f"intent spec must be an object, got {type(d).__name__}"
             )
         d = dict(d)
-        # Legacy key from the removed sibling co-retrieval
-        # (0.6.6 slim): old taxonomy JSON still loads, ignored.
-        d.pop("confusable_with", None)
+        if "rule_fast_path" in d:
+            rule_fast_path_level(d["rule_fast_path"])
         unknown = set(d) - set(cls.__dataclass_fields__)
         if unknown:
             raise ValueError(
@@ -415,7 +375,7 @@ class RecognitionRequest:
                 or intent in self.allowed_intents)
 
 
-# Candidate authority (P0-A control plane): who may turn this
+# Candidate authority: who may turn this
 # candidate into an execution. Confidence only ranks WITHIN one
 # authority tier; it never promotes across tiers, and backend
 # failure only downgrades. authority=None means "unspecified":
@@ -470,11 +430,8 @@ class TraceStep:
 
 @dataclass
 class SubIntentResult:
-    """The single requested outcome of a turn, carried in
-    ``RecognitionResult.intents`` (exactly one entry; compound
-    requests escalate to the host, docs/MULTI-INTENT.md). ``id``
-    is stable across turns so the caller can use it as an
-    idempotency key."""
+    """One grounded outcome. On ESCALATE the id is a turn-local reference
+    only. The host must authorize, confirm and orchestrate these proposals."""
     id: str
     text: str = ""                        # source segment wording
     intent: Optional[str] = None          # None == unfulfilled
@@ -482,7 +439,7 @@ class SubIntentResult:
     action: Action = Action.FALLBACK
     slots: dict[str, Any] = field(default_factory=dict)
     slots_raw: dict[str, Any] = field(default_factory=dict)
-    # Per-slot provenance (P0): {slot: {"source":
+    # Per-slot provenance: {slot: {"source":
     # rule|entity|llm|user_clarify, "raw_span": [start, end]|None}}
     # so confirm UIs can show where every parameter came from.
     slot_sources: dict[str, Any] = field(default_factory=dict)
@@ -513,22 +470,20 @@ class RecognitionResult:
     # Normalized slot values (typed slots: ISO date / number / ...).
     slots: dict[str, Any] = field(default_factory=dict)
     # Original wording for slots whose normalization changed the value
-    # ({"date": "明天"} when slots == {"date": "2026-12-14"}). Only
+    #. Only
     # changed entries appear; untyped slots never do. Raw values are
     # per-turn: next_state carries normalized slots only.
     slots_raw: dict[str, Any] = field(default_factory=dict)
     # Per-slot provenance, same shape as SubIntentResult.slot_sources.
     slot_sources: dict[str, Any] = field(default_factory=dict)
     missing_slots: list[str] = field(default_factory=list)
-    # Exactly one entry mirroring the top-level outcome above
-    # (``intent`` is intents[0].intent). Compound requests are
-    # not split here: they escalate to the host (Action.ESCALATE).
+    # Single-turn mirror or ordered, non-executable ESCALATE proposals.
     intents: list[SubIntentResult] = field(default_factory=list)
     clarify_question: Optional[str] = None
     source: str = ""                      # stage that made the final call
     # Dialogue state the caller should persist and pass back next
     # turn, in the v1 namespaced shape (see state.py):
-    # {"v": 1, "context": {...}, "queue": {...}?}. Treat it as
+    # {"v": 1, "context": {...}}. Treat it as
     # opaque: persist and return it verbatim.
     next_state: dict[str, Any] = field(default_factory=dict)
     trace: list[TraceStep] = field(default_factory=list)

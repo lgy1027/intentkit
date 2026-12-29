@@ -294,7 +294,7 @@ def tool_to_intent(tool: dict, risk: str = "low") -> IntentSpec:
             soft_required=soft,
             default=default,
             # A default declared in the tool's own schema is the
-            # author's explicit opt-in (P0 allow_default).
+            # author's explicit opt-in.
             allow_default=default is not None,
             type=slot_type,
             choices=[str(c) for c in enum] if enum else None,
@@ -316,7 +316,7 @@ def tool_to_intent(tool: dict, risk: str = "low") -> IntentSpec:
         ))
 
     # Required parameters absent from properties must not vanish
-    # (audit #10): the tool will still demand them at call time, so
+    #: the tool will still demand them at call time, so
     # the intent keeps them as required slots and flags the repair.
     for param in required:
         if param not in properties:

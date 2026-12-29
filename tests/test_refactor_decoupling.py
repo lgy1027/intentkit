@@ -203,16 +203,16 @@ class MetadataExplicitTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             IntentSpec.from_dict({
                 "name": "x", "description": "d",
-                "metadata": {"rule_fast_path": False},
+                "metadata": {"rule_fast_path": "off"},
             })
 
     def test_explicit_field_round_trips(self):
-        spec = IntentSpec.from_dict({"name": "x", "rule_fast_path": False})
-        self.assertIs(spec.rule_fast_path, False)
-        self.assertIs(
-            IntentSpec.from_dict(spec.to_dict()).rule_fast_path, False)
+        spec = IntentSpec.from_dict({"name": "x", "rule_fast_path": "off"})
+        self.assertEqual(spec.rule_fast_path, "off")
+        self.assertEqual(
+            IntentSpec.from_dict(spec.to_dict()).rule_fast_path, "off")
 
-    def test_rule_fast_path_must_be_bool(self):
+    def test_invalid_rule_fast_path_level(self):
         tax = Taxonomy()
         with self.assertRaises(ValueError):
             tax.register(IntentSpec(name="x", rule_fast_path="yes"))

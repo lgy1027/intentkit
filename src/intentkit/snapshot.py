@@ -119,9 +119,9 @@ def apply_enrich_artifact(spec: IntentSpec,
             if item not in current:
                 current.append(item)
     # The graded level comes from the artifact when the base is
-    # at an import/default level (True or "exact"); an explicit
+    # at an import/default level ("full" or "exact"); an explicit
     # guarded/off base decision is never overridden.
-    if spec.rule_fast_path in (True, "exact") and \
+    if spec.rule_fast_path in ("full", "exact") and \
             artifact.get("rule_fast_path") is not None:
         spec.rule_fast_path = artifact["rule_fast_path"]
     if artifact.get("description"):
@@ -222,7 +222,7 @@ class NamespaceSnapshot:
     created_at: float = field(default_factory=time.time)
     # Intents added by the reload that installed this snapshot
     # (empty on initial load): uncalibrated new tools must not
-    # direct_hit until they have calibration evidence (P0).
+    # direct_hit until they have calibration evidence.
     new_intents: tuple[str, ...] = ()
 
     @property

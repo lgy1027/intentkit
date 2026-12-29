@@ -317,7 +317,7 @@ def _aggregate(rows: list, taxonomy=None) -> EvalReport:
         for name, value in gold_slots.items():
             report.slot_total += 1
             predicted = result.slots.get(name)
-            # Type-strict (audit #14): 1 != "1", True != 1. Stringifying
+            # Type-strict: 1 != "1", True != 1. Stringifying
             # both sides hid type bugs in slot extraction.
             if type(predicted) is type(value) and predicted == value:
                 report.slot_correct += 1
@@ -349,7 +349,7 @@ def _aggregate(rows: list, taxonomy=None) -> EvalReport:
             f'{unknown_string_count} example(s) had gold intent "unknown" '
             f"(string); normalized to null -- fix the dataset to use null"
         )
-    # Include predicted-only intents (audit #14): support=0, recall=0,
+    # Include predicted-only intents: support=0, recall=0,
     # precision visible instead of the false positives hiding in the
     # confusion list alone.
     for name in set(support) | set(fp) | set(tp):

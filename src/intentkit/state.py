@@ -15,6 +15,7 @@ Empty state stays ``{}``.
 """
 from __future__ import annotations
 
+import copy
 import hashlib
 import hmac
 import json
@@ -59,7 +60,7 @@ _CONTEXT_KEYS = frozenset({
 _AUTHORITY_LEVELS = frozenset({
     "direct", "nominate_only", "needs_review", "veto",
 })
-_SOURCE_KEYS = frozenset({"source", "raw_span", "base", "delta", "resolved"})
+_SOURCE_KEYS = frozenset({"source", "raw_span", "base", "delta", "resolved", "ref"})
 _LEDGER_ENTRY_KEYS = frozenset({
     "value", "evidence", "source", "status", "base", "delta", "resolved",
 })
@@ -94,6 +95,8 @@ def _valid_slot_sources(value: Any) -> bool:
                 or set(source) - _SOURCE_KEYS:
             return False
         if "source" in source and not isinstance(source["source"], str):
+            return False
+        if "ref" in source and not isinstance(source["ref"], str):
             return False
         if "raw_span" in source and not _is_scalar(source["raw_span"]):
             return False
@@ -316,6 +319,32 @@ class StateCodec:
     def set_secret(self, secret: Optional[Union[str, bytes]]) -> None:
         self._secret = normalize_state_secret(secret)
 
+    def seal(
+        self, flat: dict[str, Any], prior: dict[str, Any], envelope: dict[str, Any],
+        *, namespace: str, schema_hash: str, snapshot_id: str,
+        now: float, state_ttl: Optional[float], confirm_ttl: Optional[float],
+    ) -> dict[str, Any]:
+        """Use one absolute deadline and isolate signed data from mutable results."""
+        session = SessionState.from_flat(copy.deepcopy(flat))
+        session.envelope = {
+            "ns": namespace, "schema_hash": schema_hash,
+            "snapshot_id": snapshot_id, "nonce": new_nonce(),
+        }
+        pending = session.context.get("pending_confirm")
+        ttl = confirm_ttl if pending else state_ttl
+        expires = now + ttl if ttl is not None else None
+        lineage = _lineage(flat)
+        if lineage and lineage == _lineage(prior):
+            # Re-asks cannot extend their parent, even across clarify -> confirm.
+            parent = envelope.get("exp")
+            if parent is not None:
+                expires = parent if expires is None else min(parent, expires)
+        if expires is not None:
+            session.envelope["exp"] = expires
+            if pending:
+                pending["expires_at"] = expires
+        return self.sign(session.to_dict())
+
     def sign(self, state: dict[str, Any]) -> dict[str, Any]:
         if self._secret is None or not state:
             return state
@@ -392,17 +421,8 @@ def new_nonce() -> str:
     return secrets.token_hex(16)
 
 
-def has_pending_confirm(flat: dict[str, Any]) -> bool:
-    return isinstance(flat, dict) and isinstance(flat.get("pending_confirm"), dict) and bool(flat["pending_confirm"])
-
-
-def pending_confirm_intents(flat: dict[str, Any]) -> set[str]:
-    if not isinstance(flat, dict):
-        return set()
-    pending = flat.get("pending_confirm")
-    if isinstance(pending, dict) and isinstance(pending.get("intent"), str):
-        return {pending["intent"]}
-    return set()
+def _lineage(flat: dict[str, Any]) -> Optional[str]:
+    return flat.get("lineage_id") or (flat.get("pending_confirm") or {}).get("lineage_id")
 
 
 class ReplayGuard(Protocol):
@@ -433,3 +453,34 @@ class InMemoryReplayGuard:
             while len(self._seen) > self._max:
                 self._seen.popitem(last=False)
             return True
+
+def consume_chain(
+    guard: ReplayGuard, intent: str, prior: dict[str, Any], envelope: dict[str, Any],
+    *, namespace: str, signed: bool, now: float, state_ttl: Optional[float],
+) -> bool:
+    """Consume only the pending operation, never an unrelated topic switch."""
+    pending = prior.get("pending_confirm") or {}
+    confirming = pending.get("intent") == intent
+    clarifying = (intent == prior.get("active_intent")
+                  or intent in (prior.get("clarify_options") or []))
+    if not confirming and not clarifying:
+        return True
+
+    ttl = max(1.0, envelope.get("exp", math.inf) - now)
+    # A short-lived confirmation may have a longer-lived parent. A sibling
+    # can be issued until that parent expires, but cannot outlive it.
+    lineage_ttl = max(ttl, state_ttl if state_ttl is not None else math.inf)
+    lineage = _lineage(prior)
+    if clarifying and not lineage:
+        payload = json.dumps(prior, sort_keys=True, default=str).encode()
+        lineage = "legacy:" + hashlib.sha256(payload).hexdigest()
+    try:
+        if confirming:
+            if signed and not envelope.get("nonce"):
+                return False
+            nonce = pending.get("confirm_id") or envelope.get("nonce")
+            if nonce and not guard.consume(f"{namespace}:confirm:{nonce}", ttl):
+                return False
+        return not lineage or bool(guard.consume(f"{namespace}:lineage:{lineage}", lineage_ttl))
+    except Exception:
+        return False

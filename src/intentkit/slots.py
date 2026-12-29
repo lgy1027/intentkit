@@ -1,28 +1,26 @@
-"""Slot extraction. Regex/choice based in core; LLM recognizer can also
-return slots, which are merged and validated here.
-
-Trust boundary (audit 2026-12-13 #6/#7): patterns come from taxonomy
-config and slot values may come from an LLM, so both are treated as
-untrusted input -- patterns are compiled once and cached (compile
-errors surface at taxonomy load, see taxonomy.register), and slot
-values must be plain scalars to survive validation.
-"""
+"""Extract and validate typed values against a slot schema."""
 from __future__ import annotations
 
 import math
 import re
-from functools import lru_cache
-from typing import Any, Optional
-
 from datetime import datetime
+from typing import Any, Optional
 
 from .language import negation_scopes_mention, replacement_marker_negated
 from .models import IntentSpec
-from .normalize import _NUMBER_TOKEN, extract_typed, find_date, find_time, normalize_value
+from .normalize import (
+    NUMBER_TOKEN,
+    extract_typed,
+    find_date,
+    find_time,
+    normalize_value,
+)
+from .patterns import compile_pattern
 
 # Explicit correction markers: the user's latest stated value wins
-# over rule/prior values (audit 2026-12-24 high-severity #1).
-CORRECTION_RE = re.compile(r"(不要|不是|别|改成|改为|换成|换到|纠正|更正)")
+# over rule/prior values.
+_REPLACEMENT = r"改成|改为|换成|换到|纠正|更正|算了还是|不对[，,、\s]*"
+CORRECTION_RE = re.compile(rf"(不要|不是|别|{_REPLACEMENT})")
 
 
 def _strip_word_boundaries(pattern: str) -> str:
@@ -62,10 +60,10 @@ def has_correction(text: str) -> bool:
 # Replacement markers: X改成Y -- Y is the value, X is discarded.
 # Negation-only markers (不要/不是) already exclude X by negation
 # scope, so they need no pick logic here.
-_REPLACE_RE = re.compile(r"(改成|改为|换成|换到|纠正|更正)")
+_REPLACE_RE = re.compile(rf"({_REPLACEMENT})")
 
 
-_CLAUSE_BOUNDARY_RE = re.compile(r"[，。；;！？!?\n]")
+CLAUSE_BOUNDARY_RE = re.compile(r"[，。；;！？!?\n]")
 # Gap allowed between a replacement marker and its target value:
 # function words only. A content gap ("改成商务舱后天") means the
 # marker is correcting some other slot, not this one.
@@ -73,7 +71,7 @@ _CORRECTION_GAP_RE = re.compile(
     r"^(?:的|了|到|为|是|就|嗯|啊|吧|新|一共|总共|合计|共计)*$")
 
 
-def _correction_pick(candidates, text: str, span_of):
+def correction_pick(candidates, text: str, span_of):
     """Pick among same-slot mentions in one utterance.
 
     Default first-wins. X改成Y binds Y only when Y紧随 the marker
@@ -100,12 +98,12 @@ def _correction_pick(candidates, text: str, span_of):
             continue
         target = after[0]
         gap = text[m.end():span_of(target)[0]]
-        if _CLAUSE_BOUNDARY_RE.search(gap):
+        if CLAUSE_BOUNDARY_RE.search(gap):
             continue  # Y in another clause: marker is not for Y
         if _CORRECTION_GAP_RE.match(gap):
             picked = target
             uncertain = False
-        elif not _CLAUSE_BOUNDARY_RE.search(
+        elif not CLAUSE_BOUNDARY_RE.search(
                 text[span_of(before[-1])[1]:m.start()]):
             uncertain = True
     if picked is not None:
@@ -125,7 +123,7 @@ def slot_source(text: str, raw: Any, span: tuple[int, int]) -> dict:
     return {"source": "rule", "raw_span": raw}
 
 
-def _mention_negated(text: str, idx: int, *, tight: bool = True) -> bool:
+def mention_negated(text: str, idx: int, *, tight: bool = True) -> bool:
     """Negated mention via the unified negation scope in
     ``language.negation_scopes_mention`` -- coordinated scope
     ("不要明天和后天") and reassertion ("不是明天是后天") are
@@ -133,419 +131,6 @@ def _mention_negated(text: str, idx: int, *, tight: bool = True) -> bool:
     Boolean switch words pass ``tight=False`` (wide) because
     "不要把灯打开" negates 打开 across the object phrase."""
     return negation_scopes_mention(text, idx, wide=not tight)
-
-
-# Enum mentions use the same unified scope; kept as a named
-# alias so choice call sites read as before.
-_enum_mention_negated = _mention_negated
-
-
-# Catastrophic backtracking (ReDoS): Python's re has no timeout, so
-# dangerous shapes are rejected at load time instead of being
-# discovered as a production DoS. A single regex over the pattern
-# text only catches (a+)+; it misses ((a+))+, (a?)+, (a{1,3})+ and
-# overlapping alternation under a quantifier, (a|aa)+$ -- the audit
-# 2026-12-24 bypass. So walk the parsed AST instead and reject,
-# fail-closed:
-#   * a repeat (max > 1) whose body contains a non-exact inner
-#     repeat (a?, a{1,3}, a+, ...) at any nesting depth;
-#   * a repeat whose body contains an alternation with a nullable
-#     branch or branches whose first-sets overlap ((a|aa)+,
-#     (a+|aa)+); disjoint branches ((foo|bar)+) stay legal;
-#   * adjacent repeats with overlapping first-sets (a*a*, .*.*).
-# Exact inner repeats ((\d{4}-)+) and unquantified alternation
-# ((明天|后天)) are deterministic enough and stay legal.
-_NESTED_QUANTIFIER = re.compile(r"\([^()]*[+*][^()]*\)\s*(?:[+*]|\{\d)")
-_REPEAT_OPS = frozenset({
-    "MAX_REPEAT", "MIN_REPEAT", "POSSESSIVE_REPEAT", "REPEAT",
-    "MAX_REPEAT_ONE", "MIN_REPEAT_ONE", "POSSESSIVE_REPEAT_ONE",
-    "REPEAT_ONE",
-})
-
-
-def _op_name(op: Any) -> str:
-    return getattr(op, "name", None) or str(op)
-
-
-def _sub_sequences(op: str, arg: Any) -> list:
-    """Child node sequences of an AST node (empty for atoms)."""
-    if op in _REPEAT_OPS or op in ("ASSERT", "ASSERT_NOT"):
-        return [arg[-1]]
-    if op == "SUBPATTERN" or op == "ATOMIC_GROUP":
-        return [arg[-1]]
-    if op == "BRANCH":
-        return list(arg[1])
-    if op == "GROUPREF_EXISTS":
-        return [seq for seq in arg[1:] if seq]
-    return []
-
-
-def _nullable_seq(seq: Any) -> bool:
-    return all(_nullable_node(op, arg) for op, arg in seq)
-
-
-def _nullable_node(op: Any, arg: Any) -> bool:
-    name = _op_name(op)
-    if name in _REPEAT_OPS:
-        return arg[0] == 0 or _nullable_seq(arg[-1])
-    if name == "BRANCH":
-        return any(_nullable_seq(branch) for branch in arg[1])
-    if name in ("SUBPATTERN", "ATOMIC_GROUP"):
-        return _nullable_seq(arg[-1])
-    if name in ("ASSERT", "ASSERT_NOT", "AT"):
-        return True
-    return False
-
-
-def _first_seq(seq: Any) -> list:
-    out: list = []
-    for op, arg in seq:
-        out.extend(_first_node(op, arg))
-        if not _nullable_node(op, arg):
-            break
-    return out
-
-
-def _first_node(op: Any, arg: Any) -> list:
-    name = _op_name(op)
-    if name == "LITERAL":
-        return [("lit", arg)]
-    if name == "NOT_LITERAL":
-        return [("notlit", arg)]
-    if name in ("ANY", "ANY_ALL"):
-        return [("any", None)]
-    if name == "IN":
-        negated = bool(arg) and _op_name(arg[0][0]) == "NEGATE"
-        return [("in", tuple(arg[1:] if negated else arg), negated)]
-    if name == "CATEGORY":
-        return [("cat", _op_name(arg))]
-    if name in _REPEAT_OPS or name in ("SUBPATTERN", "ATOMIC_GROUP"):
-        return _first_seq(arg[-1])
-    if name == "BRANCH":
-        out: list = []
-        for branch in arg[1]:
-            out.extend(_first_seq(branch))
-        return out
-    if name in ("ASSERT", "ASSERT_NOT", "AT"):
-        return []
-    return [("unknown", None)]
-
-
-def _category_matches(category: str, ch: str) -> Optional[bool]:
-    base = category.removeprefix("CATEGORY_")
-    for prefix in ("UNI_", "LOCALE_"):
-        base = base.removeprefix(prefix)
-    if base == "DIGIT":
-        return ch.isdigit()
-    if base == "NOT_DIGIT":
-        return not ch.isdigit()
-    if base == "WORD":
-        return ch == "_" or ch.isalnum()
-    if base == "NOT_WORD":
-        return not (ch == "_" or ch.isalnum())
-    if base == "SPACE":
-        return ch.isspace()
-    if base == "NOT_SPACE":
-        return not ch.isspace()
-    if base == "LINEBREAK":
-        return ch in "\n\r\v\f\x1c\x1d\x1e\x85\u2028\u2029"
-    if base == "NOT_LINEBREAK":
-        return ch not in "\n\r\v\f\x1c\x1d\x1e\x85\u2028\u2029"
-    return None
-
-
-def _in_contains(items: tuple, code: int) -> Optional[bool]:
-    """Whether a literal is in a character class; None = unknown."""
-    chars = {chr(code), chr(code).lower(), chr(code).upper()}
-    for item_op, item_arg in items:
-        name = _op_name(item_op)
-        if name == "LITERAL" and any(ord(c) == item_arg for c in chars):
-            return True
-        if name == "RANGE" and any(
-                item_arg[0] <= ord(c) <= item_arg[1] for c in chars):
-            return True
-        if name == "CATEGORY":
-            matched = _category_matches(_op_name(item_arg), chr(code))
-            if matched:
-                return True
-            if matched is None:
-                return None
-        if name not in ("LITERAL", "RANGE", "CATEGORY"):
-            return None
-    return False
-
-
-_CATEGORY_DISJOINT = frozenset({
-    frozenset(pair) for pair in (
-        ("DIGIT", "NOT_DIGIT"), ("WORD", "NOT_WORD"),
-        ("SPACE", "NOT_SPACE"), ("DIGIT", "SPACE"),
-        ("DIGIT", "NOT_WORD"), ("WORD", "SPACE"),
-        ("LINEBREAK", "NOT_LINEBREAK"),
-    )})
-
-
-def _first_overlap(a: tuple, b: tuple) -> bool:
-    """Conservative first-set overlap: unknown means overlap."""
-    if a[0] == "unknown" or b[0] == "unknown" \
-            or a[0] == "any" or b[0] == "any":
-        return True
-    if a[0] == "lit" and b[0] == "lit":
-        return chr(a[1]).casefold() == chr(b[1]).casefold()
-    if a[0] == "notlit" or b[0] == "notlit":
-        lit, other = (b, a) if a[0] == "notlit" else (a, b)
-        return not (lit[0] == "lit" and lit[1] == other[1])
-    if a[0] == "cat" and b[0] == "cat":
-        bases = {c.removeprefix("CATEGORY_").removeprefix("UNI_")
-                 .removeprefix("LOCALE_") for c in (a[1], b[1])}
-        return frozenset(bases) not in _CATEGORY_DISJOINT
-    if a[0] == "cat" or b[0] == "cat":
-        cat, other = (a, b) if a[0] == "cat" else (b, a)
-        if other[0] == "lit":
-            matched = _category_matches(cat[1], chr(other[1]))
-            return matched is not False
-        if other[2]:
-            return True  # category vs negated class: assume overlap
-        for item_op, item_arg in other[1]:
-            name = _op_name(item_op)
-            if name == "LITERAL":
-                if _category_matches(cat[1], chr(item_arg)) is not False:
-                    return True
-            elif name == "RANGE":
-                lo, hi = item_arg
-                if hi - lo > 8192:
-                    return True
-                if any(_category_matches(cat[1], chr(code))
-                       for code in range(lo, hi + 1)):
-                    return True
-            elif name == "CATEGORY":
-                if _first_overlap(cat, ("cat", _op_name(item_arg))):
-                    return True
-            else:
-                return True
-        return False
-    if a[0] == "in" and b[0] == "lit":
-        a, b = b, a
-    if a[0] == "lit" and b[0] == "in":
-        inside = _in_contains(b[1], a[1])
-        if inside is None:
-            return True
-        return inside != b[2]
-    # class vs class: compare member-wise via descriptors so
-    # [A-Za-z] vs \d and \d vs \s resolve precisely.
-    if a[2] or b[2]:
-        return True
-
-    def member(op: Any, arg: Any) -> tuple:
-        name = _op_name(op)
-        if name == "LITERAL":
-            return ("lit", arg)
-        if name == "CATEGORY":
-            return ("cat", _op_name(arg))
-        if name == "RANGE":
-            return ("in", ((op, arg),), False)
-        return ("unknown", None)
-
-    for a_op, a_arg in a[1]:
-        for b_op, b_arg in b[1]:
-            a_name, b_name = _op_name(a_op), _op_name(b_op)
-            if a_name == "RANGE" and b_name == "RANGE":
-                if a_arg[0] <= b_arg[1] and b_arg[0] <= a_arg[1]:
-                    return True
-            elif {a_name, b_name} == {"LITERAL", "RANGE"}:
-                code, rng = (a_arg, b_arg) if a_name == "LITERAL" \
-                    else (b_arg, a_arg)
-                if rng[0] <= code <= rng[1]:
-                    return True
-            elif _first_overlap(member(a_op, a_arg),
-                                member(b_op, b_arg)):
-                return True
-    return False
-
-
-def _branch_ambiguous(branches: list) -> bool:
-    firsts = []
-    for branch in branches:
-        if _nullable_seq(branch):
-            return True
-        firsts.append(_first_seq(branch))
-    return any(
-        _first_overlap(x, y)
-        for i, left in enumerate(firsts) for right in firsts[i + 1:]
-        for x in left for y in right)
-
-
-def _repeat_body_dangerous(seq: Any) -> bool:
-    nodes = list(seq)
-    for index, (op, arg) in enumerate(nodes):
-        name = _op_name(op)
-        if name in _REPEAT_OPS and arg[0] != arg[1]:
-            # Non-exact inner repeat under a quantifier. Exempt
-            # only when a mandatory separator anchors its end
-            # ((?:\d{1,3}\.){3}, (\d+-)+): the separator's first-set
-            # is disjoint, so chunk boundaries cannot slide.
-            following = nodes[index + 1] if index + 1 < len(nodes) else None
-            anchored = (
-                following is not None
-                and not _nullable_node(*following)
-                and bool(_first_node(*following))
-                and not any(
-                    _first_overlap(x, y)
-                    for x in _first_node(op, arg)
-                    for y in _first_node(*following)))
-            if not anchored:
-                return True
-        if name == "BRANCH" and _branch_ambiguous(arg[1]):
-            return True
-        if any(_repeat_body_dangerous(child)
-               for child in _sub_sequences(name, arg)):
-            return True
-    return False
-
-
-def _repeat_atom(op: Any, arg: Any):
-    """(min, max, body) if the node is a repeat, unwrapping
-    singleton groups: (a*)(a*) is a*a* in a trench coat -- the
-    grouped-repeat bypass (audit 高14)."""
-    name = _op_name(op)
-    if name in _REPEAT_OPS:
-        return arg
-    if name in ("SUBPATTERN", "ATOMIC_GROUP") \
-            and len(arg[-1]) == 1:
-        inner_op, inner_arg = arg[-1][0]
-        return _repeat_atom(inner_op, inner_arg)
-    return None
-
-
-def _seq_redos_risk(seq: Any) -> bool:
-    nodes = list(seq)
-    # Overlapping non-exact repeats separated only by nullable
-    # nodes partition the same run combinatorially: a*a*,
-    # (a*)(a*), (a*)(b*)(a*). A mandatory separator anchors the
-    # boundary ((\d+)-(\d+) stays legal).
-    atoms = [_repeat_atom(op, arg) for op, arg in nodes]
-
-    def _overlaps(i: int, j: int) -> bool:
-        return any(_first_overlap(x, y)
-                   for x in _first_node(*nodes[i])
-                   for y in _first_node(*nodes[j]))
-
-    def _live(atom) -> bool:
-        return atom is not None and atom[0] != atom[1] \
-            and atom[1] > 1
-
-    # Adjacent overlapping pair: a*a*, (a*)(a*). Two repeats
-    # split by a nullable disjoint separator (\d+\s*\d+) are
-    # only quadratic and stay legal; three or more overlapping
-    # repeats in one nullable-separated run ((a*)x8) partition
-    # combinatorially and are rejected.
-    run: list[int] = []
-    for i, atom in enumerate(atoms):
-        if _live(atom):
-            if run and i == run[-1] + 1 and _overlaps(run[-1], i):
-                return True
-            run.append(i)
-            cluster = [k for k in run if _overlaps(k, i)]
-            if len(cluster) >= 3:
-                return True
-        if not _live(atom) and not _nullable_node(*nodes[i]):
-            run = []
-    for op, arg in nodes:
-        name = _op_name(op)
-        if name in _REPEAT_OPS and arg[1] > 1 \
-                and _repeat_body_dangerous(arg[-1]):
-            return True
-        if any(_seq_redos_risk(child)
-               for child in _sub_sequences(name, arg)):
-            return True
-    return False
-
-
-def _load_re_parser():
-    """The stdlib regex parser (private API). Isolated so tests
-    can simulate it disappearing in a future Python."""
-    try:
-        from re import _parser as _re_parser
-    except ImportError:  # Python 3.10
-        import sre_parse as _re_parser  # type: ignore[no-redef]
-    return _re_parser
-
-
-def _is_simple_pattern(pattern: str) -> bool:
-    """Conservative shape whitelist used only when the regex
-    parser is unavailable: literals, character classes, escapes,
-    anchors, unquantified groups/alternation, and quantifiers on
-    single atoms. A quantified group, a backreference, or a
-    nested quantifier is complex -- without the parser we cannot
-    prove it safe, so it is rejected (fail closed)."""
-    if _NESTED_QUANTIFIER.search(pattern):
-        return False
-    i, n = 0, len(pattern)
-    while i < n:
-        ch = pattern[i]
-        if ch == "\\":
-            # Backreferences (\1) can backtrack catastrophically.
-            if i + 1 < n and pattern[i + 1].isdigit():
-                return False
-            i += 2
-            continue
-        if ch == "[":
-            j = pattern.find("]", i + 1)
-            if j < 0:
-                return False
-            i = j + 1
-            continue
-        if ch == ")":
-            # Quantified group: the classic ReDoS shape.
-            if i + 1 < n and pattern[i + 1] in "+*?{":
-                return False
-            i += 1
-            continue
-        i += 1
-    return True
-
-
-def _pattern_redos_risk(pattern: str) -> bool:
-    try:
-        return _seq_redos_risk(_load_re_parser().parse(pattern))
-    except RecursionError:
-        return True  # too deeply nested to verify: fail closed
-    except Exception:
-        # Parser unavailable/changed (private API): fail closed.
-        # Only simple strong-format shapes pass unverified;
-        # anything complex is rejected rather than waved
-        # through by a weaker shape check.
-        return not _is_simple_pattern(pattern)
-
-
-@lru_cache(maxsize=512)
-def compile_pattern(pattern: str, flags: int = 0) -> "re.Pattern[str]":
-    return re.compile(pattern, flags)
-
-
-def check_pattern(pattern: str, owner: str) -> None:
-    """Validate a taxonomy regex at load time; raise ValueError naming
-    the owning intent/slot so a bad pattern fails fast, not per-request."""
-    if not isinstance(pattern, str) or not pattern:
-        raise ValueError(f"{owner}: pattern must be a non-empty string")
-    if len(pattern) > 1000:
-        # Runtime budget: taxonomy patterns are slot shapes, not
-        # documents; a 200k-char pattern costs ~1s just to check.
-        raise ValueError(
-            f"{owner}: pattern too long ({len(pattern)} > 1000 chars)")
-    try:
-        compile_pattern(pattern)
-    except re.error as exc:
-        raise ValueError(f"{owner}: invalid pattern {pattern!r}: {exc}") from exc
-    except RecursionError as exc:
-        raise ValueError(
-            f"{owner}: pattern {pattern!r} is nested too deeply") from exc
-    if _pattern_redos_risk(pattern):
-        raise ValueError(
-            f"{owner}: pattern {pattern!r} risks catastrophic "
-            "backtracking (ReDoS: nested quantifier, overlapping "
-            "alternation under a quantifier, or adjacent overlapping "
-            "repeats); rewrite it"
-        )
 
 
 # ------------------------------------------------------- protected spans
@@ -591,7 +176,7 @@ def protected_spans(
     return merged
 
 
-def _mask_spans(text: str, spans: list[tuple[int, int]]) -> str:
+def mask_spans(text: str, spans: list[tuple[int, int]]) -> str:
     chars = list(text)
     for start, end in spans:
         for i in range(max(start, 0), min(end, len(chars))):
@@ -599,7 +184,7 @@ def _mask_spans(text: str, spans: list[tuple[int, int]]) -> str:
     return "".join(chars)
 
 
-def _inside_protected(
+def inside_protected(
     span: tuple[int, int], protected: list[tuple[int, int]]
 ) -> bool:
     """True when span sits strictly inside a protected interval
@@ -608,7 +193,7 @@ def _inside_protected(
                and span != p for p in protected)
 
 
-def _crosses_alnum_boundary(text: str, span: tuple[int, int]) -> bool:
+def crosses_alnum_boundary(text: str, span: tuple[int, int]) -> bool:
     """source_span anti-slicing: an alphanumeric value whose span
     touches more alphanumerics on either side was cut out of a
     longer code (9900 out of WO9900, 工单WO out of 工单WO9900)."""
@@ -624,7 +209,7 @@ def _crosses_alnum_boundary(text: str, span: tuple[int, int]) -> bool:
                 or (after.isascii() and after.isalnum()))
 
 
-def _bare_number_ok(slot, text: str, span: tuple[int, int],
+def bare_number_ok(slot, text: str, span: tuple[int, int],
                     awaiting_slot: Optional[str],
                     spec: Optional[IntentSpec] = None) -> bool:
     """Bind an unqualified number only with evidence from the schema or prompt.
@@ -642,18 +227,25 @@ def _bare_number_ok(slot, text: str, span: tuple[int, int],
     framework language rules."""
     head = text[:span[0]].rstrip()
     tail = text[span[1]:].lstrip()
+
+    def matches_unit(unit: str) -> bool:
+        # Optional Chinese classifier before a declared measure. Match
+        # siblings with identical rules so the classifier cannot flip roles.
+        return tail.startswith(unit) or (
+            tail.startswith("个") and tail[1:].lstrip().startswith(unit))
+
     if spec is not None:
         sibling_units = [s.unit for s in spec.slots
                          if s.name != slot.name and s.unit]
-        if any(tail.startswith(u) for u in sibling_units):
+        if any(matches_unit(u) for u in sibling_units):
             return False
-    if slot.unit and tail.startswith(slot.unit):
+    if slot.unit and matches_unit(slot.unit):
         return True
     if slot.type == "money" and (head.endswith(("￥", "¥", "$"))
                                  or tail.startswith(("元", "块", "美元", "欧元", "日元", "港币"))):
         return True
     if slot.name == awaiting_slot and \
-            len(_NUMBER_TOKEN.findall(text)) == 1:
+            len(NUMBER_TOKEN.findall(text)) == 1:
         return True
     if not head and not tail.strip("。，！？,.!?"):
         return True
@@ -681,12 +273,12 @@ def is_scalar(value: Any) -> bool:
 # an ambiguous slot drops back to clarify -- for rule extraction
 # and backend values alike. A later explicit selection ("选广州")
 # or correction resolves the ambiguity and is not affected.
-_ALTERNATIVE_RE = re.compile(
-    r"(都可以|都行|任选|随便|或者|还是|或(?!许))")
-_SELECTION_RE = re.compile(r"(选|就要|决定|定为|改成|改为|换成|换到)")
+ALTERNATIVE_RE = re.compile(
+    r"(都可以|都行|任选|随便|或者|(?<!算了)还是|或(?!许))")
+SELECTION_RE = re.compile(r"(选|就要|决定|定为|改成|改为|换成|换到)")
 
 
-def _slot_mentions(slot, spec, text, now):
+def slot_mentions(slot, spec, text, now):
     """(value, span) for every un-negated mention of one slot."""
     mentions = []
     if slot.choices:
@@ -704,7 +296,7 @@ def _slot_mentions(slot, spec, text, now):
                 idx = lowered.find(surface.lower(), start)
                 if idx < 0:
                     break
-                if not _mention_negated(text, idx):
+                if not mention_negated(text, idx):
                     hits.append((idx, code, surface))
                 start = idx + len(surface)
         hits.sort(key=lambda h: (h[0], -len(h[2])))
@@ -730,9 +322,9 @@ def _slot_mentions(slot, spec, text, now):
             if not value:
                 continue
             span = m.span(group)
-            if (_inside_protected(span, protected)
-                    or _crosses_alnum_boundary(text, span)
-                    or _mention_negated(text, span[0])):
+            if (inside_protected(span, protected)
+                    or crosses_alnum_boundary(text, span)
+                    or mention_negated(text, span[0])):
                 continue
             mentions.append((value.strip(), span))
         return mentions
@@ -746,18 +338,18 @@ def _slot_mentions(slot, spec, text, now):
                     idx = text.find(word, start)
                     if idx < 0:
                         break
-                    negated = _mention_negated(text, idx, tight=False)
+                    negated = mention_negated(text, idx, tight=False)
                     mentions.append(
                         (polarity != negated, (idx, idx + len(word))))
                     start = idx + len(word)
         return sorted(mentions, key=lambda item: item[1][0])
     if slot.type in ("number", "integer", "money"):
-        masked = _mask_spans(text, protected_spans(text, now))
-        for m in _NUMBER_TOKEN.finditer(masked):
-            if _mention_negated(text, m.start()):
+        masked = mask_spans(text, protected_spans(text, now))
+        for m in NUMBER_TOKEN.finditer(masked):
+            if mention_negated(text, m.start()):
                 continue
             value, ok = normalize_value(slot.type, m.group(), now)
-            if ok and _bare_number_ok(slot, text, m.span(), None, spec):
+            if ok and bare_number_ok(slot, text, m.span(), None, spec):
                 mentions.append((value, m.span()))
         return mentions
     if slot.type in ("date", "time", "datetime"):
@@ -770,7 +362,7 @@ def _slot_mentions(slot, spec, text, now):
             span = (span[0] + offset, span[1] + offset)
             if span[1] <= offset:
                 break
-            if not _mention_negated(text, span[0]):
+            if not mention_negated(text, span[0]):
                 mentions.append((value, span))
             offset = span[1]
     return mentions
@@ -783,22 +375,22 @@ def ambiguous_slots(spec: IntentSpec, text: str,
     alternative marker is present, so the common path pays one
     regex scan only."""
     text = text or ""
-    if not _ALTERNATIVE_RE.search(text):
+    if not ALTERNATIVE_RE.search(text):
         return set()
     clauses = []
     start = 0
-    for m in _CLAUSE_BOUNDARY_RE.finditer(text):
+    for m in CLAUSE_BOUNDARY_RE.finditer(text):
         clauses.append((start, m.start()))
         start = m.end()
     clauses.append((start, len(text)))
     ambiguous = set()
     for slot in spec.slots:
-        mentions = _slot_mentions(slot, spec, text, now)
+        mentions = slot_mentions(slot, spec, text, now)
         if len({value for value, _span in mentions}) < 2:
             continue
         for clause_start, clause_end in clauses:
             clause = text[clause_start:clause_end]
-            if not _ALTERNATIVE_RE.search(clause):
+            if not ALTERNATIVE_RE.search(clause):
                 continue
             in_clause = [value for value, span in mentions
                          if clause_start <= span[0] < clause_end]
@@ -808,7 +400,7 @@ def ambiguous_slots(spec: IntentSpec, text: str,
             # this slot resolves the alternative ("深圳或广州，
             # 选广州"); without one the slot stays ambiguous.
             resolved = False
-            for marker in _SELECTION_RE.finditer(text, clause_end):
+            for marker in SELECTION_RE.finditer(text, clause_end):
                 if any(0 <= span[0] - marker.end() <= 6
                        for _value, span in mentions):
                     resolved = True
@@ -817,6 +409,13 @@ def ambiguous_slots(spec: IntentSpec, text: str,
                 ambiguous.add(slot.name)
             break
     return ambiguous
+
+
+def slot_raw_strings(detailed: dict[str, tuple[Any, Any, Any]]) -> dict[str, str]:
+    return {
+        k: str(raw) for k, (val, raw, _span) in detailed.items()
+        if raw is not None and raw != val
+    }
 
 
 def extract_slots(
@@ -829,6 +428,7 @@ def extract_slots(
 def extract_slots_detailed(
     spec: IntentSpec, text: str, now: Optional[datetime] = None,
     *, awaiting_slot: Optional[str] = None,
+    exclude: frozenset[str] = frozenset(),
 ) -> dict[str, tuple[Any, Any, tuple[int, int]]]:
     """{slot: (normalized_value, raw_fragment, span)}.
 
@@ -837,8 +437,10 @@ def extract_slots_detailed(
     """
     found: dict[str, tuple[Any, Any, tuple[int, int]]] = {}
     protected = protected_spans(text, now)
-    masked = _mask_spans(text, protected)
+    masked = mask_spans(text, protected)
     for slot in spec.slots:
+        if slot.name in exclude:
+            continue
         raw: Optional[str] = None
         span: Optional[tuple[int, int]] = None
         if slot.pattern:
@@ -860,7 +462,7 @@ def extract_slots_detailed(
             for m in compile_pattern(pattern).finditer(text):
                 named = m.groupdict().get(slot.name)
                 if named:
-                    group: Optional[int | str] = slot.name
+                    group: int | str = slot.name
                     value = named
                 elif m.groups():
                     group = 1
@@ -871,18 +473,18 @@ def extract_slots_detailed(
                 if not value:
                     continue
                 cand_raw, cand_span = value.strip(), m.span(group)
-                if (_inside_protected(cand_span, protected)
-                        or _crosses_alnum_boundary(text, cand_span)
-                        or _mention_negated(text, cand_span[0])):
+                if (inside_protected(cand_span, protected)
+                        or crosses_alnum_boundary(text, cand_span)
+                        or mention_negated(text, cand_span[0])):
                     continue
                 if (slot.type in ("number", "integer", "money")
                         and m.group(0).strip() == cand_raw
-                        and not _bare_number_ok(slot, text, cand_span, awaiting_slot, spec)):
+                        and not bare_number_ok(slot, text, cand_span, awaiting_slot, spec)):
                     # A pattern matching only digits gives no binding evidence.
                     continue
                 pattern_candidates.append((cand_raw, cand_span))
             if pattern_candidates:
-                picked = _correction_pick(
+                picked = correction_pick(
                     pattern_candidates, text, lambda c: c[1])
                 if picked is not None:
                     raw, span = picked
@@ -911,7 +513,7 @@ def extract_slots_detailed(
                         idx = text.find(word, start)
                         if idx < 0:
                             break
-                        negated = _mention_negated(text, idx, tight=False)
+                        negated = mention_negated(text, idx, tight=False)
                         occurrences.append(
                             (idx, polarity != negated, word, negated))
                         start = idx + len(word)
@@ -953,12 +555,12 @@ def extract_slots_detailed(
                     idx = lowered.find(surface.lower(), start)
                     if idx < 0:
                         break
-                    if not _enum_mention_negated(text, idx):
+                    if not mention_negated(text, idx):
                         hits.append((idx, code, surface))
                     start = idx + len(surface)
             # Overlapping surfaces at one position: longest wins.
             hits.sort(key=lambda h: (h[0], -len(h[2])))
-            deduped = []
+            deduped: list[tuple[int, str, str]] = []
             for hit in hits:
                 if deduped and hit[0] < deduped[-1][0] + len(deduped[-1][2]):
                     continue
@@ -969,29 +571,31 @@ def extract_slots_detailed(
                     code, text[idx:idx + len(surface)],
                     (idx, idx + len(surface)))
                 continue
-        if raw is not None:
+        if raw is not None and span is not None:
             if slot.choices:
-                code = slot.canonical_choice(raw)
-                if code is not None:
-                    found[slot.name] = (code, raw, span)  # type: ignore[arg-type]
+                choice_code = slot.canonical_choice(raw)
+                if choice_code is not None:
+                    found[slot.name] = (choice_code, raw, span)
                     continue
             normalized, ok = normalize_value(slot.type, raw, now)
             if ok:
-                found[slot.name] = (normalized, raw, span)  # type: ignore[arg-type]
+                found[slot.name] = (normalized, raw, span)
                 continue
             # A failed conversion must not satisfy a typed parameter.
             continue
         if slot.type not in ("string", "enum"):
-            typed = _typed_masked(slot, text, masked, now, awaiting_slot, spec)
+            typed = typed_masked(slot, text, masked, now, awaiting_slot, spec)
             if typed is not None:
                 found[slot.name] = typed
+    if not found:
+        return {}
     # Negated mentions never bind (boolean polarity already
     # flipped above): "不是明天" must not fill date=明天.
     slot_types = {s.name: s.type for s in spec.slots}
     found = {
         name: item for name, item in found.items()
         if slot_types.get(name) == "boolean"
-        or not _mention_negated(text, item[2][0])
+        or not mention_negated(text, item[2][0])
     }
     # Same-type conflict guard: one literal span claimed by two
     # slots (two dates, two numbers) cannot be assigned by rules.
@@ -1019,7 +623,7 @@ def extract_slots_detailed(
     }
 
 
-def _typed_masked(slot, text, masked, now, awaiting_slot=None, spec=None):
+def typed_masked(slot, text, masked, now, awaiting_slot=None, spec=None):
     """Typed extraction on the protected-masked residual for
     numeric slots (date/time slots claim their own spans), plus
     a bare-number gate."""
@@ -1030,14 +634,21 @@ def _typed_masked(slot, text, masked, now, awaiting_slot=None, spec=None):
         # anchored one (unit/label) may not be the first number;
         # a correction ("3个人改成5个人") binds the replacement.
         candidates = []
-        for m in _NUMBER_TOKEN.finditer(source):
-            if _mention_negated(text, m.start()):
+        for m in NUMBER_TOKEN.finditer(source):
+            if mention_negated(text, m.start()):
                 continue
             value, ok = normalize_value(slot.type, m.group(), now)
-            if ok and _bare_number_ok(slot, text, m.span(),
+            if ok and bare_number_ok(slot, text, m.span(),
                                       awaiting_slot, spec):
                 candidates.append((value, m.group(), m.span()))
-        return _correction_pick(candidates, text, lambda c: c[2])
+        picked = correction_pick(candidates, text, lambda c: c[2])
+        # Repeated measures can describe different roles. Without an
+        # explicit replacement, leave assignment to the semantic backend.
+        if (picked and slot.type != "money" and slot.unit
+                and len({c[0] for c in candidates}) > 1
+                and slot_source(text, picked[1], picked[2])["source"] != "user_correction"):
+            return None
+        return picked
     # Date/time/datetime: skip negated mentions ("不是明天是后天"
     # -> 后天); a correction ("明天改成后天") binds the replacement
     # instead of the first surviving mention.
@@ -1051,10 +662,10 @@ def _typed_masked(slot, text, masked, now, awaiting_slot=None, spec=None):
         span = (span[0] + offset, span[1] + offset)
         if span[1] <= offset:
             break
-        if not _mention_negated(text, span[0]):
+        if not mention_negated(text, span[0]):
             candidates.append((value, raw, span))
         offset = span[1]
-    return _correction_pick(candidates, text, lambda c: c[2])
+    return correction_pick(candidates, text, lambda c: c[2])
 
 
 def _constraint_ok(slot, value: Any) -> bool:
@@ -1104,7 +715,7 @@ def validate_slots(spec: IntentSpec, slots: dict[str, Any]) -> dict[str, Any]:
     outside allowed choices. Enum aliases normalize to their code
     here (校验前归一), and schema defaults fill absent defaulted
     slots. (Pattern/grounding checks for backend-supplied values
-    live in ground_backend_slots below.)"""
+    live in grounding.ground_backend_slots.)"""
     declared = {s.name: s for s in spec.slots}
     clean: dict[str, Any] = {}
     if not isinstance(slots, dict):
@@ -1124,7 +735,7 @@ def validate_slots(spec: IntentSpec, slots: dict[str, Any]) -> dict[str, Any]:
             continue
         clean[name] = value
     for slot in spec.slots:
-        # P0: schema default counts as filled only on explicit
+        # schema default counts as filled only on explicit
         # allow_default opt-in (importer sets it for defaults
         # declared in the tool schema itself).
         if slot.name not in clean and slot.default is not None \
@@ -1133,10 +744,10 @@ def validate_slots(spec: IntentSpec, slots: dict[str, Any]) -> dict[str, Any]:
                 code = slot.canonical_choice(slot.default)
                 if code is not None:
                     clean[slot.name] = code
-            elif is_scalar(slot.default) and _constraint_ok(
-                    slot, slot.default.strip()
-                    if isinstance(slot.default, str) else slot.default):
-                clean[slot.name] = slot.default
+            elif is_scalar(slot.default):
+                value = slot.default.strip() if isinstance(slot.default, str) else slot.default
+                if _constraint_ok(slot, value):
+                    clean[slot.name] = value
     return clean
 
 
@@ -1199,7 +810,7 @@ def hard_validate_value(slot, value: Any,
 
 def missing_required(spec: IntentSpec, slots: dict[str, Any]) -> list[str]:
     missing = [s.name for s in spec.required_slots() if s.name not in slots]
-    # Sufficiency contract (2026-12-25): a filled slot whose
+    # Sufficiency contract: a filled slot whose
     # declared companions are all absent is not executable --
     # clarify for a companion instead of executing thin
     # (reminder content with no time/location). Host declares,
@@ -1232,335 +843,3 @@ def missing_required(spec: IntentSpec, slots: dict[str, Any]) -> list[str]:
             # rejected as invalid pending slot.
             del slots[s.name]
     return missing
-
-
-def ground_backend_slots(
-    spec: IntentSpec, backend_slots: dict[str, Any],
-    backend_raw: dict[str, Any], text: str,
-    now: Optional[datetime] = None, *, awaiting_slot: Optional[str] = None,
-) -> tuple[dict[str, Any], dict[str, Any], list[str]]:
-    """Grounding check for backend-supplied slot values (audit #7).
-
-    Returns (kept, kept_raw, dropped_names); the caller traces drops.
-    a value the user never said must not satisfy a required slot.
-
-    - raw/value pairs (typed slots): the raw fragment must appear
-      in the text; the engine re-normalizes from raw when it can
-      (its own parser beats the model's arithmetic), else keeps
-      the backend value now that its source is grounded.
-    - typed values without raw: kept when the value appears in the
-      text, or when the type extractor finds the same normalized
-      value in the text (明天下午三点 -> ISO the model computed).
-    - choices slots: code/alias surface form must appear
-      un-negated in the text (membership alone is not grounding),
-      and a raw fragment must canonicalize to the same code.
-    - booleans: polarity evidence matching the value is required
-      (switch word with negation flip, raw yes/no, or an awaited
-      whole-reply yes/no).
-    - a matching pattern alone is not evidence of a user-provided value.
-    - free-text / plain slots: value must appear in the text
-      (whitespace-insensitive).
-    """
-    declared = {s.name: s for s in spec.slots}
-    compact_text = re.sub(r"\s+", "", text).lower()
-    protected = protected_spans(text, now)
-    # Parallel alternatives: a backend pick between two offered
-    # values is still a guess, however well grounded each side is.
-    ambiguous = ambiguous_slots(spec, text, now)
-
-    def alternative_unresolved(slot, value, raw) -> bool:
-        """Free-text value offered as one side of an alternative
-        ("去深圳或广州都可以") with no later selection of it.
-        Mentions cannot be enumerated for a patternless string
-        slot, so the value's own clause carries the evidence."""
-        if slot.choices or slot.type not in ("string", "enum"):
-            return False
-        frag = str(raw if raw is not None else value).strip()
-        if not frag:
-            return False
-        alternative = _ALTERNATIVE_RE.search(text)
-        if alternative and re.search(
-                _SELECTION_RE.pattern + r"\s*" + re.escape(frag),
-                text[alternative.end():], re.IGNORECASE):
-            return False  # selected by name after the alternative
-        start = 0
-        while True:
-            idx = text.lower().find(frag.lower(), start)
-            if idx < 0:
-                return False
-            start = idx + len(frag)
-            if _mention_negated(text, idx):
-                continue
-            clause_start = max(
-                (m.end() for m in _CLAUSE_BOUNDARY_RE.finditer(
-                    text, 0, idx)), default=0)
-            boundary = _CLAUSE_BOUNDARY_RE.search(text, idx)
-            clause_end = boundary.start() if boundary else len(text)
-            clause = text[clause_start:clause_end]
-            markers = [m for m in _ALTERNATIVE_RE.finditer(clause)
-                       if not (idx - clause_start <= m.start()
-                               < idx - clause_start + len(frag))]
-            if markers:
-                return True
-
-    def in_text(fragment: Any) -> bool:
-        compact = re.sub(r"\s+", "", str(fragment)).lower()
-        return bool(compact) and compact in compact_text
-
-    # Compact-text index -> original-text index, so a whitespace-
-    # insensitive match can still be checked for a negated mention.
-    _compact_index = [i for i, ch in enumerate(text)
-                      if not ch.isspace()]
-
-    def in_text_unnegated(fragment: Any) -> bool:
-        """Fragment occurs in the text at least once un-negated.
-        Membership alone is not grounding for plain/string slots
-        either: "不要去北京" must not ground city=北京 (the enum
-        path already required this; string/typed paths did not)."""
-        compact = re.sub(r"\s+", "", str(fragment)).lower()
-        if not compact:
-            return False
-        start = 0
-        while True:
-            idx = compact_text.find(compact, start)
-            if idx < 0:
-                return False
-            orig = _compact_index[idx] if idx < len(_compact_index) \
-                else len(text)
-            if not _mention_negated(text, orig):
-                return True
-            start = idx + len(compact)
-
-    def sliced(fragment: Any) -> bool:
-        """Backend value cut out of a protected entity / across an
-        alphanumeric boundary (score=9900 from WO9900, ticket=工单WO).
-        Whole entities are allowed regardless of parameter name."""
-        frag = str(fragment).strip()
-        if not frag:
-            return False
-        # A Chinese-bearing value （沪深300基金） is a name, not an
-        # alphanumeric slice.
-        if len(frag) >= 4 and re.search(r"[\u4e00-\u9fff]", frag):
-            return False
-        idx = text.find(frag)
-        if idx < 0:
-            return False
-        # Single CJK char cut out of a longer word （京 from 北京）:
-        # adjacent CJK on either side means it was sliced, not
-        # said as a value. A bare one-char reply still grounds.
-        if len(frag) == 1 and re.search(r"[\u4e00-\u9fff]", frag):
-            before = text[idx - 1] if idx > 0 else ""
-            after = text[idx + 1] if idx + 1 < len(text) else ""
-            if re.search(r"[\u4e00-\u9fff]", before + after):
-                return True
-        span = (idx, idx + len(frag))
-        return (_inside_protected(span, protected)
-                or _crosses_alnum_boundary(text, span))
-
-    def enum_grounded(slot, value: Any, raw: Any) -> bool:
-        """Choice membership is not grounding: the code or one of
-        its aliases must appear (un-negated) in the text, or the
-        raw fragment in the text must canonicalize to the value."""
-        code = slot.canonical_choice(value)
-        if code is None:
-            return False
-        if raw is not None and slot.canonical_choice(raw) == code:
-            # Raw shortcut must check negation scope too: raw
-            # "经济舱" inside "不要经济舱" is rejected evidence,
-            # not grounding (guard-bypass audit).
-            frag = str(raw).strip().lower()
-            start = 0
-            while frag:
-                idx = text.lower().find(frag, start)
-                if idx < 0:
-                    break
-                if not _enum_mention_negated(text, idx):
-                    return True
-                start = idx + len(frag)
-        surfaces = [code, *(slot.choice_aliases or {}).get(code, [])]
-        lowered = text.lower()
-        for surface in surfaces:
-            start = 0
-            while True:
-                idx = lowered.find(str(surface).lower(), start)
-                if idx < 0:
-                    break
-                if not _enum_mention_negated(text, idx):
-                    return True
-                start = idx + len(str(surface))
-        return False
-
-    def bool_grounded(value: Any, raw: Any,
-                      awaiting: Optional[str], name: str) -> bool:
-        """A boolean needs polarity evidence matching its value:
-        a switch word (negation flips it), a raw fragment that
-        parses to the value, or -- only when this slot is being
-        awaited -- a whole-reply yes/no."""
-        if not isinstance(value, bool):
-            parsed, ok = normalize_value("boolean", value, now)
-            if not ok:
-                return False
-            value = parsed
-        if raw is not None and in_text(raw):
-            parsed, ok = normalize_value("boolean", raw, now)
-            if ok:
-                # Raw "需要" inside "不需要餐食" is evidence for
-                # False, not True: negation flips raw polarity.
-                frag = str(raw).strip()
-                start = 0
-                while frag:
-                    idx = text.find(frag, start)
-                    if idx < 0:
-                        break
-                    negated = _mention_negated(text, idx, tight=False)
-                    if (parsed != negated) == value:
-                        return True
-                    start = idx + len(frag)
-        for words, polarity in (
-                (("开启", "打开", "启用", "允许"), True),
-                (("关闭", "关掉", "关上", "禁用", "禁止"), False)):
-            for word in words:
-                start = 0
-                while True:
-                    idx = text.find(word, start)
-                    if idx < 0:
-                        break
-                    if (polarity != _mention_negated(text, idx, tight=False)) == value:
-                        return True
-                    start = idx + len(word)
-        if awaiting == name:
-            parsed, ok = normalize_value("boolean", text.strip(), now)
-            return bool(ok and parsed == value)
-        return False
-
-    kept: dict[str, Any] = {}
-    kept_raw: dict[str, Any] = {}
-    dropped: list[str] = []
-    for name, value in (backend_slots or {}).items():
-        slot = declared.get(name)
-        if slot is None:
-            continue
-        raw = (backend_raw or {}).get(name)
-        if name in ambiguous \
-                or alternative_unresolved(slot, value, raw):
-            dropped.append(name)
-            continue
-        if sliced(raw if raw is not None else value) \
-                or not hard_validate_value(slot, value, now):
-            dropped.append(name)
-            continue
-        if slot.type in ("integer", "number", "money"):
-            # Schema conflict guard: a backend echo of a number may
-            # not bypass the binding-evidence gate. With a sibling
-            # numeric slot present, an unanchored number (no unit /
-            # label / money symbol) is ambiguous by construction.
-            # The focused prompt counts as evidence only for a
-            # single-number reply (see _bare_number_ok), so a
-            # multi-number reply cannot smuggle a misbinding in
-            # through the LLM fill either.
-            number = normalize_value(slot.type, value, now)[0]
-            siblings = [s for s in spec.slots if s.name != name
-                        and s.type in ("integer", "number", "money")]
-            if any(normalize_value(slot.type, m.group(), now)[0] == number
-                   and not _bare_number_ok(slot, text, m.span(),
-                                           awaiting_slot, spec)
-                   and (siblings or text[m.end():].strip("。，！？,.!?"))
-                   for m in _NUMBER_TOKEN.finditer(text)):
-                dropped.append(name)
-                continue
-        if slot.type in ("string", "enum") and not slot.choices \
-                and slot.inheritable:
-            # A date/time expression is not an inheritable entity:
-            # "明天呢" must not fill city=明天 over the inherited
-            # value. Strong-format spans belong to typed slots;
-            # ordinary free-text (content/time_text) is untouched.
-            frag = str(raw if raw is not None else value).strip()
-            core = frag.rstrip("呢吧啊呀哦")
-            fd = find_date(core, (now or datetime.now()).date())
-            ft = find_time(core)
-            spans = [x[1] for x in (fd, ft) if x]
-            if spans and min(a for a, _ in spans) == 0 and \
-                    max(b for _, b in spans) >= len(core):
-                dropped.append(name)
-                continue
-        if raw is not None and in_text_unnegated(raw):
-            if slot.choices:
-                # Raw/value must agree: raw=经济舱 cannot ground
-                # value=business.
-                if not enum_grounded(slot, value, raw):
-                    dropped.append(name)
-                    continue
-                kept[name] = slot.canonical_choice(value)
-            elif slot.type == "boolean":
-                if not bool_grounded(value, raw, awaiting_slot, name):
-                    dropped.append(name)
-                    continue
-                kept[name] = normalize_value("boolean", value, now)[0]
-            elif slot.type not in ("string", "enum"):
-                normalized, ok = normalize_value(
-                    slot.type, raw, now)
-                if ok:
-                    kept[name] = normalized
-                elif in_text_unnegated(value):
-                    # Raw fragment does not parse as the slot type:
-                    # trust the backend value only when the value
-                    # itself is said in the text, never on an
-                    # unparseable raw alone (raw=abc, amount=500).
-                    kept[name] = value
-                else:
-                    dropped.append(name)
-                    continue
-            elif in_text_unnegated(value) and (
-                    str(value).strip() == str(raw).strip()
-                    or str(value).strip() in str(raw).strip()):
-                # Raw/value must agree: raw=上海 cannot ground
-                # value=北京 just because 北京 also appears in the
-                # text. The value may be a trimmed sub-span of the
-                # raw fragment （去上海 -> 上海）, never a different
-                # mention.
-                kept[name] = value
-            else:
-                dropped.append(name)
-                continue
-            kept_raw[name] = raw
-            continue
-        if slot.choices:
-            if enum_grounded(slot, value, raw):
-                kept[name] = slot.canonical_choice(value)
-            else:
-                dropped.append(name)
-            continue
-        if slot.type == "boolean" or isinstance(value, bool):
-            if bool_grounded(value, raw, awaiting_slot, name):
-                kept[name] = normalize_value("boolean", value, now)[0]
-            else:
-                dropped.append(name)
-            continue
-        if in_text_unnegated(value):
-            kept[name] = value
-            continue
-        if slot.type not in ("string", "enum"):
-            typed = _typed_masked(
-                slot, text, _mask_spans(text, protected), now, awaiting_slot, spec)
-            normalized, ok = normalize_value(
-                slot.type, value, now)
-            if typed is not None and ok and typed[0] == normalized:
-                kept[name] = normalized
-                kept_raw[name] = typed[1]
-                continue
-        dropped.append(name)
-    # One raw fragment assigned to two slots is an unresolved
-    # same-type conflict, not two fills (non-destructive merge:
-    # drop both, clarify/LLM decides; awaiting slot keeps its own).
-    raw_owners: dict[str, list[str]] = {}
-    for name, raw in kept_raw.items():
-        raw_owners.setdefault(str(raw), []).append(name)
-    for owners in raw_owners.values():
-        if len(owners) > 1:
-            for name in owners:
-                if name != awaiting_slot:
-                    kept.pop(name, None)
-                    kept_raw.pop(name, None)
-                    dropped.append(name)
-    return kept, kept_raw, dropped
-

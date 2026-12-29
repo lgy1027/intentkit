@@ -42,7 +42,7 @@
       ],
       "risk": "low",
       "tool": "query_order",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "query_order",
@@ -106,7 +106,7 @@
       ],
       "risk": "low",
       "tool": "query_logistics",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "query_logistics",
@@ -449,7 +449,7 @@
       ],
       "risk": "high",
       "tool": "apply_return_refund",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "apply_return_refund",
@@ -589,7 +589,7 @@
       ],
       "risk": "medium",
       "tool": "apply_exchange",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "apply_exchange",
@@ -664,7 +664,7 @@
       ],
       "risk": "medium",
       "tool": "modify_shipping_address",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "modify_shipping_address",
@@ -750,7 +750,7 @@
       ],
       "risk": "medium",
       "tool": "modify_receiver_info",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "modify_receiver_info",
@@ -941,7 +941,7 @@
       ],
       "risk": "low",
       "tool": "query_product",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "query_product",
@@ -1053,7 +1053,7 @@
       ],
       "risk": "low",
       "tool": "search_product",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "search_product",
@@ -1115,7 +1115,7 @@
       ],
       "risk": "low",
       "tool": "compare_products",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "compare_products",
@@ -1189,7 +1189,7 @@
       ],
       "risk": "low",
       "tool": "query_stock",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "query_stock",
@@ -1245,7 +1245,7 @@
       ],
       "risk": "low",
       "tool": "query_promotion",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "query_promotion",
@@ -1324,7 +1324,7 @@
       ],
       "risk": "low",
       "tool": "query_coupon",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "query_coupon",
@@ -1386,7 +1386,7 @@
       ],
       "risk": "low",
       "tool": "claim_coupon",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "claim_coupon",
@@ -1436,7 +1436,7 @@
       "slots": [],
       "risk": "low",
       "tool": "query_points",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "query_points",
@@ -1560,7 +1560,7 @@
       "slots": [],
       "risk": "low",
       "tool": "query_balance",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "query_balance",
@@ -1647,7 +1647,7 @@
       ],
       "risk": "low",
       "tool": "add_to_cart",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "add_to_cart",
@@ -1914,7 +1914,7 @@
       ],
       "risk": "high",
       "tool": "buy_now",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "buy_now",
@@ -1976,7 +1976,7 @@
       ],
       "risk": "low",
       "tool": "query_invoice",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "query_invoice",
@@ -2166,7 +2166,7 @@
       ],
       "risk": "medium",
       "tool": "modify_invoice_title",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "modify_invoice_title",
@@ -2228,7 +2228,7 @@
       ],
       "risk": "low",
       "tool": "transfer_to_human",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "transfer_to_human",
@@ -2385,7 +2385,7 @@
       ],
       "risk": "medium",
       "tool": "submit_review",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "submit_review",
@@ -2521,7 +2521,7 @@
       ],
       "risk": "low",
       "tool": "query_warranty",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "query_warranty",
@@ -2595,7 +2595,7 @@
       ],
       "risk": "medium",
       "tool": "apply_repair",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "apply_repair",
@@ -2849,7 +2849,7 @@
       ],
       "risk": "low",
       "tool": "query_pickup_code",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "query_pickup_code",
@@ -2923,7 +2923,7 @@
       ],
       "risk": "low",
       "tool": "query_store_info",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "query_store_info",
@@ -3006,7 +3006,7 @@
       ],
       "risk": "medium",
       "tool": "book_installation",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "book_installation",
@@ -3059,7 +3059,7 @@
       "slots": [],
       "risk": "low",
       "tool": "query_membership",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "query_membership",
