@@ -18,10 +18,12 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
+      - name: Run basic example without third-party packages
+        run: PYTHONPATH=src python -S examples/basic.py
+      - name: Install test runner
+        run: python -m pip install "pytest>=7"
       - name: Run unit tests
-        run: PYTHONPATH=src python -m unittest discover -s tests -v
-      - name: Run basic example
-        run: PYTHONPATH=src python examples/basic.py
+        run: PYTHONPATH=src python -m pytest tests -q
 
   quality:
     runs-on: ubuntu-latest
