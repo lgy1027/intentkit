@@ -438,6 +438,18 @@ class MyFastPath:                # 第 1 步快通道
 LLM 在子集答 `none_of_above` 且 Rank K+1 达门槛才扩容一次，
 增量只传尾巴，二次仍 none 落 unknown/clarify。
 
+**混合召回**。从 `intentkit.recognizers.plugins` 导入
+`FusionRecognizer(recognizers, top_k=8)`。传入非空的同步识别器序列，
+配置到 `coarse_retriever`。每个实例最多并行运行 4 个任务，子插件应支持并发并自行设置外部请求超时。
+配置示例见[使用指南](USAGE.md)。
+
+- 各路先按允许范围过滤并去重，从第 1 名起按等权 RRF 累加 `1 / (60 + rank)`。
+  按理论最高分归一化，同分按意图名排序。分数只用于排名，不代表执行概率。
+- 普通 `low_confidence` 诊断候选不参与，声明 `bounded_top_k` 的排名仍可用。
+  融合仅返回提名，不透传参数、直接命中或扩容尾部。
+- 单路异常时继续使用其他结果。有效候选返回 `gray_zone`，无候选返回 `low_confidence`。
+  启用收窄时仍受引擎候选上限及规则提名约束，空结果且无规则提名时兜底。
+
 内置插件（`intentkit.recognizers.plugins`）：
 
 ```python

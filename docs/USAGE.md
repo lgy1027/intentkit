@@ -67,6 +67,34 @@ assert result.slots == {"city": "北京"}
 - 工具较多时可注入 `coarse_retriever`。先看候选召回和延迟，再决定是否收窄候选。详见[识别流程](PIPELINE.md)和[影子评估](SHADOW.md)。
 - 需要处理复合请求时，使用支持该契约的主后端并开启 `escalate_multi=True`。见[多意图交接](MULTI-INTENT.md)。
 
+## BM25 与 Embedding 混合召回
+
+工具既有固定术语又有同义表达时，可以用 `FusionRecognizer` 并行查询两路，
+再将去重后的 Top-K 交给主后端。下面用本地向量回调演示装配，接入时替换为实际编码器。
+
+```python
+from intentkit import Engine, IntentSpec, RecognitionRequest, Taxonomy
+from intentkit.recognizers.plugins import BM25Recognizer, EmbeddingRecognizer, FusionRecognizer
+
+def embed(texts):
+    return [[1.0, 0.0] if "天气" in t or "下雨" in t else [0.0, 1.0] for t in texts]
+
+catalog = Taxonomy([IntentSpec("weather", "查天气"), IntentSpec("music", "播放音乐")])
+fusion = FusionRecognizer(
+    recognizers=[BM25Recognizer(top_k=10), EmbeddingRecognizer(embed, top_k=10)],
+    top_k=8,
+)
+stage = fusion.recognize(RecognitionRequest("会下雨吗"), catalog)
+assert stage.top().intent == "weather"
+assert stage.decision == "gray_zone"
+```
+
+已有主后端 `backend` 时，使用
+`Engine(catalog, coarse_retriever=fusion, recognizer=backend, retrieval_min_tools=1)`。
+示例只有两个工具，因此将启用门槛降到 1。默认门槛为 8。
+各路都会运行，适合关注候选召回率的场景。希望前级命中后跳过后续调用时使用
+`CascadeRecognizer`。接入前用业务样本比较 Recall@K、延迟和向量调用成本。
+
 ## 排查识别结果
 
 | 现象 | 先检查 |
