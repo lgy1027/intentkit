@@ -102,6 +102,9 @@ class BM25Recognizer:
                 self.unknown_direct_max_score,
                 self.unknown_anchor_coverage_min)
 
+    def prepare(self, taxonomy: Taxonomy) -> None:
+        self._index_for(taxonomy)
+
     def _index_for(self, taxonomy: Taxonomy) -> tuple:
         cached = self._cache.lookup(taxonomy, self._context())
         if cached is not None:

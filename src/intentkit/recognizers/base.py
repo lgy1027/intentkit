@@ -42,6 +42,14 @@ from ..models import (
 )
 from ..taxonomy import Taxonomy
 
+
+def prepare_plugins(taxonomy: Taxonomy, plugins) -> None:
+    """仅准备显式支持索引预建的插件。"""
+    for plugin in plugins:
+        prepare = getattr(plugin, "prepare", None)
+        if callable(prepare):
+            prepare(taxonomy)
+
 # Per-turn cooperative cancellation + bounded sync executor,
 # installed by Engine.recognize_async (contextvars, so concurrent
 # turns on one loop each see their own flag; the Event object is

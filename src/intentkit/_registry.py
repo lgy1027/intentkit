@@ -42,9 +42,11 @@ class Registry:
 
     def __init__(self, namespace: str, taxonomy: Taxonomy,
                  attach: Callable[[NamespaceSnapshot], None],
+                 prepare: Callable[[Taxonomy], None],
                  tool_schemas: Optional[dict[str, Any]] = None):
         self._namespace = namespace
         self._attach = attach
+        self._prepare = prepare
         self._write_lock = threading.Lock()
         self.history: list[NamespaceSnapshot] = []
         self.current = build_snapshot(namespace, 1, taxonomy, taxonomy,
@@ -53,6 +55,10 @@ class Registry:
 
     def _install(self, snap: NamespaceSnapshot) -> None:
         self._attach(snap)
+        try:
+            self._prepare(snap.taxonomy)
+        except Exception as exc:
+            raise ReloadError("plugin index preparation failed") from exc
         self.history.append(self.current)
         self.history = self.history[-MAX_SNAPSHOT_HISTORY:]
         self.current = snap

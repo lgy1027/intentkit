@@ -51,7 +51,7 @@ from ...models import (
 from ...taxonomy import UNKNOWN, Taxonomy
 from ..base import (
     DEFAULT_MAX_STAGE_CANDIDATES, DIRECT_HIT, GRAY_ZONE, LOW_CONFIDENCE, Recognizer, StageResult,
-    validate_stage_result)
+    prepare_plugins, validate_stage_result)
 
 
 @dataclass
@@ -80,6 +80,9 @@ class CascadeRecognizer:
         self.review_only = review_only
         self.bounded_top_k = (DEFAULT_MAX_STAGE_CANDIDATES
                               if any(s.input_scope == "previous" for s in stages) else None)
+
+    def prepare(self, taxonomy: Taxonomy) -> None:
+        prepare_plugins(taxonomy, (s.recognizer for s in self.stages))
 
     def recognize(self, request: RecognitionRequest, taxonomy: Taxonomy) -> StageResult:
         # Trace is per-call, carried in the StageResult:

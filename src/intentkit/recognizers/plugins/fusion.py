@@ -22,6 +22,7 @@ from ..base import (
     StageResult,
     cancel_requested,
     normalize_candidates,
+    prepare_plugins,
 )
 
 
@@ -41,6 +42,9 @@ class FusionRecognizer:
     @property
     def bounded_top_k(self) -> int:
         return self.top_k
+
+    def prepare(self, taxonomy: Taxonomy) -> None:
+        prepare_plugins(taxonomy, self.recognizers)
 
     @staticmethod
     def _retrieve(plugin, request, taxonomy):

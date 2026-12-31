@@ -74,6 +74,7 @@ from .recognizers.base import (
     current_cancel_event,
     normalize_candidates,
     offload_sync,
+    prepare_plugins,
     validate_calibrated_candidates,
     validate_stage_result,
 )
@@ -260,7 +261,16 @@ class Engine:
             if rule_accept_margin is not None and hasattr(self.fast_path, "accept_margin"):
                 self.fast_path.accept_margin = rule_accept_margin
 
-        self._registry = Registry(self._namespace, taxonomy, self._attach_handlers, _tool_schemas)
+        self._registry = Registry(self._namespace, taxonomy, self._attach_handlers,
+                                  self._prepare_indexes, _tool_schemas)
+
+    def _prepare_indexes(self, taxonomy: Taxonomy) -> None:
+        prepare_plugins(taxonomy, (self.fast_path, self.coarse_retriever, self.recognizer))
+
+    def warmup(self, namespace: Optional[str] = None) -> None:
+        """可选的启动预热。热更新自动准备索引，不需要调用此方法。"""
+        space = self._resolve_namespace(namespace)
+        space._prepare_indexes(space.taxonomy)
 
     def _serving_snapshot(self) -> NamespaceSnapshot:
         active = _ACTIVE_SNAPSHOT.get()

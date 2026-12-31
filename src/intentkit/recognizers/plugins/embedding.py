@@ -27,6 +27,8 @@ recalibrate (examples/calibrate_step_b.py) -- cosine scales differ.
 from __future__ import annotations
 
 import math
+import threading
+import weakref
 from operator import mul
 from typing import Callable, Optional
 
@@ -34,7 +36,7 @@ from ...models import Candidate, RecognitionRequest
 from ...taxonomy import Taxonomy
 from ..base import LOW_CONFIDENCE, StageResult
 from .common import (
-    TaxonomyIndexCache, clean_query, expand_answers, scoped_specs,
+    clean_query, expand_answers, scoped_specs,
     seed_fingerprint, seed_texts, three_state)
 
 # Bump when clean_query()/seed_texts() semantics change: part of
@@ -74,28 +76,20 @@ class _Index:
     contiguous float32 matrix (numpy present) or normalized tuples.
     Swapped as ONE reference so concurrent readers never tear."""
 
-    __slots__ = ("names", "seeds", "matrix", "vectors")
+    __slots__ = ("names", "seeds", "matrix", "vectors", "complete")
 
-    def __init__(self, pairs, vectors):
-        if len(vectors) != len(pairs):
-            raise ValueError("embedder returned the wrong number of seed vectors")
-        valid = [(pair, clean) for pair, vector in zip(pairs, vectors, strict=True)
-                 if any(clean := _finite_vec(vector))]
-        pairs = [pair for pair, _ in valid]
-        vectors = [vector for _, vector in valid]
+    def __init__(self, pairs, by_text):
+        self.complete = all(text in by_text for _, text in pairs)
+        pairs = [pair for pair in pairs if pair[1] in by_text]
+        vectors = [by_text[text] for _, text in pairs]
         self.names = tuple(name for name, _seed in pairs)
         self.seeds = tuple(seed for _name, seed in pairs)
         self.matrix = None
         self.vectors = None
         if _np is not None and vectors:
-            mat = _np.asarray(vectors, dtype=_np.float32)
-            norms = _np.linalg.norm(mat, axis=1, keepdims=True)
-            norms[norms == 0] = 1.0
-            # C-contiguous float32: the per-query dot is one matmul.
-            self.matrix = _np.ascontiguousarray(mat / norms,
-                                                 dtype=_np.float32)
+            self.matrix = _np.ascontiguousarray(vectors, dtype=_np.float32)
         else:
-            self.vectors = tuple(_normalized(v) for v in vectors)
+            self.vectors = tuple(vectors)
 
     def scores(self, query_vec, rows):
         """Cosine of the (normalized) query against seed rows."""
@@ -126,7 +120,10 @@ class EmbeddingRecognizer:
         # assignment so concurrent readers always see a consistent
         # index, never a half-built one.
         self._index: Optional[tuple[str, _Index]] = None
-        self._cache = TaxonomyIndexCache()
+        # 快照释放后索引随之释放。构建锁不阻塞已有快照的读取。
+        self._indexes = weakref.WeakKeyDictionary()
+        self._build_lock = threading.Lock()
+        self._encoder = embed
 
     @property
     def bounded_top_k(self) -> int:
@@ -140,25 +137,67 @@ class EmbeddingRecognizer:
                 self.top_k, self.direct_threshold,
                 self.gray_threshold, self.direct_margin)
 
-    def _index_for(self, taxonomy: Taxonomy) -> _Index:
-        cached = self._cache.lookup(taxonomy, self._context())
-        if cached is not None:
-            return cached
+    def _index_for(self, taxonomy: Taxonomy, *, strict: bool = False) -> _Index:
+        key = (taxonomy.version_counter, self._context())
+        cached = self._indexes.get(taxonomy)
+        if cached and cached[0] == key and (not strict or cached[1].complete):
+            return cached[1]
+        with self._build_lock:
+            cached = self._indexes.get(taxonomy)
+            if cached and cached[0] == key and (not strict or cached[1].complete):
+                return cached[1]
+            if self._encoder is not self._embed:
+                self._indexes.clear()
+                self._index = None
+                self._encoder = self._embed
+            index = self._build(taxonomy, strict)
+            self._indexes[taxonomy] = (key, index)
+            return index
+
+    def prepare(self, taxonomy: Taxonomy) -> None:
+        """发布前准备索引，不允许缺失或无效的工具向量。"""
+        self._index_for(taxonomy, strict=True)
+
+    def _build(self, taxonomy: Taxonomy, strict: bool) -> _Index:
         pairs: list[tuple[str, str]] = []
         for spec in taxonomy.all():
             for seed in seed_texts(spec):
                 pairs.append((spec.name, seed))
         fingerprint = seed_fingerprint(pairs, self._context())
         current = self._index
-        if current is not None and current[0] == fingerprint:
-            self._cache.store(
-                taxonomy, self._context(), current[1])
+        if current is not None and current[0] == fingerprint and current[1].complete:
             return current[1]
-        texts = [seed for _name, seed in pairs]
-        vectors = self._embed(texts) if texts else []
-        index = _Index(pairs, vectors)
+        # 复用已归一化的行。保留原始排列和重复文本对应的各个工具。
+        wanted = dict.fromkeys(text for _, text in pairs)
+        by_text = {}
+        previous = [current[1]] if current else []
+        previous.extend(index for _, index in self._indexes.values() if not current or index is not current[1])
+        for old in previous:
+            rows = old.matrix if old.matrix is not None else old.vectors
+            for i, text in enumerate(old.seeds):
+                if text in wanted and text not in by_text:
+                    by_text[text] = rows[i]
+            if len(by_text) == len(wanted):
+                break
+        missing = [text for text in wanted if text not in by_text]
+        if missing:
+            vectors = self._embed(missing)
+            fresh = {text: row for text, vector in zip(missing, vectors, strict=True)
+                     if any(row := _finite_vec(vector))}
+            if _np is not None and fresh:
+                mat = _np.asarray(list(fresh.values()), dtype=_np.float32)
+                norms = _np.linalg.norm(mat, axis=1, keepdims=True)
+                if not _np.all(_np.isfinite(norms) & (norms > 0)):
+                    raise ValueError("invalid seed vector norm")
+                by_text.update(zip(fresh, mat / norms, strict=True))
+            else:
+                by_text.update((text, _normalized(row)) for text, row in fresh.items())
+        if len({len(v) for v in by_text.values()}) > 1:
+            raise ValueError("inconsistent embedding dimensions")
+        index = _Index(pairs, by_text)
+        if strict and not index.complete:
+            raise ValueError("invalid seed vectors")
         self._index = (fingerprint, index)  # atomic swap
-        self._cache.store(taxonomy, self._context(), index)
         return index
 
     def recognize(self, request: RecognitionRequest,

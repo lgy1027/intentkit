@@ -197,6 +197,8 @@ result = await engine.recognize_async(text, state=None, history=None, metadata=N
 
 ### 3.5 状态、热更新、多租户
 
+`engine.warmup(namespace=None) -> None` 可在启动时为选定空间准备索引；不切换快照或增加版本号。自定义插件可选实现 `prepare(taxonomy) -> None`，只读传入目录，按目录区分索引，失败时抛出异常。热更新与回滚在发布前自动调用该方法，无需额外参数。未实现该方法的插件按原方式运行。
+
 **state** 是不透明值：只按会话存取、原样传回，不读不改不自造。
 信封带命名空间、结构哈希、过期、nonce 与可选 HMAC 签名；
 验签/命名空间失败整包拒绝，过期/工具契约漂移平滑重置按首轮，
