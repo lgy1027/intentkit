@@ -1,4 +1,6 @@
-"""Cascade: cheap stages first, expensive stage only for the long tail.
+"""默认独立判断。input_scope="previous" 只允许在前一有效候选集内重排。
+
+review_only 用于粗筛，保留候选并交主后端复核。
 
 Two kinds of stage share one chain:
 
@@ -40,30 +42,44 @@ from __future__ import annotations
 
 import copy
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
-from ...models import Candidate, RecognitionRequest, TraceStep
+from ...models import (
+    AUTHORITY_NOMINATE_ONLY, AUTHORITY_VETO, Candidate, RecognitionRequest, TraceStep,
+    downgrade_authority,
+)
 from ...taxonomy import UNKNOWN, Taxonomy
 from ..base import (
-    DIRECT_HIT, LOW_CONFIDENCE, Recognizer, StageResult,
+    DEFAULT_MAX_STAGE_CANDIDATES, DIRECT_HIT, GRAY_ZONE, LOW_CONFIDENCE, Recognizer, StageResult,
     validate_stage_result)
 
 
 @dataclass
 class Stage:
+    """all 使用原请求范围，previous 只对上游有效候选重排。"""
     recognizer: Recognizer
     # Legacy accept bar, ordinary (decision=None) stages only.
     accept_confidence: float = 0.85
     accept_margin: float = 0.10
+    input_scope: str = "all"
+
+    def __post_init__(self):
+        if self.input_scope not in ("all", "previous"):
+            raise ValueError("input_scope must be 'all' or 'previous'")
 
 
 class CascadeRecognizer:
     name = "cascade"
 
-    def __init__(self, stages: list[Stage]):
+    def __init__(self, stages: list[Stage], *, review_only: bool = False):
         if not stages:
             raise ValueError("cascade needs at least one stage")
+        if stages[0].input_scope == "previous":
+            raise ValueError("first stage has no previous candidates")
         self.stages = stages
+        self.review_only = review_only
+        self.bounded_top_k = (DEFAULT_MAX_STAGE_CANDIDATES
+                              if any(s.input_scope == "previous" for s in stages) else None)
 
     def recognize(self, request: RecognitionRequest, taxonomy: Taxonomy) -> StageResult:
         # Trace is per-call, carried in the StageResult:
@@ -80,6 +96,18 @@ class CascadeRecognizer:
         extracts_slots = False
 
         def build() -> StageResult:
+            if self.bounded_top_k:
+                # 旧阶段的扩容尾部不能重新引入精排范围外的工具。
+                answers.pop("expand", None)
+            if self.review_only:
+                nominations = [
+                    replace(c, authority=downgrade_authority(c.authority, AUTHORITY_NOMINATE_ONLY), slots={},
+                            authority_reason="cascade_review")
+                    for c in candidates if c.authority != AUTHORITY_VETO
+                    and c.intent in taxonomy and request.allows(c.intent)
+                ] if decision != LOW_CONFIDENCE else []
+                return StageResult(candidates=nominations, trace=trace,
+                                   decision=GRAY_ZONE if nominations else LOW_CONFIDENCE)
             return StageResult(
                 candidates=candidates, decision=decision,
                 answers=answers, slots=slots, slots_raw=slots_raw,
@@ -91,10 +119,24 @@ class CascadeRecognizer:
         pending_unknown = None
         for index, stage in enumerate(self.stages):
             start = time.perf_counter()
+            req = _isolated_request(request)
+            scope = taxonomy
+            narrowed = stage.input_scope == "previous"
+            feeds_next = (index + 1 < len(self.stages)
+                          and self.stages[index + 1].input_scope == "previous")
+            if narrowed:
+                names = tuple(c.intent for c in candidates
+                              if c.authority != AUTHORITY_VETO and c.intent in taxonomy
+                              and request.allows(c.intent))
+                if not names:
+                    trace.append(TraceStep("cascade", "empty previous scope"))
+                    continue
+                req.allowed_intents = names
+                scope = Taxonomy.from_dict({"name": taxonomy.name, "version": taxonomy.version,
+                                            "intents": [taxonomy.get(n).to_dict() for n in names]})
             try:
                 result = validate_stage_result(
-                    stage.recognizer.recognize(
-                        _isolated_request(request), taxonomy))
+                    stage.recognizer.recognize(req, scope))
             except Exception:
                 result = None
             if result is None:
@@ -105,6 +147,27 @@ class CascadeRecognizer:
                     detail="junk/error stage -> empty",
                     latency_ms=round((time.perf_counter() - start) * 1000, 2)))
                 continue
+            if narrowed:
+                # 只接受上轮范围内的结果，禁止把越界首选的分数或参数移给次选。
+                if (result.decision == LOW_CONFIDENCE or not result.top()
+                        or result.top().intent not in names):
+                    trace.append(TraceStep("cascade", "rerank unavailable; kept previous"))
+                    continue
+                caps = {c.intent: c.authority for c in candidates if c.authority}
+                result.candidates = [
+                    replace(c, authority=downgrade_authority(c.authority, caps[c.intent]))
+                    if c.intent in caps and caps[c.intent] != "direct" else c
+                    for c in result.candidates if c.intent in names
+                ]
+                # 保留原始序号，避免跨项引用错位。
+                result.intents = [p if p.get("intent") in names else {} for p in result.intents]
+                result.decision = result.decision or GRAY_ZONE
+                if result.top().authority == AUTHORITY_NOMINATE_ONLY:
+                    result.decision = GRAY_ZONE
+            if feeds_next and result.decision == LOW_CONFIDENCE:
+                if not getattr(stage.recognizer, "bounded_top_k", None):
+                    continue
+                result.decision = GRAY_ZONE
             latency = (time.perf_counter() - start) * 1000
             top = result.top()
             trace.append(
@@ -122,7 +185,7 @@ class CascadeRecognizer:
             )
             trace.extend(result.trace)
             multi = multi or result.multi
-            if result.multi and request.metadata.get("_escalate_multi"):
+            if result.multi and request.metadata.get("_escalate_multi") and not self.review_only:
                 # An explicit compound verdict supersedes earlier single-tool
                 # guesses. Never merge argument maps across stages.
                 result.trace = trace
@@ -130,7 +193,7 @@ class CascadeRecognizer:
 
             if (result.decision == DIRECT_HIT and top is not None
                     and top.intent == UNKNOWN
-                    and index < len(self.stages) - 1):
+                    and index < len(self.stages) - 1 and not feeds_next):
                 # Chitchat verdict held pending: a later semantic
                 # stage may still rescue a short command the
                 # lexical stage could not see.
@@ -181,6 +244,8 @@ class CascadeRecognizer:
                 decision = result.decision
             answers = {**answers, **result.answers}
 
+            if feeds_next:
+                continue
             if result.decision == DIRECT_HIT:
                 return build()
             if result.decision is not None:

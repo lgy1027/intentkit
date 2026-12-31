@@ -103,6 +103,7 @@ from .state import (
     SessionState,
     StateCodec,
     consume_chain,
+    context_schema_hash,
     is_placeholder_secret,
 )
 from .taxonomy import NONE_OF_ABOVE, UNKNOWN, Taxonomy
@@ -592,7 +593,8 @@ class Engine:
                     elif isinstance(env.get("exp"), (int, float)) and env["exp"] <= self._state_now_fn():
                         reset_reason = "expired"
                         notes.append(TraceStep("state_guard", "expired state -> reset"))
-                    elif env.get("schema_hash") and env["schema_hash"] != snap.schema_hash:
+                    elif env.get("schema_hash") and env["schema_hash"] not in (
+                            snap.schema_hash, context_schema_hash(snap.taxonomy, parsed.context)):
                         reset_reason = "schema_drift"
                         notes.append(TraceStep("state_guard", "schema_drift -> reset"))
                     else:
@@ -643,7 +645,8 @@ class Engine:
 
         result.next_state = self._state_codec.seal(
             result.next_state, prior_flat, prior_env, namespace=self._namespace,
-            schema_hash=snap.schema_hash, snapshot_id=snap.snapshot_id,
+            schema_hash=context_schema_hash(snap.taxonomy, result.next_state) or snap.schema_hash,
+            snapshot_id=snap.snapshot_id,
             now=self._state_now_fn(), state_ttl=self._state_ttl_seconds,
             confirm_ttl=self._pending_confirm_ttl_seconds)
         return result

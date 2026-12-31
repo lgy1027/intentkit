@@ -98,6 +98,29 @@ class TestInFlightNoTear(unittest.TestCase):
 
 
 class TestPendingAndDrift(unittest.TestCase):
+    def test_unrelated_changes_preserve_pending(self):
+        engine = Engine(music_taxonomy(), state_secret="test-secret")
+        fill = engine.recognize("我想听歌").next_state
+        confirm = engine.recognize("订单AB123456我要退款").next_state
+        for i in range(7):
+            changed = music_taxonomy()
+            changed.register(IntentSpec(f"extra{i}"))
+            engine.reload(changed)
+        self.assertEqual(engine.recognize("晴天", state=fill).action, Action.EXECUTE)
+        self.assertEqual(engine.recognize("确认", state=confirm).action, Action.EXECUTE)
+
+    def test_removing_tool_drops_its_feedback_and_pending(self):
+        engine = Engine(music_taxonomy(), state_secret="test-secret")
+        engine.reload(feedback_examples={"apply_refund": ["退钱吧"]})
+        state = engine.recognize("订单AB123456我要退款").next_state
+        changed = music_taxonomy()
+        changed.remove("apply_refund")
+        snap = engine.reload(changed)
+        self.assertNotIn("apply_refund", snap.feedback_examples)
+        result = engine.recognize("确认", state=state)
+        self.assertEqual(result.metadata.get("state_reset_reason"), "schema_drift")
+        self.assertNotEqual(result.action, Action.EXECUTE)
+
     def test_append_examples_keeps_pending(self):
         engine = Engine(music_taxonomy())
         r1 = engine.recognize("我想听歌")

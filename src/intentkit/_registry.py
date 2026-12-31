@@ -81,7 +81,11 @@ class Registry:
             else:
                 base = taxonomy if taxonomy is not None else thaw_taxonomy(prev.base_taxonomy)
 
-            fb = feedback_examples if feedback_examples is not None else prev.feedback_examples
+            # 自动继承的反馈随工具删除。显式传入的未知名称仍按配置错误处理。
+            fb = feedback_examples if feedback_examples is not None else {
+                name: examples for name, examples in prev.feedback_examples.items()
+                if name in base
+            }
             merged = thaw_taxonomy(base)
 
             if tools is not None:

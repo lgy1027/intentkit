@@ -95,6 +95,36 @@ assert stage.decision == "gray_zone"
 各路都会运行，适合关注候选召回率的场景。希望前级命中后跳过后续调用时使用
 `CascadeRecognizer`。接入前用业务样本比较 Recall@K、延迟和向量调用成本。
 
+## 先召回再精排
+
+以下配置接在上面的向量示例之后。由宿主提供 `decision_client` 和 `chat_fn`，前者返回意图概率，后者负责最终识别。示意代码不调用外部服务。
+
+```text
+from intentkit import Engine, LLMRecognizer
+from intentkit.recognizers.plugins import (
+    BM25Recognizer, EmbeddingRecognizer, FusionRecognizer,
+    CascadeRecognizer, DecisionModelRecognizer, Stage,
+)
+
+fusion = FusionRecognizer([BM25Recognizer(top_k=20),
+                           EmbeddingRecognizer(embed, top_k=20)], top_k=15)
+router = CascadeRecognizer([
+    Stage(fusion),
+    Stage(DecisionModelRecognizer(decision_client, top_k=5), input_scope="previous"),
+], review_only=True)
+engine = Engine(catalog, fast_path=None, coarse_retriever=router,
+                recognizer=LLMRecognizer(chat_fn), retrieval_min_tools=1)
+```
+
+精排最多看到 15 个工具和一个 unknown 选项。精排成功后最多 5 个工具交主后端，精排失败时沿用上游候选。没有可用候选时跳过精排。启用收窄且无规则提名时，空候选触发兜底。
+
+默认情况下，规则直达可能跳过粗筛，规则提名也可能占用一个候选席位。示例禁用规则并将粗筛门槛设为 1，方便验证范围。上下文短路仍然有效。级联内部每阶段默认最多保留 16 个候选，最终范围还受引擎上限约束。
+
+## 工具热更新
+
+宿主发现工具增删或定义变化时调用 `engine.reload(tools=tools)`，传完整清单。维护手写意图库时用 `engine.reload(taxonomy=catalog)`。新请求使用新快照，处理中请求沿用原快照。跨进程发布由宿主协调。
+新增工具需校准后才能解除直接执行限制。仅用户权限变化时传入本轮白名单即可。详见 [API](API.md#35-状态热更新多租户)。
+
 ## 排查识别结果
 
 | 现象 | 先检查 |

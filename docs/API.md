@@ -207,6 +207,9 @@ result = await engine.recognize_async(text, state=None, history=None, metadata=N
 按命名空间保留 5 个历史快照，可用 `engine.rollback()` 回滚。仅刷新
 `feedback_examples` 时保留已有 enrich 内容，传入空映射可撤回反馈样例。
 
+宿主在工具清单变化时主动调用 `reload(tools=完整清单)`。移除工具时自动清理该工具继承的反馈，显式提交未知工具的反馈仍会报错。用户权限变化只需传 `allowed_intents`。
+快照的 `schema_hash` 表示全目录，状态信封的同名字段按当前上下文涉及的工具计算，包括消歧选项。无关工具增删不打断新签发的会话。相关工具被删除或风险、参数契约改变时仍会重置。
+
 `engine.reload(..., calibrated_intents=["reserve"])` 显式解除指定工具的待校准保护。
 参数接受意图名集合或序列，裸字符串、空名称和非字符串元素会被拒绝。可用
 `engine.snapshot().new_intents` 查看待校准项。它们跨刷新保留，
@@ -462,10 +465,16 @@ DecisionModelRecognizer(client, top_k=8, direct_threshold=0.85,
                         gray_threshold=0.40, direct_margin=0.15,
                         include_history=True, include_state=False)  # Jev/Laya 风格
 SetFitRecognizer(artifact_dir, top_k=8, threads=1)                    # §6.1
-CascadeRecognizer(stages=[Stage(recognizer, accept_confidence, accept_margin)])
+CascadeRecognizer(stages=[Stage(recognizer, accept_confidence, accept_margin,
+                                input_scope="all")], review_only=False)
 ```
 
-默认阈值是各自标定点，换向量器/模型必须重标定。`CascadeRecognizer`
+`Stage.input_scope` 默认为 `"all"`，沿用请求原本的权限范围。
+后续阶段设为 `"previous"` 时，同时裁剪意图库和请求白名单，并要求上游继续执行下一阶段。
+精排异常、低置信、空结果或首选越界时保留上游结果。显式回到 `"all"` 可再次查看原始允许范围。
+使用 `review_only=True` 将级联的工具判断限制为提名，详见[组合示例](USAGE.md#先召回再精排)。
+
+以下为默认级联行为。默认阈值是各自标定点，换向量器/模型必须重标定。`CascadeRecognizer`
 透传每阶段的三态 `decision`/`answers`（含 expand 尾巴）/`slots_raw`/`multi`，
 冲突按证据强度仲裁、不按位置：工具 `direct_hit` 立即停并透传
 （不再用原始分二次判定）；UNKNOWN `direct_hit`（闲聊结论）不挡

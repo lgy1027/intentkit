@@ -380,8 +380,26 @@ def schema_hash(taxonomy: Any) -> str:
     recognition material, not contract, and stay out -- appending
     examples must not invalidate live sessions; changing what a
     pending confirm would execute must."""
+    return _contract_hash(taxonomy.all())
+
+
+def context_schema_hash(taxonomy: Any, context: dict) -> str:
+    """仅绑定本轮会话引用的工具，目录中其他工具可独立更新。"""
+    names = set(context.get("clarify_options") or [])
+    for source, key in ((context, "active_intent"), (context, "last_intent"),
+                        (context.get("pending_confirm") or {}, "intent"),
+                        (context.get("slot_ledger") or {}, "intent")):
+        if source.get(key):
+            names.add(source[key])
+    specs = [taxonomy.get(name) for name in names]
+    if not names or any(spec is None for spec in specs):
+        return ""
+    return _contract_hash(specs)
+
+
+def _contract_hash(specs) -> str:
     contract = []
-    for spec in sorted(taxonomy.all(), key=lambda s: s.name):
+    for spec in sorted(specs, key=lambda s: s.name):
         slots = []
         for slot in sorted(spec.slots, key=lambda s: s.name):
             aliases = getattr(slot, "choice_aliases", None) or {}
@@ -399,6 +417,8 @@ def schema_hash(taxonomy: Any) -> str:
                 getattr(slot, "unit", None),
                 bool(getattr(slot, "inheritable", False)),
             ]
+            if getattr(slot, "free_text", False):
+                entry.append("free_text")
             if getattr(slot, "extraction_kind", None) is not None:
                 entry.append(slot.extraction_kind)
             if getattr(slot, "requires_any_of", None):
