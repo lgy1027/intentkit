@@ -62,6 +62,8 @@ assert result.slots == {"city": "北京"}
 
 ## 选择识别路径
 
+先按[插件选型表](PLUGINS.md)选择实现，再用业务样本比较召回率和延迟。
+
 - 只配置意图库时使用本地规则。`fast_path=None` 禁用规则快通道，也会影响多轮切换判断。
 - 配置主后端后，有必填参数的工具通常先被提名，再交主后端判断。无参工具仍可能直达。
 - 工具较多时可注入 `coarse_retriever`。先看候选召回和延迟，再决定是否收窄候选。详见[识别流程](PIPELINE.md)和[影子评估](SHADOW.md)。
@@ -97,7 +99,7 @@ assert stage.decision == "gray_zone"
 
 ## 先召回再精排
 
-以下配置接在上面的向量示例之后。由宿主提供 `decision_client` 和 `chat_fn`，前者返回意图概率，后者负责最终识别。示意代码不调用外部服务。
+完整可运行的示例见[插件指南](PLUGINS.md#可运行的混合召回与精排)。以下配置接在上面的向量示例之后。由宿主提供 `decision_client` 和 `chat_fn`，前者返回意图概率，后者负责最终识别。示意代码不调用外部服务。
 
 ```text
 from intentkit import Engine, LLMRecognizer

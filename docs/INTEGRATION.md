@@ -59,3 +59,43 @@ assert answer.slots == {"song": "稻香"}
 - **数据边界**。不要将未经检查的客户端 `metadata` 直接交给 Python 入口。WSGI 仅透传符合条件的 `metadata.session_id`。原话、参数、历史和状态可能含敏感信息，应控制日志、模型请求和数据保留范围。
 - **发布与回滚**。固定每轮使用的命名空间。用 `engine.snapshot()` 查看版本，`engine.reload(...)` 发布，`engine.rollback()` 回滚。多进程需要宿主协调更新。详见 [API](API.md#35-状态热更新多租户)。
 - **反馈**。启用日志后保存 `result.turn_id`，待业务结果明确再调用 `engine.report_outcome(Outcome.EXECUTED, turn_id=result.turn_id)`。识别器返回 `execute` 并不说明工具已经成功。
+
+
+## 本地向量模型部署
+
+`EmbeddingRecognizer(embed)` 接收批量回调。输入为文本列表，输出为同顺序、同数量、同维度的有限数值向量。查询和工具定义必须使用同一编码器。首建索引可能一次传入全部工具文本，建议在回调内分批。若使用远程服务，在回调中设置请求超时，并确认工具描述、示例和用户输入可发送给该服务。
+
+在仓库根目录完成[模型文件准备](VALIDATION.md#复现实验)后，可将下面的函数保存到本地脚本，传入已有的意图库和主后端。这里复用仓库评测脚本的编码器，安装 SDK 本身不会安装 examples 目录。
+
+```text
+from pathlib import Path
+from examples.semantic_eval.benchmark_fusion import encoder
+from intentkit import Engine
+from intentkit.recognizers.plugins import BM25Recognizer, EmbeddingRecognizer, FusionRecognizer
+
+def build_engine(catalog, backend):
+    encode = encoder(Path("models/bge-small-zh-v1.5"))
+
+    def embed(texts):
+        return [v for i in range(0, len(texts), 4) for v in encode(texts[i:i+4])]
+
+    fusion = FusionRecognizer([BM25Recognizer(), EmbeddingRecognizer(embed)])
+    engine = Engine(catalog, coarse_retriever=fusion, recognizer=backend)
+    engine.warmup()
+    return engine
+```
+
+预热可放在应用接收流量之前。`reload(tools=tools)` 同步准备新索引，无需再次预热。高频变更时，将更新放到独立于用户请求的宿主路径，并记录发布耗时及首查耗时。
+
+### 内存预算
+
+以下为 Windows 单进程、Ryzen 9 8945HX、ONNX Runtime CPU 4 线程、200 个工具时的工作集实测，包含 Python、依赖、模型、索引和运行时缓冲。每个批量配置在独立进程测量。批量指编码器一次处理的文本数，不是并发请求数。
+
+| 每批文本数 | 预热前 | 查询后 | 连续 6 次热更新后 | 进程峰值 |
+|---:|---:|---:|---:|---:|
+| 4 | 167.1 MiB | 257.5 MiB | 294.4 MiB | 301.2 MiB |
+| 32 | 166.6 MiB | 506.2 MiB | 541.3 MiB | 548.2 MiB |
+
+模型文件约 90.39 MiB。一次独立测量中，加载依赖后进程工作集为 61.1 MiB，加载模型后为 161.7 MiB。该工具集的 float32 索引矩阵约 6.83 MiB。磁盘大小、单个矩阵大小和进程峰值各有不同用途。
+
+内存较紧时可从每批 4 条开始实测。多进程可能分别加载模型，历史快照也会持有索引。以上仅为单机观测，容量规划还要测目标环境下的并发、最长输入、预热和连续更新峰值。

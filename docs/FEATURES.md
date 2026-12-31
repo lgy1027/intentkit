@@ -8,6 +8,7 @@
 | 处理短答、改口、取消和确认 | [多轮会话](MULTI-TURN.md) |
 | 校验日期、数量、枚举和模型参数 | [槽位与规范化](SLOT-NORMALIZATION.md) |
 | 处理多个意图与显式引用 | [多意图](MULTI-INTENT.md) |
+| 选择识别器、融合召回或逐级精排 | [八种插件与装配示例](PLUGINS.md) |
 | 理解规则、粗筛和模型如何配合 | [识别流程](PIPELINE.md) |
 | 管理快照、注册和执行权限 | [架构设计](DESIGN.md) |
 | 验证改动、分析线上候选表现 | [验证](VALIDATION.md) · [影子评估](SHADOW.md) |

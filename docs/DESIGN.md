@@ -33,7 +33,7 @@
 | `recognizers/base.py` | 后端协议：`Recognizer`/`AsyncRecognizer`/`FastPathRecognizer`/`Calibrator`、`StageResult`、候选归一化 | models、taxonomy |
 | `recognizers/rule.py` | 示例、关键词和正则打分，否定检测和分级封顶 | base、patterns、language、models、taxonomy |
 | `recognizers/llm.py` | 结构化输出、提示词隔离、分类 | base、slots、grounding、feedback、models、normalize、taxonomy |
-| `recognizers/plugins/` | 可选后端：embedding、决策模型、级联 | base |
+| `recognizers/plugins/` | BM25、Embedding、SetFit、决策模型、融合和级联 | base、models、taxonomy |
 | `tools/` | 离线工具：enrich / evaluate / calibration / feedback | 运行时契约 |
 | `adapters/` | 可选适配：dispatch、langgraph、wsgi、mcp；不 import 目标框架 | 运行时契约 |
 | `semantic.py` | 子意图片段核验和显式引用解析 | models、grounding、slots、result、policy |
@@ -48,5 +48,9 @@
 ## 注册表与状态
 
 每个命名空间独立保存当前快照和最多五个历史快照。热更新在写锁内构建新快照，成功后发布，已进入的请求继续使用原快照。回滚会分配新版本号。新增意图在校准放行前受直接执行限制。
+
+发布与回滚先调用支持 `prepare(taxonomy)` 的插件。准备失败时保留原版本。普通读取仍可使用已建好的旧索引。首次启动保持按需加载，显式预热不增加版本号。
+
+Embedding 在同一个识别器内按工具文本复用已归一化的向量。索引与目录对象关联，目录仍被当前快照、历史快照或在途请求引用时，向量可能继续占用内存。插件还会保留最近一次构建的索引。删除工具后，当前目录不再召回它，历史索引的内存不必立即释放。进程重启需要重新构建。详见[部署与内存](INTEGRATION.md#本地向量模型部署)。
 
 快照记录整个目录的结构哈希，签发会话时只计算当前引用的工具契约。补槽、待确认、消歧选项和参数继承都参与检查。无关工具更新不打断当前会话，删除相关工具或改变其风险、参数约束会重置状态。有效期、签名与重放规则见[多轮会话](MULTI-TURN.md)。宿主接入见[接入指南](INTEGRATION.md)，变更验证见[验证方法](VALIDATION.md)。

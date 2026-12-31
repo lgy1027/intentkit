@@ -24,6 +24,7 @@ API = (DOCS / "API.md").read_text(encoding="utf-8")
         "docs/SLOT-NORMALIZATION.md",
         "docs/MULTI-INTENT.md",
         "docs/PIPELINE.md",
+        "docs/PLUGINS.md",
     ],
 )
 def test_offline_examples(page, monkeypatch):

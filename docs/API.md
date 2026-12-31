@@ -1,6 +1,6 @@
 # intentkit 接口文档
 
-对应源码版本 0.7.0 · Python ≥ 3.10 · 核心零依赖 · MIT
+当前仓库源码（版本字段为 0.7.0，含未发布变更） · Python ≥ 3.10 · 核心零依赖 · MIT
 
 一句话进来，结构化决策出去：调哪个工具、参数是什么、能不能直接执行。
 用法叙事见 [USAGE.md](USAGE.md)，设计见 [PIPELINE.md](PIPELINE.md)。
@@ -388,6 +388,8 @@ LLMRecognizer(chat=None, max_candidates=3, async_chat=None,
 
 ## 5. 插件 SPI
 
+装配与调用示例见[插件指南](PLUGINS.md)。
+
 主后端返回意图候选，可同时提供槽值、原文证据和多意图标志。引擎裁决最终动作。
 协议都是结构化 Protocol，鸭子类型即可，无需继承。
 
@@ -434,14 +436,14 @@ class MyFastPath:                # 第 1 步快通道
 | `gray_zone` | LLM 只在 Top-K 子集内选+填参 |
 | `low_confidence` | 声明 `bounded_top_k` 的检索器保留有界候选，其余插件按全作用域处理 |
 
-**有界召回**。直接传入 `coarse_retriever` 的插件可通过正整数属性 `bounded_top_k` 声明低分排序仍可用。Embedding 默认采用自身 `top_k`，引擎同时应用 `max_stage_candidates`。规则提名占用一个席位。默认不追加尾部分类，显式设置 `max_llm_calls >= 2` 后才允许按插件门槛扩容。其他插件的诊断候选不自动参与。
+**有界召回**。直接传入 `coarse_retriever` 的插件可通过正整数属性 `bounded_top_k` 声明低分排序仍可用。Embedding 默认采用自身 `top_k`，引擎同时应用 `max_stage_candidates`。规则提名占用一个席位。有界召回默认不追加尾部分类，显式设置 `max_llm_calls >= 2` 后才允许按插件门槛扩容。其他插件的诊断候选不自动参与。
 
 五条契约：①先按 `allowed_intents` 裁作用域再截 Top-K；
 ②三态自决，原始分留 candidate 供标定；③无状态 per-call；
 ④失败即抛错，引擎降为 `low_confidence`，有界检索器无候选时按策略兜底；
 ⑤可用 `answers["expand"]` 返回候补 `tail` 和插件自定的 `min_score`。
 LLM 在子集答 `none_of_above` 且 Rank K+1 达门槛才扩容一次，
-增量只传尾巴，二次仍 none 落 unknown/clarify。
+扩容只传候补。Fusion 不返回扩容尾部，含 previous 的级联也会移除该字段。
 
 **混合召回**。从 `intentkit.recognizers.plugins` 导入
 `FusionRecognizer(recognizers, top_k=8)`。传入非空的同步识别器序列，
@@ -455,9 +457,9 @@ LLM 在子集答 `none_of_above` 且 Rank K+1 达门槛才扩容一次，
 - 单路异常时继续使用其他结果。有效候选返回 `gray_zone`，无候选返回 `low_confidence`。
   启用收窄时仍受引擎候选上限及规则提名约束，空结果且无规则提名时兜底。
 
-内置插件（`intentkit.recognizers.plugins`）：
+常用构造示意（`intentkit.recognizers.plugins`，回调由宿主提供）：
 
-```python
+```text
 BM25Recognizer(top_k=8, k1=1.5, b=0.75, gray_min_score=1.0,
                unknown_direct_max_score=0.0,
                unknown_anchor_coverage_min=0.9)  # 零依赖，永不 direct 工具；零重叠且锚点覆盖达标才 direct UNKNOWN
@@ -467,7 +469,8 @@ DecisionModelRecognizer(client, top_k=8, direct_threshold=0.85,
                         gray_threshold=0.40, direct_margin=0.15,
                         include_history=True, include_state=False)  # Jev/Laya 风格
 SetFitRecognizer(artifact_dir, top_k=8, threads=1)                    # §6.1
-CascadeRecognizer(stages=[Stage(recognizer, accept_confidence, accept_margin,
+FusionRecognizer(recognizers, top_k=8)
+CascadeRecognizer(stages=[Stage(recognizer, accept_confidence=0.85, accept_margin=0.10,
                                 input_scope="all")], review_only=False)
 ```
 
@@ -534,7 +537,7 @@ manifest 关键字段：`schema_version`（当前 1）、`model_version`、
 须在真实日志重标）、`router_mode`、`embedding_dim`、`files`、`metrics`。
 
 - **hash 绑定**：`toolset_hash` 是工具集（id+描述+参数名）的 SHA-256。
-  工具变了 → 禁直达、结论压 `gray_zone`，已删标签先掩掉；新增工具走 CI 重训。
+  检测到哈希变化时，将直接命中降为 `gray_zone`，并过滤已删除标签。新增类别需要重新训练和发布产物。
 - **router_mode 三档**：`off` 不加载恒 low；`shadow` 只算只记、路由零影响
   （默认，先影子跑真实流量重标阈值）；`active` 正常三态路由。构造参数可覆盖。
 - 产物损坏/模型缺失/onnxruntime 缺席都降级 gray，不抛进轮次。
