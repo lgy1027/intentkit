@@ -141,6 +141,12 @@ class ShadowReport:
     gates_fired_counts: dict = field(default_factory=dict)
     latency_p50_ms: Optional[float] = None
     latency_p95_ms: Optional[float] = None
+    # Cost + funnel observation (structured fields only; legacy
+    # logs without llm_calls yield None, never a guessed number).
+    llm_calls_per_turn: Optional[float] = None
+    llm_calls_total: int = 0
+    llm_calls_turns: int = 0
+    source_mix: dict = field(default_factory=dict)
     gates: list = field(default_factory=list)
     divergences: list = field(default_factory=list)
     divergence_total: int = 0
@@ -221,6 +227,10 @@ class ShadowReport:
             f"gates_fired={self.gates_fired_counts}",
             f"前置层延迟 P50 {ms(self.latency_p50_ms)} / "
             f"P95 {ms(self.latency_p95_ms)}（观测护栏 ≤30ms）",
+            f"成本 llm_calls_per_turn="
+            f"{'-' if self.llm_calls_per_turn is None else round(self.llm_calls_per_turn, 3)}"
+            f"（{self.llm_calls_total}/{self.llm_calls_turns}）"
+            f" 分步命中 source_mix={self.source_mix}",
             "",
             "切流判定（对照 docs/SHADOW.md）：",
         ]
@@ -343,6 +353,8 @@ def summarize_shadow_logs(
             "rule_hit_kind": recog.get("rule_hit_kind"),
             "gates_fired": recog.get("gates_fired"),
             "feedback": None,
+            "llm_calls": recog.get("llm_calls"),
+            "source": result.get("source"),
             # trace only for divergence display, never for metrics
             "path": " -> ".join(
                 f"{t.get('stage')}({t.get('detail')})"
@@ -538,7 +550,19 @@ def summarize_shadow_logs(
                 if isinstance(gate, str) and gate:
                     report.gates_fired_counts[gate] = \
                         report.gates_fired_counts.get(gate, 0) + 1
+    cost_turns = [t for t in valid
+                  if isinstance(t.get("llm_calls"), (int, float))]
+    report.llm_calls_turns = len(cost_turns)
+    report.llm_calls_total = int(sum(t["llm_calls"] for t in cost_turns))
+    if cost_turns:
+        report.llm_calls_per_turn = \
+            report.llm_calls_total / len(cost_turns)
     if valid:
+        mix: dict = defaultdict(int)
+        for t in valid:
+            mix[str(t.get("source") or "unknown")] += 1
+        report.source_mix = {
+            k: round(v / len(valid), 4) for k, v in sorted(mix.items())}
         report.feedback_coverage = feedback_turns / len(valid)
         report.expansion_rate = report.expansion_turns / len(valid)
     if report.direct_total:

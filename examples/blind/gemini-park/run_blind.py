@@ -39,7 +39,7 @@ def main():
     for dlg in dialogues:
         engine = Engine(
             taxonomy, now_fn=rv.FIXED_NOW,
-            recognizer=LLMRecognizer(rv.chat, routing="off"))
+            recognizer=LLMRecognizer(rv.chat))
         state = None
         turns = []
         for turn in dlg["turns"]:
@@ -79,7 +79,7 @@ def main():
     summary = {
         "scenario": "gemini-park (Gemini-generated blind test)",
         "model": "deepseek-flash",
-        "tier": "rule+LLM full (routing=off)",
+        "tier": "rule+LLM full",
         "tools": len(tools),
         "high_risk_tools": high_risk,
         "dialogues": len(results),

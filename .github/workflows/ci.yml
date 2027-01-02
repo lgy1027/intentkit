@@ -1,8 +1,9 @@
 name: CI
 
 on:
+  # All branches: long-lived refactor branches are exactly where
+  # CI matters most; main-only left them unverified.
   push:
-    branches: [main]
   pull_request:
 
 jobs:
@@ -17,7 +18,25 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
+      - name: Run basic example without third-party packages
+        run: PYTHONPATH=src python -S examples/basic.py
+      - name: Install test runner
+        run: python -m pip install "pytest>=7"
       - name: Run unit tests
-        run: PYTHONPATH=src python -m unittest discover -s tests -v
-      - name: Run basic example
-        run: PYTHONPATH=src python examples/basic.py
+        run: PYTHONPATH=src python -m pytest tests -q
+
+  quality:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dev tools
+        run: pip install -e ".[dev]"
+      - name: Ruff (pyflakes + bugbear gate)
+        run: ruff check src tests
+      - name: Coverage gate
+        run: |
+          PYTHONPATH=src coverage run -m pytest tests -q --deselect tests/test_shadow_report.py::TestPerformance::test_50k_records_under_5s
+          coverage report

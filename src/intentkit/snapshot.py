@@ -3,7 +3,7 @@
 A :class:`NamespaceSnapshot` is everything one namespace needs to
 serve a request, frozen at build time: the final taxonomy
 (registry), the pre-merge base taxonomy, compiled rule patterns,
-the routing-group index, enrich artifacts, log-feedback examples,
+enrich artifacts, log-feedback examples,
 the structural ``schema_hash`` and a monotonically increasing
 ``registry_version``.
 
@@ -42,8 +42,7 @@ from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 from typing import Any, Mapping, Optional
 
-from .groups import IntentGroup, resolve_groups
-from .models import IntentSpec, SlotSpec
+from .models import IntentSpec
 from .state import schema_hash
 from .taxonomy import Taxonomy
 
@@ -82,16 +81,25 @@ def extract_enrich_artifact(spec: IntentSpec) -> dict[str, Any]:
     fresh base schema, so a contract change can never be masked
     by a cached artifact."""
     aliases = {}
+    slot_patterns = {}
     for slot in spec.slots:
         if slot.choice_aliases:
             aliases[slot.name] = {
                 code: list(surfaces)
                 for code, surfaces in slot.choice_aliases.items()}
+        if slot.pattern:
+            slot_patterns[slot.name] = slot.pattern
     return {
         "examples": list(spec.examples),
         "keywords": list(spec.keywords),
         "patterns": list(spec.patterns),
         "rule_fast_path": spec.rule_fast_path,
+        # The description carries the generated boundary clause;
+        # the cache key already pins the raw tool schema, so
+        # restoring it can never pair a stale clause with a
+        # changed tool definition.
+        "description": spec.description,
+        "slot_patterns": slot_patterns,
         "choice_aliases": aliases,
         "metadata": {
             k: copy.deepcopy(v) for k, v in spec.metadata.items()
@@ -110,11 +118,22 @@ def apply_enrich_artifact(spec: IntentSpec,
         for item in artifact.get(field_name) or []:
             if item not in current:
                 current.append(item)
-    if spec.rule_fast_path is True and \
+    # The graded level comes from the artifact when the base is
+    # at an import/default level ("full" or "exact"); an explicit
+    # guarded/off base decision is never overridden.
+    if spec.rule_fast_path in ("full", "exact") and \
             artifact.get("rule_fast_path") is not None:
         spec.rule_fast_path = artifact["rule_fast_path"]
+    if artifact.get("description"):
+        spec.description = artifact["description"]
+    slot_patterns = artifact.get("slot_patterns") or {}
     aliases = artifact.get("choice_aliases") or {}
     for slot in spec.slots:
+        # Enrich only ever fills an empty slot pattern; a pattern
+        # from the fresh schema always wins.
+        if not slot.pattern and slot_patterns.get(slot.name):
+            slot.pattern = slot_patterns[slot.name]
+            slot.pattern_source = "enrich"
         for code, surfaces in (aliases.get(slot.name) or {}).items():
             if slot.choices and code in slot.choices:
                 merged = slot.choice_aliases.setdefault(code, [])
@@ -138,6 +157,7 @@ def _freeze_taxonomy(taxonomy: Taxonomy) -> Taxonomy:
         for slot in spec.slots:
             if slot.choices is not None:
                 slot.choices = tuple(slot.choices)  # type: ignore[assignment]
+            slot.requires_any_of = tuple(slot.requires_any_of or ())  # type: ignore[assignment]
             slot.choice_aliases = MappingProxyType({
                 code: tuple(surfaces)
                 for code, surfaces in (slot.choice_aliases or {}).items()
@@ -148,38 +168,19 @@ def _freeze_taxonomy(taxonomy: Taxonomy) -> Taxonomy:
 
 
 def thaw_taxonomy(taxonomy: Taxonomy) -> Taxonomy:
-    """Mutable deep copy of a (possibly frozen) taxonomy: tuples
-    back to lists, mapping proxies back to dicts. Reload merges
-    onto a thawed base; the published snapshot stays frozen."""
-    specs = []
-    for spec in taxonomy.all():
-        slots = [SlotSpec(
-            name=s.name, description=s.description,
-            display_name=s.display_name, required=s.required,
-            soft_required=s.soft_required,
-            default=copy.deepcopy(s.default),
-            allow_default=s.allow_default, type=s.type,
-            pattern=s.pattern,
-            choices=list(s.choices) if s.choices is not None else None,
-            choice_aliases={
-                code: list(surfaces)
-                for code, surfaces in (s.choice_aliases or {}).items()},
-            free_text=s.free_text, prompt=s.prompt,
-            minimum=s.minimum, maximum=s.maximum,
-            min_length=s.min_length, max_length=s.max_length,
-            inheritable=s.inheritable)
-            for s in spec.slots]
-        specs.append(IntentSpec(
-            name=spec.name, description=spec.description,
-            display_name=spec.display_name,
-            examples=list(spec.examples),
-            keywords=list(spec.keywords),
-            patterns=list(spec.patterns), slots=slots,
-            risk=spec.risk, tool=spec.tool,
-            rule_fast_path=spec.rule_fast_path, group=spec.group,
-            metadata=copy.deepcopy(dict(spec.metadata))))
-    return Taxonomy(
-        specs, name=taxonomy.name, version=taxonomy.version)
+    """Mutable copy of a (possibly frozen) taxonomy via the
+    to_dict/from_dict round-trip: generic over dataclass fields
+    so a newly added SlotSpec field can never be silently
+    dropped by a hand-written field list again
+    (requires_any_of, 2026-12-25)."""
+    thawed = Taxonomy.from_dict(taxonomy.to_dict())
+    # to_dict is slim export (drops internal metadata); internal
+    # copy must be lossless, restore metadata verbatim.
+    for spec in thawed.all():
+        orig = taxonomy.get(spec.name)
+        if orig is not None:
+            spec.metadata = copy.deepcopy(dict(orig.metadata))
+    return thawed
 
 
 @dataclass(frozen=True)
@@ -189,10 +190,9 @@ class NamespaceSnapshot:
     ``taxonomy`` is the merged, frozen registry requests are
     served from; ``base_taxonomy`` is the pre-merge schema kept
     so the next reload can re-merge cleanly (base -> enrich ->
-    feedback) instead of stacking merges. ``context`` / ``queue``
-    / ``residual`` are the per-snapshot handlers bound to
-    ``taxonomy`` (attached by the Engine, which owns their
-    construction knobs); they are stateless across requests.
+    feedback) instead of stacking merges. ``context`` is the
+    handler bound to ``taxonomy`` (attached by the Engine, which
+    owns its construction knobs); it is stateless across requests.
     """
 
     namespace: str
@@ -200,7 +200,6 @@ class NamespaceSnapshot:
     schema_hash: str
     taxonomy: Taxonomy
     base_taxonomy: Taxonomy
-    groups: tuple[IntentGroup, ...] = ()
     # intent name -> compiled intent patterns (validation + warm
     # cache; the rule recognizer keeps its own index keyed on the
     # taxonomy identity, which is stable for the snapshot's life).
@@ -208,18 +207,22 @@ class NamespaceSnapshot:
         default_factory=dict)
     enrich_artifacts: Mapping[str, Mapping[str, Any]] = field(
         default_factory=dict)
+    # intent name -> enrich cache fingerprint the artifact above
+    # was built under. Bound to the snapshot, never engine-global:
+    # rollback reinstalls the target's fingerprints with its
+    # artifacts, so a later reload can never pair one version's
+    # description with another version's examples.
+    enrich_keys: Mapping[str, str] = field(default_factory=dict)
     # intent name -> raw tool schema as registered (cache-key
     # input for the next reload; None for taxonomy-sourced spaces).
     tool_schemas: Mapping[str, Any] = field(default_factory=dict)
     feedback_examples: Mapping[str, tuple[str, ...]] = field(
         default_factory=dict)
     context: Any = None
-    queue: Any = None
-    residual: Any = None
     created_at: float = field(default_factory=time.time)
     # Intents added by the reload that installed this snapshot
     # (empty on initial load): uncalibrated new tools must not
-    # direct_hit until they have calibration evidence (P0).
+    # direct_hit until they have calibration evidence.
     new_intents: tuple[str, ...] = ()
 
     @property
@@ -245,7 +248,6 @@ class NamespaceSnapshot:
             "new_intents": list(self.new_intents),
             "schema_hash": self.schema_hash,
             "intents": len(self.taxonomy),
-            "groups": len(self.groups),
             "feedback_examples": sum(
                 len(v) for v in self.feedback_examples.values()),
         }
@@ -259,6 +261,9 @@ def build_snapshot(
     *,
     tool_schemas: Optional[Mapping[str, Any]] = None,
     feedback_examples: Optional[Mapping[str, Any]] = None,
+    enrich_keys: Optional[Mapping[str, str]] = None,
+    enrich_artifacts: Optional[Mapping[str, Any]] = None,
+    new_intents: tuple[str, ...] = (),
 ) -> NamespaceSnapshot:
     """Validate + freeze a merged candidate into a snapshot.
 
@@ -266,7 +271,7 @@ def build_snapshot(
     published until this returns, so a bad candidate can never
     disturb the live snapshot. Validation: full taxonomy
     re-registration (types, duplicates, regex safety via
-    Taxonomy.register), pattern compilation, group resolution.
+    Taxonomy.register) and pattern compilation.
     """
     try:
         # Re-register every spec into a fresh taxonomy: the same
@@ -283,15 +288,22 @@ def build_snapshot(
             for slot in spec.slots:
                 if slot.pattern:
                     re.compile(slot.pattern)
-        groups = tuple(resolve_groups(checked))
     except Exception as exc:
         raise ReloadError(
             f"candidate registry for namespace {namespace!r} "
             f"failed validation: {type(exc).__name__}: {exc}") from exc
     frozen = _freeze_taxonomy(checked)
+    # Artifacts must describe the enrich layer only, never the
+    # feedback-merged taxonomy: extracting here would bake
+    # feedback examples into the enrich cache and make feedback
+    # withdrawal ineffective. Caller passes pre-feedback artifacts.
+    if enrich_artifacts is None:
+        enrich_artifacts = {
+            spec.name: extract_enrich_artifact(spec)
+            for spec in checked.all()}
     artifacts = {
-        spec.name: MappingProxyType(extract_enrich_artifact(spec))
-        for spec in checked.all()}
+        name: MappingProxyType(copy.deepcopy(dict(artifact)))
+        for name, artifact in enrich_artifacts.items()}
     feedback = {
         name: tuple(examples)
         for name, examples in (feedback_examples or {}).items()}
@@ -301,10 +313,11 @@ def build_snapshot(
         schema_hash=schema_hash(frozen),
         taxonomy=frozen,
         base_taxonomy=_freeze_taxonomy(base_taxonomy),
-        groups=groups,
         compiled_patterns=MappingProxyType(compiled),
         enrich_artifacts=MappingProxyType(artifacts),
+        enrich_keys=MappingProxyType(dict(enrich_keys or {})),
         tool_schemas=MappingProxyType(
             copy.deepcopy(dict(tool_schemas or {}))),
         feedback_examples=MappingProxyType(feedback),
+        new_intents=tuple(new_intents),
     )

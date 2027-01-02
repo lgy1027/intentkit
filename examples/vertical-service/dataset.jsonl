@@ -64,12 +64,12 @@
 {"text": "确认", "intent": "change_address", "action": "execute", "state": {"v": 1, "context": {"pending_confirm": {"intent": "change_address", "slots": {"order_id": "AB123456", "new_address": "北京市海淀区中关村大街1号"}}}}}
 {"text": "算了", "intent": null, "action": "fallback", "state": {"v": 1, "context": {"pending_confirm": {"intent": "apply_refund", "slots": {"order_id": "AB123456"}}}}}
 {"text": "不要", "intent": null, "action": "fallback", "state": {"v": 1, "context": {"pending_confirm": {"intent": "cancel_order", "slots": {"order_id": "CD789012"}}}}}
-{"text": "AB123456", "intent": "query_order", "slots": {"order_id": "AB123456"}, "state": {"v": 1, "context": {"active_intent": "query_order", "slots": {}, "awaiting_slot": "order_id", "attempts": 0}}}
-{"text": "北京市海淀区中关村大街1号", "intent": "change_address", "state": {"v": 1, "context": {"active_intent": "change_address", "slots": {"order_id": "AB123456"}, "awaiting_slot": "new_address", "attempts": 0}}}
-{"text": "算了", "intent": null, "action": "fallback", "state": {"v": 1, "context": {"active_intent": "apply_refund", "slots": {}, "awaiting_slot": "order_id", "attempts": 0}}}
-{"text": "我要转人工", "intent": "transfer_human", "state": {"v": 1, "context": {"active_intent": "query_order", "slots": {}, "awaiting_slot": "order_id", "attempts": 0}}}
-{"text": "CD789012", "intent": "apply_refund", "slots": {"order_id": "CD789012"}, "state": {"v": 1, "context": {"active_intent": "apply_refund", "slots": {}, "awaiting_slot": "order_id", "attempts": 0}}}
-{"text": "上海科技有限公司", "intent": "request_invoice", "state": {"v": 1, "context": {"active_intent": "request_invoice", "slots": {"order_id": "AB123456"}, "awaiting_slot": "invoice_title", "attempts": 0}}}
+{"text": "AB123456", "intent": "query_order", "slots": {"order_id": "AB123456"}, "state": {"v": 1, "context": {"clarify_kind": "slot_fill", "active_intent": "query_order", "slots": {}, "awaiting_slot": "order_id", "attempts": 0}}}
+{"text": "北京市海淀区中关村大街1号", "intent": "change_address", "state": {"v": 1, "context": {"clarify_kind": "slot_fill", "active_intent": "change_address", "slots": {"order_id": "AB123456"}, "awaiting_slot": "new_address", "attempts": 0}}}
+{"text": "算了", "intent": null, "action": "fallback", "state": {"v": 1, "context": {"clarify_kind": "slot_fill", "active_intent": "apply_refund", "slots": {}, "awaiting_slot": "order_id", "attempts": 0}}}
+{"text": "我要转人工", "intent": "transfer_human", "state": {"v": 1, "context": {"clarify_kind": "slot_fill", "active_intent": "query_order", "slots": {}, "awaiting_slot": "order_id", "attempts": 0}}}
+{"text": "CD789012", "intent": "apply_refund", "slots": {"order_id": "CD789012"}, "state": {"v": 1, "context": {"clarify_kind": "slot_fill", "active_intent": "apply_refund", "slots": {}, "awaiting_slot": "order_id", "attempts": 0}}}
+{"text": "上海科技有限公司", "intent": "request_invoice", "state": {"v": 1, "context": {"clarify_kind": "slot_fill", "active_intent": "request_invoice", "slots": {"order_id": "AB123456"}, "awaiting_slot": "invoice_title", "attempts": 0}}}
 {"text": "您好，我想问个事", "intent": "greeting"}
 {"text": "订单 GH111222 发货了吗", "intent": "query_order", "slots": {"order_id": "GH111222"}}
 {"text": "帮我看看订单进度", "intent": "query_order"}
@@ -96,5 +96,5 @@
 {"text": "保修期是多久", "intent": null}
 {"text": "好的", "intent": "cancel_order", "action": "execute", "state": {"v": 1, "context": {"pending_confirm": {"intent": "cancel_order", "slots": {"order_id": "GH111222"}}}}}
 {"text": "不行", "intent": null, "action": "fallback", "state": {"v": 1, "context": {"pending_confirm": {"intent": "change_address", "slots": {"order_id": "GH111222", "new_address": "上海市浦东新区世纪大道100号"}}}}}
-{"text": "GH111222", "intent": "query_logistics", "slots": {"order_id": "GH111222"}, "state": {"v": 1, "context": {"active_intent": "query_logistics", "slots": {}, "awaiting_slot": "order_id", "attempts": 0}}}
-{"text": "上海市浦东新区世纪大道100号", "intent": "change_address", "state": {"v": 1, "context": {"active_intent": "change_address", "slots": {"order_id": "GH111222"}, "awaiting_slot": "new_address", "attempts": 0}}}
+{"text": "GH111222", "intent": "query_logistics", "slots": {"order_id": "GH111222"}, "state": {"v": 1, "context": {"clarify_kind": "slot_fill", "active_intent": "query_logistics", "slots": {}, "awaiting_slot": "order_id", "attempts": 0}}}
+{"text": "上海市浦东新区世纪大道100号", "intent": "change_address", "state": {"v": 1, "context": {"clarify_kind": "slot_fill", "active_intent": "change_address", "slots": {"order_id": "GH111222"}, "awaiting_slot": "new_address", "attempts": 0}}}

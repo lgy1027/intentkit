@@ -1,209 +1,273 @@
-"""Chinese control-language definitions: single source of truth.
+"""Chinese control-language helpers: single source of truth.
 
-Three different jobs used to each keep their own copy of these
-word lists (rule recognizer, residual probe, context layer) and
-the copies drifted (one negation table contained 取消, the other
-did not). Everything language-shaped that more than one layer
-needs lives here, split by *job* so the categories cannot be
-conflated again:
+Keeps only deterministic, domain-independent control phrases:
+- Clause-scoped negation (``is_negated_before``)
+- Explicit confirm / reject / cancel classification (``classify_confirm_reply``)
+- Retrieval-only query denoising (``clean_query``)
 
-- **Semantic negation** （不要/别/不是...): negates the action
-  that follows it inside a clause. Used to stop a keyword hit
-  inside a negated clause from fast-pathing ("我不要退款").
-- **Control stop words** （取消/算了/不办了...): the user is
-  aborting the pending flow itself. These are conversation
-  control, not semantics -- but a control verb in front of an
-  object ("取消退款") still negates that object's intent, so
-  the before-match check below consults both lists while
-  keeping them separately named.
-- **Control escape phrases**: domain-independent lead-ins that
-  signal "not a plain slot value" while a flow is pending
-  （算了/换一个/另外/先帮我...). Deliberately NO business verbs
-  （挂号/开票/冻结...): whether a reply is a new command is
-  decided by probing the taxonomy itself, not by a framework
-  verb table that goes blind outside the validation domains.
-  Hosts may inject their own tuple (ContextHandler
-  ``escape_phrases=``).
-- **Query denoising** (``clean_query``): colloquial affixes
-  stripped ONLY for vector/lexical matching input. Control
-  decisions (confirm gate, consult gate, reference/escape
-  detection) must always read the raw text: denoising strips
-  exactly the interrogative/reference markers those gates
-  look for （可以吗/那个）, so feeding them cleaned text would
-  silently bypass them.
+Control-plane checks always read raw user text; ``clean_query`` is
+strictly for vector/lexical matching input.
 """
 from __future__ import annotations
 
 import re
 from typing import Optional
 
-# Words containing 不/没 that are not negations; stripped before
-# checking so "不错/没问题" never negates what follows.
 PSEUDO_NEGATION_WORDS = (
     "不错", "不过", "不但", "不光", "不止", "不仅", "不管", "不论",
     "不然", "不如", "不妨", "不禁", "不由", "不愧", "不免", "不至于",
     "没关系", "没事", "没错", "没问题", "没什么", "没准",
 )
 
-# Semantic negation markers (negate the following action).
+# Mask only the internal negator of an A-not-A question. Keep offsets
+# stable so nearby genuine negation still applies to the right mention.
+_POLAR_QUESTION = re.compile(r"有没有|能不能|可不可以|是不是")
+
+
+def _question_scope(prefix: str) -> str:
+    return _POLAR_QUESTION.sub(lambda m: "·" * len(m[0]), prefix)
+
+
 SEMANTIC_NEGATION_RE = re.compile(
     r"(不要|不想|不用|不许|不准|别再|别|勿|禁止|不|没)")
-
-# Control stop verbs that take an object: abort the named
-# thing. Kept apart from semantic negation -- 取消 is an
-# instruction to stop, not a truth-value flip -- but consulted
-# by the before-match check because "取消退款" must not claim
-# 退款. Pure flow-abort phrases （算了/不办了） are deliberately
-# absent: "算了发消息吧" abandons the old flow and STARTS
-# 发消息， it does not negate it.
 CONTROL_STOP_RE = re.compile(r"(取消|撤销|停止)")
-
 _CLAUSE_SPLIT = re.compile(r"[，。；;！？!?、\n]")
 
+CONTROL_CANCEL_PHRASES = frozenset({
+    "算了", "算了吧", "取消", "不用了", "不要了", "没事了", "不听了", "不查了", "不办了",
+})
 
-def is_negated_before(text: str, match_start: int) -> bool:
-    """True if a negation/control-stop marker appears shortly
-    before the match, within the same clause (so "不是要退款，
-    是查订单" negates 退款 but not 订单）. The single definition
-    shared by the rule recognizer and the residual probe."""
+_EXPLICIT_CONFIRM_WORDS = frozenset({
+    "确认", "确定", "是的", "对", "对的", "好啊", "好的", "可以", "行",
+    "嗯", "恩", "没问题", "同意", "执行", "继续", "就这个", "yes", "ok", "okay", "confirm",
+})
+_EXPLICIT_REJECT_WORDS = frozenset({
+    "不", "不要", "不用", "不行", "不对", "不是", "拒绝", "别", "停止", "no", "cancel",
+})
+_INTERROGATIVE_RE = re.compile(r"([吗呢么？?]|是不是|行不行|好不好|可不可以)")
+_NEGATIVE_CONFIRM_RE = re.compile(r"(不要|别|不|勿)\s*(确认|执行|继续|提交)")
+# Negation/reject markers anywhere in a confirm reply veto a
+# confirm reading, whatever the word order: "确定不要" /
+# "确认错了" / "是的不要" start with a confirm word but mean
+# no. Scanned before the confirm-prefix match (P0: high-risk
+# confirm must never execute on a negated reply).
+_REJECT_MARKER_RE = re.compile(r"(不要|不用|(?<!特)(?<!分)别|错了|不对|不是|不行|拒绝)")
+_STRIP_PUNCT = " \t\r\n，,。！？!?~～·…:：;；"
+
+
+def is_negated_before(text: str, match_start: int, *, tight: bool = False) -> bool:
+    """True if a negation/control-stop marker precedes ``match_start`` in the same clause.
+
+    ``tight`` is for slot mentions: only a semantic negation ending
+    within two characters of the mention binds it ("不要去北京",
+    "不要查AB123"). Control-stop verbs （取消/撤销/停止） are the
+    action itself, not a negation of their object ("取消订单AB123"
+    must still bind order_id), and a distant negation belongs to
+    another phrase ("不想要了帮我退掉CD998877", "不对不对是去深圳").
+    """
     clause_start = 0
     for m in _CLAUSE_SPLIT.finditer(text, 0, match_start):
         clause_start = m.end()
-    prefix = text[clause_start:match_start][-8:]
+    prefix = _question_scope(text[clause_start:match_start])[-8:]
     for word in PSEUDO_NEGATION_WORDS:
         prefix = prefix.replace(word, "")
-    return bool(SEMANTIC_NEGATION_RE.search(prefix)
-                or CONTROL_STOP_RE.search(prefix))
+    if tight:
+        return any(
+            len(prefix) - m.end() <= 2
+            for m in SEMANTIC_NEGATION_RE.finditer(prefix)
+        )
+    return bool(SEMANTIC_NEGATION_RE.search(prefix) or CONTROL_STOP_RE.search(prefix))
 
 
-# Whole-reply cancel phrases (control plane): a reply that IS one
-# of these (modulo punctuation/trailing particles) cancels the
-# pending flow. Substring matching is deliberately not used by
-# the caller, so a song called 《算了》 stays a value.
-CONTROL_CANCEL_PHRASES = (
-    "算了", "取消", "不用了", "不要了", "没事了", "不听了", "不查了",
-    "不办了")
-
-# Strong-cancel pattern: preempts heuristic slot filling entirely
-# and goes to adjudication / conservative cancel (blind d03:
-# 算了别登记了，他改期了 was swallowed as a visitor_name fill).
-STRONG_CANCEL_RE = re.compile(
-    r"(算了|不用[^，。；;]{0,6}了|别[^，。；;]{0,8}了|取消|"
-    r"不要了|不用了|先别|别再)")
-
-# Negation/cancel lead-ins that may precede a change or a new
-# command ("算了换成牛肉面" / "别重启了，先看日志"). Position-
-# anchored control shape, built from the two lists above plus
-# the 先别/先不 lead forms.
-NEGATION_LEAD_RE = re.compile(
-    r"^\s*(等一下|等等|等下|先等一下|先等等)?[，,]?\s*"
-    r"(算了|先别|别|先不|不用了|不要了|不用|不要|不[^，。；;]{1,6}了|"
-    r"取消吧|取消|先停下|停下)")
-
-# Domain-independent escape / request lead-ins: while collecting
-# slots, a reply carrying one of these is not a plain value.
-# 15 phrases, no business verbs -- new-command recognition is
-# the taxonomy probe's job (ContextHandler._new_action_signal).
-CONTROL_ESCAPE_PHRASES = (
-    "算了", "取消", "不用了", "不要了", "没事了", "换一个",
-    "先帮我", "帮我", "我想", "我要", "另外", "先别",
-    "停一下", "等一下", "顺便",
-)
-
-# Pure negation command (2026-12-21): the whole utterance only
-# negates an action ("不用调音量啦，现在的声音听着刚刚好") and
-# carries no replacement command. The negation suppresses the
-# negated intent in the rule layer, but a sibling intent sharing
-# the noun （查音量状态） could still score on the clean tail and
-# execute -- the engine's fallthrough guard uses this shape check
-# to land such turns on unknown instead. A replacement/alternative
-# marker anywhere after the negation ("不用A，改成B" / "别重启了，
-# 先看日志" / "不是退款，是查订单") disqualifies: that is a real
-# new command and must recognize normally. Idioms where the
-# negation word is not negating an action （别忘了/不用谢/不要紧）
-# are excluded up front.
-_PURE_NEGATION_RE = re.compile(
-    r"^\s*(我|你|请|麻烦你|麻烦)?\s*"
-    r"(不用|不要|无需|无须|不许|不准|别再|别|禁止|勿)"
-    r"(?P<rest>.+)$")
-_NEGATION_IDIOM_RE = re.compile(
-    r"^\s*(我|你|请|麻烦你|麻烦)?\s*"
-    r"(别忘了|别忘记|别担心|别客气|不用谢|不要紧|别紧张|别着急)")
-_ALTERNATIVE_MARKER_RE = re.compile(
-    r"(改成|换成|换一个|而是|[，,]是|帮我|我要|我想|给我|"
-    r"先(看|查|听|放|播|开|关|调|发|订|买|处理|确认))")
+# Unified negation scope: one mechanism for
+# every slot type. A negation governs coordinated mentions in its
+# clause ("不要明天和后天" negates both dates, not just enum
+# choices) until a reassertion marker re-opens it
+# ("不要经济舱要商务舱", "不是明天是后天"). A reassertion that
+# itself sits right after the negation is part of the negated
+# phrase, not a re-opening ("不要换成商务舱", "不是要再加两个人"
+# stay negated).
+_NEG_SCOPE_RE = re.compile(
+    r"(不要|不想|不用|不许|不准|别再|别|勿|禁止|不是|不|没)")
+_REASSERT_RE = re.compile(
+    r"(改成|换成|改为|换到|纠正|更正|就要|要|选|是)")
+_REPLACE_MARKERS = ("改成", "换成", "改为", "换到")
+_NEGATED_MARKER_RE = re.compile(
+    r"(不要|不想|不用|别再|别|勿|禁止|不是|不|没)\s*$")
 
 
-def pure_negation_span(text: str) -> Optional[str]:
-    """The negated clause of a pure negation command, or None.
+def _negation_matches(prefix: str):
+    """Real negation matches in a clause prefix, skipping pseudo
+    negations （不错/没问题） and 别 inside 特别/分别."""
+    for m in _NEG_SCOPE_RE.finditer(prefix):
+        rest = prefix[m.start():]
+        if any(rest.startswith(w) for w in PSEUDO_NEGATION_WORDS):
+            continue
+        if m.group(0) == "别" and m.start() > 0 \
+                and prefix[m.start() - 1] in "特分":
+            continue
+        yield m
 
-    Returns the text after the negation marker up to the first
-    clause boundary (where the negated action's keywords live),
-    so callers can check whether some *other* intent was the one
-    being negated. None when the utterance is not a pure negation
-    command or carries a replacement command."""
-    text = (text or "").strip()
-    if not text or _NEGATION_IDIOM_RE.match(text):
+
+def replacement_marker_negated(text: str, marker_start: int) -> bool:
+    """True when a 改成/换成 marker is itself negated
+    ("不要改成5个人"): the replacement must not trigger."""
+    return bool(_NEGATED_MARKER_RE.search(text[max(0, marker_start - 4):marker_start]))
+
+
+def negation_scopes_mention(
+    text: str, idx: int, *, wide: bool = False
+) -> bool:
+    """True if the mention at ``idx`` is under negation scope.
+
+    ``wide`` is for boolean switch words ("不要把灯打开" negates
+    打开 across the object phrase); slot mentions use tight
+    proximity plus coordinated scope. Control-stop verbs
+    （取消/撤销） are the action, not a negation of their object.
+    """
+    text = text or ""
+    # Replacement target right after a marker is asserted, unless
+    # the marker itself is negated.
+    for marker in _REPLACE_MARKERS:
+        if text[max(0, idx - len(marker)):idx] == marker:
+            return replacement_marker_negated(text, idx - len(marker))
+    clause_start = 0
+    for m in _CLAUSE_SPLIT.finditer(text, 0, idx):
+        clause_start = m.end()
+    prefix = _question_scope(text[clause_start:idx])
+    negs = list(_negation_matches(prefix))
+    if negs:
+        between = prefix[negs[-1].end():]
+        # Valid reassertion: a marker after at least the first
+        # coordinated item ("不要经济舱要商务舱"). A marker at
+        # position 0 belongs to the negated phrase itself.
+        for rm in _REASSERT_RE.finditer(between):
+            if rm.start() > 0:
+                return False
+        if re.search(r"(和|或|及|、)", between) or len(between) <= 2:
+            return True
+    return is_negated_before(text, idx, tight=not wide)
+
+
+def is_cancel(text: str) -> bool:
+    """True when the whole reply is a pure cancellation phrase."""
+    cleaned = (text or "").strip().strip(_STRIP_PUNCT).lower()
+    return cleaned in CONTROL_CANCEL_PHRASES
+
+
+# Weak affirmations: acknowledgement noises, not an explicit yes.
+# Low-risk flows may accept them; high-risk confirm (strict) must
+# re-ask -- locked eval: "嗯" confirming high-risk was the single
+# biggest mis-execution slice (5/510).
+WEAK_AFFIRM_WORDS = frozenset({"嗯", "恩", "嗯嗯", "恩恩", "好"})
+
+
+def classify_confirm_reply(text: str, *, strict: bool = True) -> Optional[str]:
+    """Classify a reply to a confirmation prompt: 'confirm' | 'reject' | 'cancel' | None.
+
+    When ``strict=True`` (used for high-risk confirmations), interrogatives
+    ('确认吗？') and weak affirmations ('嗯'/'好') are rejected so an
+    acknowledgement noise does not execute irreversible actions;
+    the caller re-asks and keeps the pending state.
+    """
+    raw = (text or "").strip()
+    if not raw:
         return None
-    match = _PURE_NEGATION_RE.match(text)
-    if not match:
+    if is_cancel(raw) or (len(raw) <= 8 and raw.strip(_STRIP_PUNCT).endswith(("算了", "不要了", "不用了"))):
+        return "cancel"
+    if _NEGATIVE_CONFIRM_RE.search(raw) or _REJECT_MARKER_RE.search(raw):
+        return "reject"
+    if _INTERROGATIVE_RE.search(raw):
         return None
-    rest = match.group("rest")
-    if _ALTERNATIVE_MARKER_RE.search(rest):
+    if CONTROL_STOP_RE.search(raw):
+        return "reject"
+    norm = raw.strip(_STRIP_PUNCT).lower()
+    if norm in _EXPLICIT_REJECT_WORDS:
+        return "reject"
+    if strict and norm in WEAK_AFFIRM_WORDS:
         return None
-    return _CLAUSE_SPLIT.split(rest, maxsplit=1)[0]
-
-
-# Request lead-ins, the subset of the escape phrases that ask
-# for something new rather than aborting/switching topic.
-# Strong-cancel handling counts these as a following command
-# while ignoring the abort words themselves.
-REQUEST_LEAD_PHRASES = ("先帮我", "帮我", "我想", "我要")
-
-# ------------------------------------------------------ query denoising
-# Colloquial filler stripped before embedding/SetFit encoding
-# ONLY (see module docstring: never feed cleaned text to a
-# control decision). Greetings / politeness shells carry no
-# intent signal and pull the query vector toward generic seeds.
-# Only affixes are stripped, iteratively, and only while a real
-# remainder stays.
-_QUERY_PREFIXES = (
-    "你好你好", "您好您好", "你好呀", "你好啊", "您好", "你好",
-    "请问一下", "请问下", "请问", "麻烦帮我看看", "麻烦帮我看一下", "麻烦你帮我", "麻烦帮我",
-    "麻烦你", "麻烦", "帮我看看", "帮我看一下", "帮我查一下",
-    "帮我查查", "帮我", "我想问一下", "我想问下", "问一下",
-    "那个", "就是", "嗯", "啊", "诶", "哎",
-)
-_QUERY_SUFFIXES = (
-    "谢谢你", "谢谢", "麻烦了", "可以吗", "行吗", "好吗",
-    "好不好", "行不行", "吧", "啊", "呀", "呢", "哦", "哈",
-)
-_AFFIX_SEP = " ，,。！？!?、~～·…:：;；"
+    if norm in _EXPLICIT_CONFIRM_WORDS or any(
+        norm.startswith(w) and len(norm) <= len(w) + 4
+        for w in ("确认", "确定", "好的确认", "是的")
+    ):
+        return "confirm"
+    if not strict and norm == "好":
+        return "confirm"
+    return None
 
 
 def clean_query(text: str) -> str:
-    """Strip colloquial prefix/suffix filler for vector/lexical
-    matching input. Returns the original text when stripping
-    would leave fewer than 2 meaningful characters.
+    """Retrieval-only normalization: whitespace/punctuation only.
 
-    Matching input only: control-plane decisions (confirm /
-    consult / reference / escape) must read the raw text."""
-    cleaned = (text or "").strip()
-    changed = True
-    while changed and len(cleaned) > 2:
-        changed = False
-        for prefix in _QUERY_PREFIXES:
-            if cleaned.startswith(prefix):
-                rest = cleaned[len(prefix):].strip(_AFFIX_SEP)
-                if len(rest) >= 2:
-                    cleaned, changed = rest, True
-                break
-        if changed:
+    Colloquial affix stripping was removed in the language-layer
+    shrink: prefix/suffix word lists are open-world language rules
+    that drift per scenario. Semantic/lexical retrievers handle
+    politeness affixes themselves; control decisions read raw text.
+    """
+    cleaned = re.sub(r"\s+", " ", (text or "").strip())
+    return cleaned.strip(" ，,。！？!?、~～·…:：;；") or cleaned
+
+
+# Relative-quantity delta: "再加两个人" / "多加2个" / "减少三人" /
+# "少两个人". This is a delta against a baseline, never an
+# absolute value -- binding the delta number itself as the slot
+# value was a locked-eval mis-execution slice. "加到5个" is an
+# absolute target, not a delta, and is excluded.
+_RELATIVE_DELTA_RE = re.compile(
+    r"(再加|多加|加上|增加|(?<!参)加|(?<![最至])多|再来|添)"
+    r"(?!到)\s*(\d+(?:\.\d+)?[万亿]?|[零〇一二两三四五六七八九十百千万亿点]+)"
+    r"|(减少|减去|少了|(?<![最至])少|减)"
+    r"(?!到)\s*(\d+(?:\.\d+)?[万亿]?|[零〇一二两三四五六七八九十百千万亿点]+)"
+)
+# Comparison contexts are bounds, not deltas: "至少/最多/最少/至多/
+# 不少于/不多于/超过/少于 N" and "N 以上/以下" state a limit the
+# absolute value must satisfy; resolving them against a baseline
+# (至少5人 -> base-5) corrupts the slot. The lookbehinds above
+# cover 最/至 directly before 多/少; the scan below skips any
+# remaining match whose number is bound by a comparison suffix.
+_COMPARISON_SUFFIX_RE = re.compile(r"\s*(以上|以下|以内|以外|起)")
+_MAX_DELTA = 1e15
+
+
+def parse_relative_delta(text: str) -> Optional[tuple[float, str]]:
+    """(signed_delta, raw_fragment) or None.
+
+    Negated deltas do not count ("不是再加两个人" is not +2);
+    multiple deltas net out ("再加两个人，减一个人" is +1, not
+    the first delta alone); a correction supersedes earlier
+    deltas ("再加两个人改成再加三个人" is +3). Callers resolve
+    against a ledger baseline and clarify when there is none --
+    the delta must never be bound as an absolute slot value."""
+    from .normalize import parse_chinese_number
+
+    text = text or ""
+    deltas: list[tuple[float, str, int]] = []
+    for m in _RELATIVE_DELTA_RE.finditer(text):
+        if _COMPARISON_SUFFIX_RE.match(text, m.end()):
             continue
-        for suffix in _QUERY_SUFFIXES:
-            if cleaned.endswith(suffix):
-                rest = cleaned[:-len(suffix)].strip(_AFFIX_SEP)
-                if len(rest) >= 2:
-                    cleaned, changed = rest, True
+        if negation_scopes_mention(text, m.start()):
+            continue
+        if m.group(2) is not None:
+            sign, num = 1.0, m.group(2)
+        else:
+            sign, num = -1.0, m.group(4)
+        value = parse_chinese_number(num)
+        if value is None or value == 0 or abs(value) > _MAX_DELTA:
+            continue
+        deltas.append((sign * value, m.group(0), m.start()))
+    if not deltas:
+        return None
+    # Correction: a replacement marker紧随 before a later delta
+    # supersedes everything before it.
+    for i in range(1, len(deltas)):
+        start = deltas[i][2]
+        for marker in _REPLACE_MARKERS:
+            if text[max(0, start - len(marker)):start] == marker \
+                    and not replacement_marker_negated(
+                        text, start - len(marker)):
+                deltas = deltas[i:]
                 break
-    return cleaned or (text or "")
+    net = sum(d for d, _f, _s in deltas)
+    if abs(net) > _MAX_DELTA:
+        return None
+    return net, "+".join(f for _d, f, _s in deltas)

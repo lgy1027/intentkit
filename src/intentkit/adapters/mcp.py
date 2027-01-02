@@ -29,9 +29,12 @@ The key is read from the environment of the server process, which the MCP
 client config controls; it never passes through tool arguments.
 
 SECURITY: ``state`` arrives as a tool argument filled by the host model,
-i.e. untrusted. Set INTENTKIT_STATE_SECRET in the server environment so
-next_state is HMAC-signed and forged state is discarded. Production
-deployments MUST set it.
+i.e. untrusted, so the server refuses to start without a real state
+secret (Engine(state_secret=...) or INTENTKIT_STATE_SECRET; known
+placeholder values count as no secret). ``allow_unsigned_state=True``
+overrides for local dev only and warns. When the secret comes from
+the environment it is installed on the passed engine (see
+adapters/_state_secret.py).
 """
 from __future__ import annotations
 
@@ -39,15 +42,18 @@ import argparse
 import json
 import os
 import sys
-import warnings
 import urllib.request
 from typing import Any, Optional, TextIO
 
+from .._http import CHAT_MAX_RESPONSE_BYTES, read_limited
 from ..engine import Engine
 from ..recognizers import LLMRecognizer
 from ..taxonomy import Taxonomy
+from ._json_depth import text_depth_exceeded, value_depth_exceeded
+from ._state_secret import ensure_adapter_secret
 
 PROTOCOL_VERSION = "2024-11-05"
+DEFAULT_MAX_LINE_CHARS = 1024 * 1024
 
 TOOLS = [
     {
@@ -56,10 +62,11 @@ TOOLS = [
             "Recognize the intent of a user utterance against the configured "
             "taxonomy. Returns intent (null = unknown/out of scope), slots, "
             "confidence, and an action: execute / clarify / confirm / "
-            "fallback / human. When action is clarify, ask clarify_question "
+            "fallback / human / escalate. When action is clarify, ask clarify_question "
             "verbatim and pass next_state back as `state` on the next turn. "
-            "Always persist next_state per conversation and return it "
-            "unchanged on the following call."
+            "When action is escalate, hand off to a slow-path planner using "
+            "Top-K `candidates`. Always persist next_state per conversation and "
+            "return it unchanged on the following call."
         ),
         "inputSchema": {
             "type": "object",
@@ -93,29 +100,45 @@ TOOLS = [
 class MCPServer:
     """Transport-agnostic MCP request handler around one Engine."""
 
-    def __init__(self, engine: Engine, name: str = "intentkit", version: str = "0.6.6"):
-        if not engine.state_secret_set:
-            secret = os.environ.get("INTENTKIT_STATE_SECRET", "")
-            if secret:
-                engine.set_state_secret(secret)
-            else:
-                warnings.warn(
-                    "intentkit MCP adapter serving WITHOUT a state "
-                    "secret: model-supplied state is trusted as-is "
-                    "and can be forged. Set INTENTKIT_STATE_SECRET "
-                    "(long random value) in production.",
-                    UserWarning, stacklevel=2)
+    def __init__(self, engine: Engine, name: str = "intentkit",
+                 version: str = "0.7.0", *,
+                 allow_unsigned_state: bool = False):
+        ensure_adapter_secret(
+            engine, allow_unsigned_state=allow_unsigned_state,
+            adapter="MCP")
         self.engine = engine
         self.name = name
         self.version = version
 
-    def handle(self, message: dict) -> Optional[dict]:
-        """Handle one JSON-RPC message; None means notification, no reply."""
-        method = message.get("method", "")
+    def handle(self, message: Any) -> Optional[dict]:
+        """Handle one JSON-RPC message; None means notification, no reply.
+
+        Malformed messages (non-dict, non-str method, non-dict
+        params, bool id) get a -32600 error when they carry a
+        usable id and are dropped otherwise -- a bad line must
+        never kill the stdio loop."""
+        if not isinstance(message, dict):
+            return None
         msg_id = message.get("id")
+        if isinstance(msg_id, bool) or not isinstance(
+                msg_id, (str, int, float, type(None))):
+            return None
+        if value_depth_exceeded(message):
+            if msg_id is None:
+                return None
+            return self._error(msg_id, -32600, "message nested too deeply")
+        method = message.get("method", "")
+        if not isinstance(method, str):
+            if msg_id is None:
+                return None
+            return self._error(msg_id, -32600, "invalid request")
         if msg_id is None or method.startswith("notifications/"):
             return None
-        params = message.get("params") or {}
+        params = message.get("params")
+        if params is None:
+            params = {}
+        if not isinstance(params, dict):
+            return self._error(msg_id, -32600, "invalid params")
         try:
             if method == "initialize":
                 result = {
@@ -136,19 +159,33 @@ class MCPServer:
                 "content": [{"type": "text", "text": str(exc)}],
                 "isError": True,
             }
+        except Exception:
+            # Engine/internal failure: generic error, no internal
+            # exception text leaked to the client, loop survives.
+            return self._error(msg_id, -32603, "internal error")
         return {"jsonrpc": "2.0", "id": msg_id, "result": result}
 
     def _call_tool(self, params: dict) -> dict:
         name = params.get("name")
-        args = params.get("arguments") or {}
+        args = params.get("arguments")
+        if args is None:
+            args = {}
+        if not isinstance(args, dict):
+            raise _ToolError("arguments must be an object")
+        if not isinstance(name, str):
+            raise _ToolError("tool name must be a string")
         if name == "recognize":
             text = args.get("text")
             if not isinstance(text, str) or not text.strip():
                 raise _ToolError("recognize requires a non-empty `text` string")
+            history = args.get("history")
+            state = args.get("state")
+            if history is not None and not isinstance(history, list):
+                raise _ToolError("history must be an array")
+            if state is not None and not isinstance(state, dict):
+                raise _ToolError("state must be an object")
             payload = self.engine.recognize(
-                text,
-                history=args.get("history"),
-                state=args.get("state"),
+                text, history=history, state=state,
             ).to_dict()
         elif name == "list_intents":
             payload = self.engine.taxonomy.to_dict()
@@ -175,17 +212,76 @@ class _ToolError(Exception):
     pass
 
 
-def serve_stdio(server: MCPServer, stdin: TextIO, stdout: TextIO) -> None:
-    """Newline-delimited JSON-RPC loop. Logs must never go to stdout."""
-    for line in stdin:
-        line = line.strip()
+def _read_bounded_line(
+    stdin: TextIO, max_line_chars: Optional[int],
+) -> tuple[Optional[str], bool]:
+    """(line, too_large); line None at EOF.
+
+    Reads with an explicit size so one unbounded line cannot
+    exhaust memory before any check runs. An oversized line is
+    drained in bounded chunks to its newline (never parsed --
+    silent truncation would corrupt the JSON), and the caller
+    answers with an explicit error instead."""
+    if max_line_chars is None:
+        line = stdin.readline()
+        return (line, False) if line else (None, False)
+    chunk = stdin.readline(max_line_chars + 2)
+    if not chunk:
+        return None, False
+    content_len = len(chunk) - (1 if chunk.endswith("\n") else 0)
+    if content_len <= max_line_chars:
+        return chunk, False
+    # Over the cap: drain the rest of this line in bounded reads.
+    while not chunk.endswith("\n"):
+        chunk = stdin.readline(max_line_chars + 2)
+        if not chunk:
+            break
+    return None, True
+
+
+def serve_stdio(
+    server: MCPServer, stdin: TextIO, stdout: TextIO,
+    max_line_chars: Optional[int] = DEFAULT_MAX_LINE_CHARS,
+) -> None:
+    """Newline-delimited JSON-RPC loop. Logs must never go to stdout.
+
+    ``max_line_chars`` caps one request line (default 1 Mi chars,
+    matching the WSGI body cap); an oversized line gets a
+    -32600 error with id null and the loop continues with the
+    next line. Pass a larger value for hosts with legitimately
+    huge tool schemas, or None to disable (trusted transport
+    only)."""
+    if max_line_chars is not None and int(max_line_chars) < 1:
+        raise ValueError("max_line_chars must be >= 1 or None")
+    while True:
+        raw, too_large = _read_bounded_line(stdin, max_line_chars)
+        if too_large:
+            stdout.write(json.dumps(
+                MCPServer._error(
+                    None, -32600,
+                    f"request line exceeds {max_line_chars} chars"),
+                ensure_ascii=False) + "\n")
+            stdout.flush()
+            continue
+        if raw is None:
+            return
+        line = raw.strip()
         if not line:
+            continue
+        if text_depth_exceeded(line):
+            stdout.write(json.dumps(
+                MCPServer._error(None, -32600, "message nested too deeply"),
+                ensure_ascii=False) + "\n")
+            stdout.flush()
             continue
         try:
             message = json.loads(line)
-        except json.JSONDecodeError:
+        except (json.JSONDecodeError, RecursionError):
             continue  # not ours to answer; a parse error has no id to echo
-        response = server.handle(message)
+        try:
+            response = server.handle(message)
+        except Exception:
+            continue  # one bad line never kills the loop
         if response is not None:
             stdout.write(json.dumps(response, ensure_ascii=False) + "\n")
             stdout.flush()
@@ -218,7 +314,8 @@ def _llm_recognizer_from_env() -> Optional[LLMRecognizer]:
             },
         )
         with urllib.request.urlopen(request, timeout=60) as response:
-            data = json.loads(response.read())
+            data = json.loads(read_limited(
+                response, CHAT_MAX_RESPONSE_BYTES))
         return data["choices"][0]["message"]["content"]
 
     return LLMRecognizer(chat)
@@ -227,13 +324,17 @@ def _llm_recognizer_from_env() -> Optional[LLMRecognizer]:
 def main(argv: Optional[list[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="intentkit MCP server (stdio)")
     parser.add_argument("--taxonomy", required=True, help="path to intents.json")
+    parser.add_argument("--max-line-chars", type=int,
+                        default=DEFAULT_MAX_LINE_CHARS,
+                        help="cap on one request line (chars)")
     args = parser.parse_args(argv)
     engine = Engine(
         Taxonomy.load(args.taxonomy),
         recognizer=_llm_recognizer_from_env(),
         state_secret=os.environ.get("INTENTKIT_STATE_SECRET") or None,
     )
-    serve_stdio(MCPServer(engine), sys.stdin, sys.stdout)
+    serve_stdio(MCPServer(engine), sys.stdin, sys.stdout,
+                max_line_chars=args.max_line_chars)
     return 0
 
 

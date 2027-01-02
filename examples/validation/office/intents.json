@@ -76,7 +76,7 @@
       ],
       "risk": "high",
       "tool": "send_email",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "send_email",
@@ -365,7 +365,7 @@
       ],
       "risk": "medium",
       "tool": "archive_email",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "archive_email",
@@ -610,7 +610,7 @@
       ],
       "risk": "high",
       "tool": "cancel_calendar_event",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "cancel_calendar_event",
@@ -791,7 +791,7 @@
       ],
       "risk": "medium",
       "tool": "book_meeting_room",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "book_meeting_room",
@@ -1296,7 +1296,7 @@
       ],
       "risk": "low",
       "tool": "create_document",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "create_document",
@@ -1620,7 +1620,7 @@
       ],
       "risk": "low",
       "tool": "summarize_document",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "summarize_document",
@@ -1687,7 +1687,7 @@
       ],
       "risk": "low",
       "tool": "translate_text",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "translate_text",
@@ -1750,7 +1750,7 @@
       ],
       "risk": "low",
       "tool": "query_attendance",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "query_attendance",
@@ -1875,7 +1875,7 @@
       ],
       "risk": "high",
       "tool": "apply_leave",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "apply_leave",
@@ -2283,7 +2283,7 @@
       ],
       "risk": "low",
       "tool": "query_expense_progress",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "query_expense_progress",
@@ -2348,7 +2348,7 @@
       ],
       "risk": "low",
       "tool": "query_payslip",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "query_payslip",
@@ -2445,7 +2445,7 @@
       ],
       "risk": "high",
       "tool": "apply_business_trip",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "apply_business_trip",
@@ -2571,7 +2571,7 @@
       ],
       "risk": "low",
       "tool": "search_contacts",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "search_contacts",
@@ -2645,7 +2645,7 @@
       ],
       "risk": "high",
       "tool": "send_message",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "send_message",
@@ -2719,7 +2719,7 @@
       ],
       "risk": "high",
       "tool": "create_group_chat",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "create_group_chat",
@@ -2793,7 +2793,7 @@
       ],
       "risk": "low",
       "tool": "schedule_reminder",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "schedule_reminder",
@@ -2848,7 +2848,7 @@
       ],
       "risk": "low",
       "tool": "query_announcement",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "query_announcement",
@@ -2923,7 +2923,7 @@
       ],
       "risk": "high",
       "tool": "submit_weekly_report",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "submit_weekly_report",
@@ -3082,7 +3082,7 @@
       ],
       "risk": "high",
       "tool": "reset_password",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "reset_password",
@@ -3167,7 +3167,7 @@
       ],
       "risk": "medium",
       "tool": "apply_access_permission",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "apply_access_permission",

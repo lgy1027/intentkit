@@ -20,13 +20,15 @@ fingerprint and swapped atomically; per-call state never lands on
 Threshold defaults are the Step C bge-small-zh calibration point
 (precision ~0.95档: direct >= 0.80, margin >= 0.05, direct share
 29.9% on the synthetic calibration set; gray floor 0.70 --
-below that the Top-K restriction hurt LLM accuracy more than
-the full-scope prompt cost). Other embedders MUST
+lower scores still provide a bounded ranking for LLM review).
+Other embedders MUST
 recalibrate (examples/calibrate_step_b.py) -- cosine scales differ.
 """
 from __future__ import annotations
 
 import math
+import threading
+import weakref
 from operator import mul
 from typing import Callable, Optional
 
@@ -34,8 +36,12 @@ from ...models import Candidate, RecognitionRequest
 from ...taxonomy import Taxonomy
 from ..base import LOW_CONFIDENCE, StageResult
 from .common import (
-    clean_query, expand_answers, scoped_specs, seed_fingerprint,
-    seed_texts, three_state)
+    clean_query, expand_answers, scoped_specs,
+    seed_fingerprint, seed_texts, three_state)
+
+# Bump when clean_query()/seed_texts() semantics change: part of
+# the index fingerprint context.
+TOKENIZER_VERSION = "embedding-seeds-v1"
 
 EmbedFn = Callable[[list[str]], list[list[float]]]
 
@@ -45,9 +51,22 @@ except Exception:  # pragma: no cover - exercised by absence
     _np = None
 
 
+def _finite_vec(vec) -> tuple:
+    """Fail-closed vector sanitation: any non-finite component
+    makes the whole vector zero (score 0), never NaN-as-1.0."""
+    try:
+        out = tuple(float(v) for v in vec)
+    except (TypeError, ValueError):
+        return ()
+    if not out or not all(math.isfinite(v) for v in out):
+        return tuple(0.0 for _ in out)
+    return out
+
+
 def _normalized(vec) -> tuple:
+    vec = _finite_vec(vec)
     norm = math.sqrt(sum(v * v for v in vec))
-    if norm == 0:
+    if norm == 0 or not math.isfinite(norm):
         return tuple(0.0 for _ in vec)
     return tuple(v / norm for v in vec)
 
@@ -57,22 +76,20 @@ class _Index:
     contiguous float32 matrix (numpy present) or normalized tuples.
     Swapped as ONE reference so concurrent readers never tear."""
 
-    __slots__ = ("names", "seeds", "matrix", "vectors")
+    __slots__ = ("names", "seeds", "matrix", "vectors", "complete")
 
-    def __init__(self, pairs, vectors):
+    def __init__(self, pairs, by_text):
+        self.complete = all(text in by_text for _, text in pairs)
+        pairs = [pair for pair in pairs if pair[1] in by_text]
+        vectors = [by_text[text] for _, text in pairs]
         self.names = tuple(name for name, _seed in pairs)
         self.seeds = tuple(seed for _name, seed in pairs)
         self.matrix = None
         self.vectors = None
         if _np is not None and vectors:
-            mat = _np.asarray(vectors, dtype=_np.float32)
-            norms = _np.linalg.norm(mat, axis=1, keepdims=True)
-            norms[norms == 0] = 1.0
-            # C-contiguous float32: the per-query dot is one matmul.
-            self.matrix = _np.ascontiguousarray(mat / norms,
-                                                 dtype=_np.float32)
+            self.matrix = _np.ascontiguousarray(vectors, dtype=_np.float32)
         else:
-            self.vectors = tuple(_normalized(v) for v in vectors)
+            self.vectors = tuple(vectors)
 
     def scores(self, query_vec, rows):
         """Cosine of the (normalized) query against seed rows."""
@@ -103,19 +120,83 @@ class EmbeddingRecognizer:
         # assignment so concurrent readers always see a consistent
         # index, never a half-built one.
         self._index: Optional[tuple[str, _Index]] = None
+        # 快照释放后索引随之释放。构建锁不阻塞已有快照的读取。
+        self._indexes = weakref.WeakKeyDictionary()
+        self._build_lock = threading.Lock()
+        self._encoder = embed
 
-    def _index_for(self, taxonomy: Taxonomy) -> _Index:
+    @property
+    def bounded_top_k(self) -> int:
+        """Low absolute cosine still yields an ordered retrieval shortlist."""
+        return self.top_k
+
+    def _context(self) -> tuple:
+        # Embedder identity: swapping the embed function must
+        # never serve vectors from the previous model.
+        return ("embedding", TOKENIZER_VERSION, id(self._embed),
+                self.top_k, self.direct_threshold,
+                self.gray_threshold, self.direct_margin)
+
+    def _index_for(self, taxonomy: Taxonomy, *, strict: bool = False) -> _Index:
+        key = (taxonomy.version_counter, self._context())
+        cached = self._indexes.get(taxonomy)
+        if cached and cached[0] == key and (not strict or cached[1].complete):
+            return cached[1]
+        with self._build_lock:
+            cached = self._indexes.get(taxonomy)
+            if cached and cached[0] == key and (not strict or cached[1].complete):
+                return cached[1]
+            if self._encoder is not self._embed:
+                self._indexes.clear()
+                self._index = None
+                self._encoder = self._embed
+            index = self._build(taxonomy, strict)
+            self._indexes[taxonomy] = (key, index)
+            return index
+
+    def prepare(self, taxonomy: Taxonomy) -> None:
+        """发布前准备索引，不允许缺失或无效的工具向量。"""
+        self._index_for(taxonomy, strict=True)
+
+    def _build(self, taxonomy: Taxonomy, strict: bool) -> _Index:
         pairs: list[tuple[str, str]] = []
         for spec in taxonomy.all():
             for seed in seed_texts(spec):
                 pairs.append((spec.name, seed))
-        fingerprint = seed_fingerprint(pairs)
+        fingerprint = seed_fingerprint(pairs, self._context())
         current = self._index
-        if current is not None and current[0] == fingerprint:
+        if current is not None and current[0] == fingerprint and current[1].complete:
             return current[1]
-        texts = [seed for _name, seed in pairs]
-        vectors = self._embed(texts) if texts else []
-        index = _Index(pairs, vectors)
+        # 复用已归一化的行。保留原始排列和重复文本对应的各个工具。
+        wanted = dict.fromkeys(text for _, text in pairs)
+        by_text = {}
+        previous = [current[1]] if current else []
+        previous.extend(index for _, index in self._indexes.values() if not current or index is not current[1])
+        for old in previous:
+            rows = old.matrix if old.matrix is not None else old.vectors
+            for i, text in enumerate(old.seeds):
+                if text in wanted and text not in by_text:
+                    by_text[text] = rows[i]
+            if len(by_text) == len(wanted):
+                break
+        missing = [text for text in wanted if text not in by_text]
+        if missing:
+            vectors = self._embed(missing)
+            fresh = {text: row for text, vector in zip(missing, vectors, strict=True)
+                     if any(row := _finite_vec(vector))}
+            if _np is not None and fresh:
+                mat = _np.asarray(list(fresh.values()), dtype=_np.float32)
+                norms = _np.linalg.norm(mat, axis=1, keepdims=True)
+                if not _np.all(_np.isfinite(norms) & (norms > 0)):
+                    raise ValueError("invalid seed vector norm")
+                by_text.update(zip(fresh, mat / norms, strict=True))
+            else:
+                by_text.update((text, _normalized(row)) for text, row in fresh.items())
+        if len({len(v) for v in by_text.values()}) > 1:
+            raise ValueError("inconsistent embedding dimensions")
+        index = _Index(pairs, by_text)
+        if strict and not index.complete:
+            raise ValueError("invalid seed vectors")
         self._index = (fingerprint, index)  # atomic swap
         return index
 
@@ -127,17 +208,24 @@ class EmbeddingRecognizer:
                 if name in allowed]
         if not rows:
             return StageResult(decision=LOW_CONFIDENCE)
-        # Colloquial denoise before embedding (P0): filler
+        # Colloquial denoise before embedding: filler
         # affixes carry no intent signal.
         query_vec = _normalized(
             self._embed([clean_query(request.text)])[0])
+        if not any(query_vec):
+            return StageResult(decision=LOW_CONFIDENCE)
         scores = index.scores(query_vec, rows)
         best: dict[str, Candidate] = {}
-        for row, score in zip(rows, scores):
+        for row, score in zip(rows, scores, strict=False):
             intent = index.names[row]
             # Raw cosine kept on the candidate for trace/calibration;
             # it is a ranking score, not a calibrated probability.
-            score = max(0.0, min(1.0, float(score)))
+            # Non-finite cosine is a fault: drop it, never clamp
+            # NaN into 1.0 (max/min with NaN yields the bound).
+            score = float(score)
+            if not math.isfinite(score):
+                continue
+            score = max(0.0, min(1.0, score))
             current = best.get(intent)
             if current is None or score > current.confidence:
                 best[intent] = Candidate(

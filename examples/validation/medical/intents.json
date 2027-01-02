@@ -64,7 +64,7 @@
       ],
       "risk": "low",
       "tool": "search_doctors",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "search_doctors",
@@ -149,7 +149,7 @@
       ],
       "risk": "low",
       "tool": "search_hospitals",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "search_hospitals",
@@ -340,7 +340,7 @@
       ],
       "risk": "high",
       "tool": "cancel_appointment",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "cancel_appointment",
@@ -657,7 +657,7 @@
       ],
       "risk": "low",
       "tool": "symptom_self_check",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "symptom_self_check",
@@ -711,7 +711,7 @@
       ],
       "risk": "low",
       "tool": "explain_medical_term",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "explain_medical_term",
@@ -775,7 +775,7 @@
       ],
       "risk": "medium",
       "tool": "transfer_to_human",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "transfer_to_human",
@@ -837,7 +837,7 @@
       ],
       "risk": "high",
       "tool": "emergency_guidance",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "emergency_guidance",
@@ -910,7 +910,7 @@
       ],
       "risk": "low",
       "tool": "query_lab_reports",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "query_lab_reports",
@@ -1034,7 +1034,7 @@
       ],
       "risk": "high",
       "tool": "book_health_checkup",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "book_health_checkup",
@@ -1207,7 +1207,7 @@
       ],
       "risk": "low",
       "tool": "query_medical_records",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "query_medical_records",
@@ -1356,7 +1356,7 @@
       ],
       "risk": "low",
       "tool": "search_medicine",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "search_medicine",
@@ -1412,7 +1412,7 @@
       ],
       "risk": "low",
       "tool": "query_drug_instructions",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "query_drug_instructions",
@@ -1534,7 +1534,7 @@
       ],
       "risk": "high",
       "tool": "request_prescription_refill",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "request_prescription_refill",
@@ -1675,7 +1675,7 @@
       ],
       "risk": "low",
       "tool": "find_nearby_pharmacy",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "find_nearby_pharmacy",
@@ -1775,7 +1775,7 @@
       ],
       "risk": "low",
       "tool": "record_health_metric",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "record_health_metric",
@@ -2193,7 +2193,7 @@
       ],
       "risk": "low",
       "tool": "query_vaccination_records",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "query_vaccination_records",
@@ -2313,7 +2313,7 @@
       "slots": [],
       "risk": "low",
       "tool": "query_insurance_balance",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "query_insurance_balance",
@@ -2395,7 +2395,7 @@
       ],
       "risk": "low",
       "tool": "query_medical_bills",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "query_medical_bills",
@@ -2561,7 +2561,7 @@
       ],
       "risk": "high",
       "tool": "submit_insurance_claim",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "submit_insurance_claim",
@@ -2690,7 +2690,7 @@
       ],
       "risk": "medium",
       "tool": "add_family_member",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "add_family_member",
@@ -2765,7 +2765,7 @@
       ],
       "risk": "medium",
       "tool": "record_allergy",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "record_allergy",

@@ -53,6 +53,10 @@ from .feedback import (
     find_suspects,
     load_log,
     merge_into_dataset,
+    reflux_errors,
+    sample_shadow_turns,
+    validate_annotation_rows,
+    write_annotation_rows,
 )
 
 __all__ = [
@@ -96,6 +100,10 @@ __all__ = [
     "run_gate",
     "load_log",
     "merge_into_dataset",
+    "reflux_errors",
+    "sample_shadow_turns",
+    "validate_annotation_rows",
+    "write_annotation_rows",
     "self_check_enrichment",
     "summarize_shadow_logs",
     "sync_tools",

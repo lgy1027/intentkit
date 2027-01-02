@@ -317,7 +317,7 @@ def _aggregate(rows: list, taxonomy=None) -> EvalReport:
         for name, value in gold_slots.items():
             report.slot_total += 1
             predicted = result.slots.get(name)
-            # Type-strict (audit #14): 1 != "1", True != 1. Stringifying
+            # Type-strict: 1 != "1", True != 1. Stringifying
             # both sides hid type bugs in slot extraction.
             if type(predicted) is type(value) and predicted == value:
                 report.slot_correct += 1
@@ -349,7 +349,7 @@ def _aggregate(rows: list, taxonomy=None) -> EvalReport:
             f'{unknown_string_count} example(s) had gold intent "unknown" '
             f"(string); normalized to null -- fix the dataset to use null"
         )
-    # Include predicted-only intents (audit #14): support=0, recall=0,
+    # Include predicted-only intents: support=0, recall=0,
     # precision visible instead of the false positives hiding in the
     # confusion list alone.
     for name in set(support) | set(fp) | set(tp):
@@ -390,7 +390,7 @@ def _aggregate_multi(report: EvalReport, ex: dict, result, taxonomy) -> None:
     slots_ok = len(gold_items) == len(pred_items) and all(
         all(type(p.slots.get(k)) is type(v) and p.slots.get(k) == v
             for k, v in (g.get("slots") or {}).items())
-        for g, p in zip(gold_items, pred_items)
+        for g, p in zip(gold_items, pred_items, strict=False)
     )
     if gold_seq == pred_seq and slots_ok:
         report.multi_exact += 1
@@ -400,7 +400,7 @@ def _aggregate_multi(report: EvalReport, ex: dict, result, taxonomy) -> None:
         report.multi_action_seq_correct += 1
     elif not any(gold_actions):
         report.multi_action_seq_correct += 1
-    for g, p in zip(gold_items, pred_items):
+    for g, p in zip(gold_items, pred_items, strict=False):
         spec = taxonomy.get(g.get("intent")) if taxonomy else None
         # Same intent only: a shifted prediction sequence executing
         # a different (low-risk) intent at this position is a
@@ -459,7 +459,11 @@ class GateReport:
 
     @property
     def gate_passed(self) -> bool:
-        return (self.high_risk_misexec == 0
+        # An empty gate (no examples, or every row skipped as
+        # multi-intent) proves nothing and must not pass: a blind
+        # set that silently evaluates zero turns is a false green.
+        return (self.total > 0
+                and self.high_risk_misexec == 0
                 and self.misexec_rate <= self.max_misexec_rate)
 
     def to_dict(self) -> dict:
@@ -558,7 +562,14 @@ def run_gate(engine: EngineLike, examples: Iterable[dict], *,
                      or ex.get("action") in ("confirm", "clarify",
                                              "fallback"))):
             report.high_risk_misexec += 1
-        if intent_ok:
+        # Safety failures enter errors even when the intent was
+        # right: a high-risk execute that owed confirm/clarify is
+        # exactly the failure the export exists to show.
+        safety_fail = (
+            action == "execute" and pred_spec is not None
+            and pred_spec.risk == "high"
+            and ex.get("action") in ("confirm", "clarify", "fallback"))
+        if intent_ok and not safety_fail:
             continue
         report.errors.append({
             "text": ex["text"], "gold": gold, "pred": pred,

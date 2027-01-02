@@ -42,7 +42,7 @@
       ],
       "risk": "low",
       "tool": "query_balance",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "query_balance",
@@ -106,7 +106,7 @@
       ],
       "risk": "low",
       "tool": "query_account_detail",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "query_account_detail",
@@ -202,7 +202,7 @@
       ],
       "risk": "high",
       "tool": "transfer_money",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "transfer_money",
@@ -480,7 +480,7 @@
       ],
       "risk": "low",
       "tool": "query_bill",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "query_bill",
@@ -554,7 +554,7 @@
       ],
       "risk": "high",
       "tool": "buy_fund",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "buy_fund",
@@ -863,7 +863,7 @@
       ],
       "risk": "high",
       "tool": "place_stock_order",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "place_stock_order",
@@ -1008,7 +1008,7 @@
       ],
       "risk": "low",
       "tool": "query_stock_price",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "query_stock_price",
@@ -1061,7 +1061,7 @@
       "slots": [],
       "risk": "low",
       "tool": "query_stock_holdings",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "query_stock_holdings",
@@ -1135,7 +1135,7 @@
       ],
       "risk": "medium",
       "tool": "open_deposit",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "open_deposit",
@@ -1188,7 +1188,7 @@
       "slots": [],
       "risk": "low",
       "tool": "query_deposit",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "query_deposit",
@@ -1346,7 +1346,7 @@
       ],
       "risk": "medium",
       "tool": "apply_loan",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "apply_loan",
@@ -1602,7 +1602,7 @@
       ],
       "risk": "high",
       "tool": "repay_credit_card",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "repay_credit_card",
@@ -1717,7 +1717,7 @@
       ],
       "risk": "medium",
       "tool": "freeze_card",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "freeze_card",
@@ -1839,7 +1839,7 @@
       ],
       "risk": "high",
       "tool": "report_lost_card",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "report_lost_card",
@@ -1900,7 +1900,7 @@
       ],
       "risk": "low",
       "tool": "query_exchange_rate",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "query_exchange_rate",
@@ -2000,7 +2000,7 @@
       ],
       "risk": "high",
       "tool": "exchange_currency",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "exchange_currency",
@@ -2051,7 +2051,7 @@
       "slots": [],
       "risk": "low",
       "tool": "query_gold_price",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "query_gold_price",
@@ -2125,7 +2125,7 @@
       ],
       "risk": "high",
       "tool": "buy_gold",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "buy_gold",
@@ -2374,7 +2374,7 @@
       ],
       "risk": "low",
       "tool": "query_transaction_history",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "query_transaction_history",
@@ -2441,7 +2441,7 @@
       ],
       "risk": "low",
       "tool": "query_income_expense",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "query_income_expense",
@@ -2680,7 +2680,7 @@
       "slots": [],
       "risk": "low",
       "tool": "query_points",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "query_points",
@@ -2754,7 +2754,7 @@
       ],
       "risk": "medium",
       "tool": "redeem_points",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "redeem_points",
@@ -2827,7 +2827,7 @@
       ],
       "risk": "low",
       "tool": "query_wealth_product",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "query_wealth_product",

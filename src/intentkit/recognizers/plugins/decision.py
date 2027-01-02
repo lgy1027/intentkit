@@ -18,10 +18,13 @@ and self-hosted model is a base-URL change.
 """
 from __future__ import annotations
 
+import copy
 import json
+import math
 import urllib.request
 from typing import Any, Callable, Optional
 
+from ..._http import DECISION_MAX_RESPONSE_BYTES, read_limited
 from ...models import Candidate, RecognitionRequest
 from ...taxonomy import UNKNOWN, Taxonomy
 from ..base import LOW_CONFIDENCE, StageResult
@@ -54,7 +57,8 @@ def make_http_decision_client(
             method="POST",
         )
         with urllib.request.urlopen(req, timeout=timeout) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
+            data = json.loads(read_limited(
+                resp, DECISION_MAX_RESPONSE_BYTES).decode("utf-8"))
         return data.get("answers", data)
 
     return client
@@ -68,6 +72,7 @@ class DecisionModelRecognizer:
         client: DecisionClient,
         extra_questions: Optional[dict] = None,
         include_history: bool = True,
+        include_state: bool = False,
         top_k: int = 8,
         direct_threshold: float = 0.85,
         gray_threshold: float = 0.40,
@@ -76,6 +81,12 @@ class DecisionModelRecognizer:
         self._client = client
         self.extra_questions = extra_questions or {}
         self.include_history = include_history
+        # Dialogue state is NOT sent to the (possibly external)
+        # decision client by default: it carries slot plaintext
+        # and the state signature. Hosts that need state-aware
+        # judging opt in explicitly; the signature is stripped
+        # even then (see _state_for_client).
+        self.include_state = include_state
         self.top_k = max(1, int(top_k))
         self.direct_threshold = direct_threshold
         self.gray_threshold = gray_threshold
@@ -106,12 +117,16 @@ class DecisionModelRecognizer:
             **self.extra_questions,
         }
         state: Any = request.text
-        if self.include_history and (request.history or request.state):
-            state = {
-                "history": request.history[-6:],
-                "dialogue_state": request.state,
-                "user_input": request.text,
-            }
+        history = (copy.deepcopy(request.history[-6:])
+                   if self.include_history and request.history else None)
+        dialogue_state = (_state_for_client(request.state)
+                          if self.include_state and request.state else None)
+        if history is not None or dialogue_state is not None:
+            state = {"user_input": request.text}
+            if history is not None:
+                state["history"] = history
+            if dialogue_state is not None:
+                state["dialogue_state"] = dialogue_state
 
         answers = self._client(state, questions) or {}
         intent_answer = answers.get("intent") or {}
@@ -127,8 +142,13 @@ class DecisionModelRecognizer:
                 p = float(prob)
             except (TypeError, ValueError):
                 continue
+            # Fail-closed: NaN/inf/out-of-range probability is a
+            # plugin fault. Clamping NaN with max/min yields 1.0
+            # and would launder garbage into a direct hit.
+            if not math.isfinite(p) or p < 0.0 or p > 1.0:
+                continue
             candidates.append(
-                Candidate(name, max(0.0, min(1.0, p)), self.name,
+                Candidate(name, p, self.name,
                           "decision model probability")
             )
         if not candidates and intent_answer.get("choice"):
@@ -138,11 +158,12 @@ class DecisionModelRecognizer:
                 try:
                     conf = float(intent_answer.get("confidence", 0.5))
                 except (TypeError, ValueError):
-                    conf = 0.5
-                candidates.append(
-                    Candidate(choice, max(0.0, min(1.0, conf)),
-                              self.name, "decision model choice")
-                )
+                    conf = float("nan")
+                if math.isfinite(conf) and 0.0 <= conf <= 1.0:
+                    candidates.append(
+                        Candidate(choice, conf,
+                                  self.name, "decision model choice")
+                    )
         candidates.sort(key=lambda c: c.confidence, reverse=True)
         ranked = [c for c in candidates if c.intent != UNKNOWN]
         top = ranked[0].confidence if ranked else 0.0
@@ -158,4 +179,20 @@ class DecisionModelRecognizer:
             candidates=candidates[: self.top_k], decision=decision,
             answers={**answers, **expand_answers(
                 [(c.intent, c.confidence) for c in ranked],
-                self.top_k, self.gray_threshold)})
+                self.top_k, self.gray_threshold,
+                visible=sum(
+                    1 for c in candidates[: self.top_k]
+                    if c.intent != UNKNOWN))})
+
+
+def _state_for_client(state: Any) -> Any:
+    """Deep copy of dialogue state with signature material removed.
+
+    Only used on explicit ``include_state=True`` opt-in; keys
+    named ``_sig`` (state HMAC) never leave the process."""
+    if isinstance(state, dict):
+        return {k: _state_for_client(v) for k, v in state.items()
+                if k != "_sig"}
+    if isinstance(state, list):
+        return [_state_for_client(v) for v in state]
+    return copy.deepcopy(state)

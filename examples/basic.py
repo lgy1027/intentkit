@@ -50,7 +50,7 @@ for text in [
 # Multi-turn: user is mid-booking, "明天吧" fills the date slot
 r = engine.recognize(
     "明天吧",
-    state={"v": 1, "context": {"active_intent": "book_flight", "slots": {"city": "北京"}}},
+    state={"v": 1, "context": {"clarify_kind": "slot_fill", "active_intent": "book_flight", "awaiting_slot": "date", "slots": {"city": "北京"}}},
 )
 print("明天吧 ->", r.intent, r.action.value, r.slots, "via", r.source)
 

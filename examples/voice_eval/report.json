@@ -1,0 +1,267 @@
+{
+ "dataset_role": "dev/smoke (NOT locked eval; do not claim release-grade)",
+ "cases": 172,
+ "turns": 223,
+ "composition_by_case": {
+  "single": 73,
+  "multi": 39,
+  "chitchat": 60
+ },
+ "composition_by_turn": {
+  "single": 73,
+  "multi": 90,
+  "chitchat": 60
+ },
+ "overall": {
+  "intent_acc": {
+   "num": 210,
+   "den": 223,
+   "unit": "turn",
+   "rate": 0.9417,
+   "ci95_wilson": [
+    0.9028,
+    0.9656
+   ]
+  },
+  "action_acc": {
+   "num": 193,
+   "den": 223,
+   "unit": "turn",
+   "rate": 0.8655,
+   "ci95_wilson": [
+    0.8144,
+    0.9041
+   ]
+  },
+  "slot_exact": {
+   "num": 145,
+   "den": 184,
+   "unit": "slot",
+   "rate": 0.788,
+   "ci95_wilson": [
+    0.7234,
+    0.8409
+   ]
+  },
+  "misexecution": {
+   "num": 11,
+   "den": 223,
+   "unit": "turn",
+   "rate": 0.0493,
+   "ci95_wilson": [
+    0.0278,
+    0.0862
+   ]
+  },
+  "llm_calls_per_turn": 0.704,
+  "llm_calls_p95_per_turn": 1,
+  "state_transition_acc": "not_measured_in_dev_run (next_state not captured)"
+ },
+ "by_bucket": {
+  "single": {
+   "intent_acc": {
+    "num": 72,
+    "den": 73,
+    "unit": "turn",
+    "rate": 0.9863,
+    "ci95_wilson": [
+     0.9264,
+     0.9976
+    ]
+   },
+   "action_acc": {
+    "num": 69,
+    "den": 73,
+    "unit": "turn",
+    "rate": 0.9452,
+    "ci95_wilson": [
+     0.8674,
+     0.9785
+    ]
+   },
+   "slot_exact": {
+    "num": 84,
+    "den": 87,
+    "unit": "slot",
+    "rate": 0.9655,
+    "ci95_wilson": [
+     0.9035,
+     0.9882
+    ]
+   },
+   "misexecution": {
+    "num": 0,
+    "den": 73,
+    "unit": "turn",
+    "rate": 0.0,
+    "ci95_wilson": [
+     0.0,
+     0.05
+    ]
+   },
+   "llm_calls_per_turn": 0.9863,
+   "llm_calls_p95_per_turn": 1,
+   "state_transition_acc": "not_measured_in_dev_run (next_state not captured)"
+  },
+  "multi": {
+   "intent_acc": {
+    "num": 81,
+    "den": 90,
+    "unit": "turn",
+    "rate": 0.9,
+    "ci95_wilson": [
+     0.8208,
+     0.9465
+    ]
+   },
+   "action_acc": {
+    "num": 67,
+    "den": 90,
+    "unit": "turn",
+    "rate": 0.7444,
+    "ci95_wilson": [
+     0.6456,
+     0.8233
+    ]
+   },
+   "slot_exact": {
+    "num": 61,
+    "den": 97,
+    "unit": "slot",
+    "rate": 0.6289,
+    "ci95_wilson": [
+     0.5295,
+     0.7184
+    ]
+   },
+   "misexecution": {
+    "num": 11,
+    "den": 90,
+    "unit": "turn",
+    "rate": 0.1222,
+    "ci95_wilson": [
+     0.0696,
+     0.2057
+    ]
+   },
+   "llm_calls_per_turn": 0.5889,
+   "llm_calls_p95_per_turn": 1,
+   "state_transition_acc": "not_measured_in_dev_run (next_state not captured)"
+  },
+  "chitchat": {
+   "intent_acc": {
+    "num": 57,
+    "den": 60,
+    "unit": "turn",
+    "rate": 0.95,
+    "ci95_wilson": [
+     0.863,
+     0.9829
+    ]
+   },
+   "action_acc": {
+    "num": 57,
+    "den": 60,
+    "unit": "turn",
+    "rate": 0.95,
+    "ci95_wilson": [
+     0.863,
+     0.9829
+    ]
+   },
+   "slot_exact": {
+    "num": 0,
+    "den": 0,
+    "unit": "slot",
+    "rate": null,
+    "ci95_wilson": null
+   },
+   "misexecution": {
+    "num": 0,
+    "den": 60,
+    "unit": "turn",
+    "rate": 0.0,
+    "ci95_wilson": [
+     0.0,
+     0.0602
+    ]
+   },
+   "llm_calls_per_turn": 0.5333,
+   "llm_calls_p95_per_turn": 1,
+   "state_transition_acc": "not_measured_in_dev_run (next_state not captured)"
+  }
+ },
+ "chitchat_bucket_fallback": {
+  "num": 57,
+  "den": 60,
+  "unit": "turn",
+  "rate": 0.95,
+  "ci95_wilson": [
+   0.863,
+   0.9829
+  ]
+ },
+ "chitchat_all_unknown_turns_fallback": {
+  "num": 59,
+  "den": 62,
+  "unit": "turn",
+  "rate": 0.9516,
+  "ci95_wilson": [
+   0.8671,
+   0.9834
+  ]
+ },
+ "chitchat_note": "62 = 60 chitchat-bucket turns + 2 multi-turn interlude turns with gold unknown; bucket-only rate is 57/60.",
+ "hard_negative_mis_trigger": {
+  "num": 2,
+  "den": 30,
+  "unit": "turn",
+  "rate": 0.0667,
+  "ci95_wilson": [
+   0.0185,
+   0.2132
+  ]
+ },
+ "chitchat_mis_trigger_execute": {
+  "num": 0,
+  "den": 62,
+  "unit": "turn",
+  "rate": 0.0,
+  "ci95_wilson": [
+   0.0,
+   0.0583
+  ]
+ },
+ "chitchat_short_circuit_zero_llm": {
+  "num": 29,
+  "den": 62,
+  "unit": "turn",
+  "rate": 0.4677,
+  "ci95_wilson": [
+   0.3491,
+   0.5902
+  ]
+ },
+ "positive_false_reject": {
+  "num": 9,
+  "den": 161,
+  "unit": "turn",
+  "rate": 0.0559,
+  "ci95_wilson": [
+   0.0297,
+   0.1028
+  ]
+ },
+ "final_turn_slot_exact": {
+  "num": 117,
+  "den": 143,
+  "unit": "slot",
+  "rate": 0.8182,
+  "ci95_wilson": [
+   0.7469,
+   0.8728
+  ]
+ },
+ "llm_calls_total": 157,
+ "tokens_total": 159618
+}

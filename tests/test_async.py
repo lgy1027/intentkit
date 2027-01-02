@@ -61,7 +61,12 @@ def summary(result):
     if isinstance(state.get("context"), dict):
         state["context"] = {
             k: v for k, v in state["context"].items()
-            if k != "last_turn_ts"}
+            if k not in ("last_turn_ts", "lineage_id")}
+        pc = state["context"].get("pending_confirm")
+        if isinstance(pc, dict):
+            state["context"]["pending_confirm"] = {
+                k: v for k, v in pc.items()
+                if k not in ("confirm_id", "lineage_id", "expires_at")}
     return (
         result.intent, result.action, result.slots,
         result.missing_slots, state,
@@ -201,22 +206,6 @@ class TestAsyncTimeoutAndCancel(unittest.IsolatedAsyncioTestCase):
 
 
 class TestAsyncProbeAndAdapter(unittest.IsolatedAsyncioTestCase):
-    async def test_probe_with_backend_uses_async_path(self):
-        async def async_chat(system, user):
-            return fake_payload("order_status", 0.95,
-                                {"order_id": "A123"})
-
-        engine = Engine(
-            make_taxonomy(),
-            recognizer=LLMRecognizer(async_chat=async_chat),
-            probe_with_backend=True,
-        )
-        first = await engine.recognize_async("我想听歌")
-        self.assertEqual(first.action, Action.CLARIFY)
-        switched = await engine.recognize_async(
-            "帮我看看那个包裹", state=first.next_state)
-        self.assertEqual(switched.intent, "order_status")
-
     async def test_async_triage_node_round_trips_state(self):
         node = make_async_triage_node(Engine(make_taxonomy()))
         update = await node({"messages": [{"content": "我想听歌"}]})
@@ -228,6 +217,44 @@ class TestAsyncProbeAndAdapter(unittest.IsolatedAsyncioTestCase):
         })
         self.assertEqual(update["intent_action"], "execute")
         self.assertEqual(update["slots"], {"song": "晴天"})
+
+    async def test_async_none_of_above_tail_expansion(self):
+        from intentkit.models import Candidate
+        from intentkit.recognizers.base import GRAY_ZONE, StageResult
+        from intentkit.taxonomy import NONE_OF_ABOVE
+
+        tax = Taxonomy([
+            IntentSpec(name=f"t{i}", description=f"工具{i}")
+            for i in range(10)
+        ])
+
+        class GrayCoarse:
+            name = "coarse"
+
+            def recognize(self, req, taxonomy):
+                return StageResult(
+                    candidates=[Candidate("t0", 0.6, "coarse")],
+                    decision=GRAY_ZONE,
+                    answers={"expand": {"tail": [{"intent": "t8", "score": 0.5}, {"intent": "t9", "score": 0.4}], "min_score": 0.3}},
+                )
+
+        calls = []
+
+        async def async_chat(system, user):
+            calls.append(user)
+            if len(calls) == 1:
+                return json.dumps({"intent": NONE_OF_ABOVE, "confidence": 0.9, "slots": {}})
+            return json.dumps({"intent": "t9", "confidence": 0.95, "slots": {}})
+
+        engine = Engine(
+            tax,
+            recognizer=LLMRecognizer(async_chat=async_chat),
+            coarse_retriever=GrayCoarse(),
+        )
+        res = await engine.recognize_async("帮我做第九件事")
+        self.assertEqual(res.intent, "t9")
+        self.assertEqual(len(calls), 2)
+        self.assertTrue(any(t.stage == "expand" for t in res.trace))
 
 
 class TestEvaluateAsync(unittest.IsolatedAsyncioTestCase):

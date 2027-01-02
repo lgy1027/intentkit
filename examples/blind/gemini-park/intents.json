@@ -92,7 +92,7 @@
       ],
       "risk": "low",
       "tool": "query_access_records",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "query_access_records",
@@ -192,7 +192,7 @@
       ],
       "risk": "low",
       "tool": "apply_access_card",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "apply_access_card",
@@ -669,7 +669,7 @@
       ],
       "risk": "low",
       "tool": "cancel_visitor_pass",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "cancel_visitor_pass",
@@ -747,7 +747,7 @@
       ],
       "risk": "low",
       "tool": "query_parking_spots",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "query_parking_spots",
@@ -812,7 +812,7 @@
       ],
       "risk": "low",
       "tool": "query_parking_fee",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "query_parking_fee",
@@ -992,7 +992,7 @@
       ],
       "risk": "high",
       "tool": "apply_monthly_parking",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "apply_monthly_parking",
@@ -1121,7 +1121,7 @@
       ],
       "risk": "low",
       "tool": "bind_license_plate",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "bind_license_plate",
@@ -1556,7 +1556,7 @@
       ],
       "risk": "low",
       "tool": "cancel_repair_order",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "cancel_repair_order",
@@ -1727,7 +1727,7 @@
       ],
       "risk": "high",
       "tool": "apply_power_cut",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "apply_power_cut",
@@ -1833,7 +1833,7 @@
       ],
       "risk": "low",
       "tool": "query_meeting_rooms",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "query_meeting_rooms",
@@ -2222,7 +2222,7 @@
       ],
       "risk": "high",
       "tool": "book_exhibition_hall",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "book_exhibition_hall",
@@ -2322,7 +2322,7 @@
       ],
       "risk": "low",
       "tool": "apply_after_hours_ac",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "apply_after_hours_ac",
@@ -2418,7 +2418,7 @@
       ],
       "risk": "low",
       "tool": "query_utility_bill",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "query_utility_bill",
@@ -2482,7 +2482,7 @@
       ],
       "risk": "low",
       "tool": "query_property_fee",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "query_property_fee",
@@ -2870,7 +2870,7 @@
       ],
       "risk": "low",
       "tool": "apply_goods_pass",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "apply_goods_pass",
@@ -2977,7 +2977,7 @@
       ],
       "risk": "high",
       "tool": "apply_renovation_permit",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "apply_renovation_permit",
@@ -3152,7 +3152,7 @@
       ],
       "risk": "low",
       "tool": "book_freight_elevator",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "book_freight_elevator",
@@ -3235,7 +3235,7 @@
       ],
       "risk": "low",
       "tool": "query_shuttle_bus",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "query_shuttle_bus",
@@ -3329,7 +3329,7 @@
       ],
       "risk": "low",
       "tool": "query_canteen_menu",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "query_canteen_menu",
@@ -3450,7 +3450,7 @@
       ],
       "risk": "low",
       "tool": "submit_complaint",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "submit_complaint",
@@ -3523,7 +3523,7 @@
       ],
       "risk": "low",
       "tool": "query_lost_and_found",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "query_lost_and_found",
@@ -3591,7 +3591,7 @@
       ],
       "risk": "high",
       "tool": "delete_enterprise_member",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "delete_enterprise_member",

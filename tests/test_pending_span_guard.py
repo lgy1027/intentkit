@@ -7,9 +7,10 @@ mismatch (8个人 -> duration), label segments as values.
 """
 import unittest
 
-from intentkit import Engine, IntentSpec, SlotSpec, Taxonomy
+from intentkit import Action, Engine, IntentSpec, SlotSpec, Taxonomy
 from intentkit.importer import import_tools
-from intentkit.slots import extract_slots, ground_backend_slots
+from intentkit.slots import extract_slots
+from intentkit.grounding import ground_backend_slots
 
 
 def park_engine():
@@ -41,17 +42,90 @@ def park_engine():
             examples=["给好评"], keywords=["好评", "评价"],
             slots=[
                 SlotSpec("ticket_id", required=True, free_text=True),
-                SlotSpec("score", type="integer", required=True),
+                SlotSpec("score", type="integer", pattern=r"(\d+)分", required=True),
             ]),
         IntentSpec(
             name="query_meeting_rooms", description="查会议室",
             examples=["查会议室"], keywords=["会议室"],
             slots=[
-                SlotSpec("capacity", type="integer"),
-                SlotSpec("duration_minutes", type="integer"),
+                SlotSpec("capacity", type="integer", pattern=r"(\d+)个人"),
+                SlotSpec("duration_minutes", type="integer", pattern=r"(\d+)分钟"),
             ]),
     ])
     return Engine(tax)
+
+
+class TestSchemaBinding(unittest.TestCase):
+    def test_names_do_not_select_extractors(self):
+        for name in ("invoice_title", "order_id", "phone", "email", "plate", "other"):
+            spec = IntentSpec(name="lookup", slots=[SlotSpec(name, free_text=True)])
+            self.assertEqual(extract_slots(spec, "AB123456 13812345678 a@b.com 沪A12345"), {})
+            spec = IntentSpec(name="lookup", slots=[SlotSpec(name, pattern=r"([A-Z]{2}\d{6})")])
+            self.assertEqual(extract_slots(spec, "AB123456 13812345678"), {name: "AB123456"})
+
+    def test_imported_optional_slot_only_fills_when_asked(self):
+        tax = import_tools([{"name": "invoice", "description": "开票", "parameters": {
+            "type": "object", "required": ["order_id"], "properties": {
+                "order_id": {"type": "string", "pattern": r"^[A-Z]{2}\d{6}$"},
+                "invoice_title": {"type": "string"},
+            },
+        }}])
+        slots = extract_slots(tax.get("invoice"), "帮我开发票，订单 AB123456")
+        self.assertEqual(slots, {"order_id": "AB123456"})
+        engine = Engine(tax)
+        ctx = {"active_intent": "invoice", "clarify_kind": "slot_fill", "slots": slots}
+        for field in ("invoice_title", "undeclared", "order_id"):
+            state = {"v": 1, "context": {**ctx, "awaiting_slot": field}}
+            result = engine.recognize("上海科技有限公司", state=state)
+            if field == "invoice_title":
+                self.assertEqual(result.action, Action.EXECUTE)
+                self.assertEqual(result.slots, {**slots, field: "上海科技有限公司"})
+            else:
+                self.assertEqual(result.action, Action.FALLBACK)
+
+    def test_measure_word_cannot_bind_an_unlabeled_number(self):
+        for name, text, value in (("duration_minutes", "订包间，8个人", 8),
+                                  ("capacity", "包3个月", 3),
+                                  ("other", "订包间，八个人", 8)):
+            for pattern in (None, r"(\d+)"):
+                spec = IntentSpec(name="book", examples=[text], slots=[
+                    SlotSpec(name, type="integer", required=True, pattern=pattern)])
+                result = Engine(Taxonomy([spec])).recognize(text)
+                self.assertEqual((result.action, result.slots), (Action.CLARIFY, {}))
+                kept, _, _ = ground_backend_slots(spec, {name: value}, {}, text)
+                self.assertEqual(kept, {})
+                kept, _, _ = ground_backend_slots(spec, {name: value}, {}, "第2场，" + text)
+                self.assertEqual(kept, {})
+
+    def test_numeric_binding_uses_label_or_pending_question(self):
+        spec = IntentSpec(name="book", examples=["订包间"], slots=[
+            SlotSpec("x", type="integer", display_name="时长", required=True)])
+        self.assertEqual(extract_slots(spec, "订包间，时长30分钟"), {"x": 30})
+        engine = Engine(Taxonomy([spec]))
+        first = engine.recognize("订包间")
+        second = engine.recognize("30分钟", state=first.next_state)
+        self.assertEqual((second.action, second.slots), (Action.EXECUTE, {"x": 30}))
+
+    def test_multiple_numbers_require_binding(self):
+        spec = IntentSpec(name="book", slots=[
+            SlotSpec("capacity", type="integer", required=True),
+            SlotSpec("duration_minutes", type="integer", required=True),
+        ])
+        self.assertEqual(extract_slots(spec, "订个8个人的会议室"), {})
+        state = {"v": 1, "context": {"active_intent": "book", "clarify_kind": "slot_fill",
+                                    "awaiting_slot": "capacity", "slots": {}}}
+        engine = Engine(Taxonomy([spec]))
+        first = engine.recognize("8", state=state)
+        self.assertEqual(first.slots, {"capacity": 8})
+        second = engine.recognize("30", state=first.next_state)
+        self.assertEqual(second.slots, {"capacity": 8, "duration_minutes": 30})
+
+    def test_backend_cannot_invent_or_slice_id(self):
+        spec = IntentSpec(name="find", slots=[SlotSpec("ticket_id", pattern=r"([A-Z]{2}\d+)")])
+        for value in ("AB987654", "AB123", "123456"):
+            kept, _, dropped = ground_backend_slots(spec, {"ticket_id": value}, {}, "AB123456")
+            self.assertEqual(kept, {})
+            self.assertEqual(dropped, ["ticket_id"])
 
 
 class TestSpanMasking(unittest.TestCase):
@@ -65,7 +139,7 @@ class TestSpanMasking(unittest.TestCase):
         slots = extract_slots(spec, "工单WO9900，打5分")
         self.assertEqual(slots.get("score"), 5)
 
-    def test_unit_affinity_people_not_duration(self):
+    def test_explicit_patterns_bind_units(self):
         spec = park_engine().taxonomy.get("query_meeting_rooms")
         slots = extract_slots(spec, "订个8个人的会议室")
         self.assertEqual(slots.get("capacity"), 8)

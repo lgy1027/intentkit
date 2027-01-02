@@ -28,9 +28,8 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 
 from intentkit import (
-    Engine, LLMRecognizer, RuleRecognizer, Taxonomy, import_tools,
+    Engine, LLMRecognizer, Taxonomy, import_tools,
 )
-from intentkit.groups import resolve_groups
 from intentkit.tools import (
     evaluate, evaluate_async, grade_rule_fast_path, load_dataset)
 from intentkit.tools.enrich import enrich_taxonomy
@@ -315,53 +314,37 @@ def run_scenario(name: str, concurrency: int, force_enrich: bool,
           f"dlg={dlg_rule['passed']}/{dlg_rule['dialogues']} "
           f"missed_confirm={out['missed_confirm_rule']}", flush=True)
 
-    # Two-stage routing groups (auto-clustered; no group field in
-    # the cached taxonomy) + opt-in rule group narrowing tier.
-    out["routing_groups"] = [
-        {"name": g.name, "intents": g.intents}
-        for g in resolve_groups(taxonomy)]
-    rep_narrow = evaluate(
-        Engine(taxonomy, now_fn=FIXED_NOW,
-               fast_path=RuleRecognizer(group_narrowing=True)), dataset)
-    out["rule_group_narrowing"] = rep_narrow.to_dict()
-    print(f"[{name}] groups={[(g['name'], len(g['intents'])) for g in out['routing_groups']]} "
-          f"rule-narrowing acc={rep_narrow.accuracy:.3f} "
-          f"unknown={rep_narrow.unknown_correct}/{rep_narrow.unknown_total}",
-          flush=True)
-
-    # Tier 3: rule + LLM, A/B on the same enrich material --
-    # legacy flat prompt (routing="off") vs two-stage group
-    # routing (the default). rule_llm/dialogues_llm keep their
-    # historical meaning: the default engine behaviour.
+    # Tier 3: rule + LLM, one classification call over the flat
+    # list. rule_llm/dialogues_llm keep their historical meaning:
+    # the default engine behaviour.
     if not skip_llm:
-        for suffix, routing in (("_full", "off"), ("", "auto")):
-            mark = len(USAGE)
-            engine_llm = Engine(
+        mark = len(USAGE)
+        engine_llm = Engine(
+            taxonomy, now_fn=FIXED_NOW,
+            recognizer=LLMRecognizer(chat))
+        rep3 = asyncio.run(evaluate_async(
+            engine_llm, dataset, concurrency=concurrency))
+        out["rule_llm"] = rep3.to_dict()
+        out["rule_llm_errors"] = rep3.errors
+        out["rule_llm_usage"] = usage_since(mark)
+        mark = len(USAGE)
+        dlg_llm = run_dialogues(
+            lambda: Engine(
                 taxonomy, now_fn=FIXED_NOW,
-                recognizer=LLMRecognizer(chat, routing=routing))
-            rep3 = asyncio.run(evaluate_async(
-                engine_llm, dataset, concurrency=concurrency))
-            out[f"rule_llm{suffix}"] = rep3.to_dict()
-            out[f"rule_llm{suffix}_errors"] = rep3.errors
-            out[f"rule_llm{suffix}_usage"] = usage_since(mark)
-            mark = len(USAGE)
-            dlg_llm = run_dialogues(
-                lambda routing=routing: Engine(
-                    taxonomy, now_fn=FIXED_NOW,
-                    recognizer=LLMRecognizer(chat, routing=routing)),
-                dialogues, concurrency=concurrency)
-            out[f"dialogues_llm{suffix}"] = dlg_llm
-            out[f"dialogues_llm{suffix}_usage"] = usage_since(mark)
-            print(f"[{name}] rule+llm{suffix or ' (two-stage)'} "
-                  f"acc={rep3.accuracy:.3f} "
-                  f"unknown={rep3.unknown_correct}/{rep3.unknown_total} "
-                  f"slots={rep3.slot_recall:.3f}/{rep3.slot_precision:.3f} "
-                  f"missed_confirm={rep3.high_risk_missed_confirm} "
-                  f"dlg={dlg_llm['passed']}/{dlg_llm['dialogues']} "
-                  f"dlg_turns={dlg_llm['turn_pass_rate']:.3f} "
-                  f"usage={out[f'rule_llm{suffix}_usage']} "
-                  f"dlg_usage={out[f'dialogues_llm{suffix}_usage']}",
-                  flush=True)
+                recognizer=LLMRecognizer(chat)),
+            dialogues, concurrency=concurrency)
+        out["dialogues_llm"] = dlg_llm
+        out["dialogues_llm_usage"] = usage_since(mark)
+        print(f"[{name}] rule+llm "
+              f"acc={rep3.accuracy:.3f} "
+              f"unknown={rep3.unknown_correct}/{rep3.unknown_total} "
+              f"slots={rep3.slot_recall:.3f}/{rep3.slot_precision:.3f} "
+              f"missed_confirm={rep3.high_risk_missed_confirm} "
+              f"dlg={dlg_llm['passed']}/{dlg_llm['dialogues']} "
+              f"dlg_turns={dlg_llm['turn_pass_rate']:.3f} "
+              f"usage={out['rule_llm_usage']} "
+              f"dlg_usage={out['dialogues_llm_usage']}",
+              flush=True)
 
     # Feedback loop: failures of rule-after tier -> suspects -> merge
     # -> enrich candidates -> re-evaluate failure subset + full set.

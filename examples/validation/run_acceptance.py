@@ -4,7 +4,7 @@ reproducible from saved predictions).
 
 Usage:
   INTENTKIT_CHAT_HELPER=... PYTHONPATH=src \
-    python3 examples/validation/run_acceptance.py [--routing off|auto]
+    python3 examples/validation/run_acceptance.py
         [--concurrency 8] [--out DIR]
 
 Writes <out>/predictions.jsonl (one row per dialogue turn:
@@ -27,7 +27,7 @@ import run_validation as rv  # noqa: E402
 from intentkit import Engine, LLMRecognizer, Taxonomy  # noqa: E402
 
 
-def run_scenario(name, routing, concurrency):
+def run_scenario(name, concurrency):
     sdir = Path(__file__).parent / name
     taxonomy = Taxonomy.load(sdir / "intents.json")
     dialogues = [json.loads(line) for line in
@@ -37,7 +37,7 @@ def run_scenario(name, routing, concurrency):
     def one(dlg):
         engine = Engine(
             taxonomy, now_fn=rv.FIXED_NOW,
-            recognizer=LLMRecognizer(rv.chat, routing=routing))
+            recognizer=LLMRecognizer(rv.chat))
         state = None
         rows = []
         for turn in dlg["turns"]:
@@ -98,7 +98,6 @@ def run_scenario(name, routing, concurrency):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--routing", default="off")
     parser.add_argument("--concurrency", type=int, default=8)
     parser.add_argument("--out", default=str(
         Path(__file__).parent / "results-v041"))
@@ -112,7 +111,7 @@ def main():
     all_rows, per_scenario = [], {}
     for name in names:
         rows, summary = run_scenario(
-            name, args.routing, args.concurrency)
+            name, args.concurrency)
         all_rows.extend(rows)
         per_scenario[name] = summary
         print(f"[{name}] dlg={summary['passed']}/"
@@ -131,7 +130,6 @@ def main():
             agg["total"] += bucket["total"]
             agg["passed"] += bucket["passed"]
     summary = {
-        "routing": args.routing,
         "dialogues": total_dlg, "passed": passed,
         "pass_rate": round(passed / max(total_dlg, 1), 4),
         "turns": len(all_rows),

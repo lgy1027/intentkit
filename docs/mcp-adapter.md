@@ -1,80 +1,33 @@
-# MCP 适配器:对接 Hermes / OpenClaw 等 MCP 客户端
+# MCP stdio 接入
 
-软接入:把 intentkit 包成 stdio MCP server,宿主 Agent 在配置里注册后,
-主模型可以调用 `recognize` / `list_intents` 两个工具。调不调用、听不听
-结果仍由主模型决定——适合先验证意图层价值;要做硬路由(clarify 短路、
-execute 限工具),走宿主的插件 hook,那是下一步。
-
-## 启动命令
+在宿主可以访问当前项目和意图库的环境运行。先安装项目并通过宿主的密钥管理功能给子进程注入 `INTENTKIT_STATE_SECRET`。未配置或使用已知占位值时，适配器默认拒绝启动。
 
 ```bash
-PYTHONPATH=/path/to/intentkit/src python3 -m intentkit.adapters.mcp \
-    --taxonomy /path/to/intentkit/examples/general-agent/intents.json
+python -m intentkit.adapters.mcp --taxonomy examples/general-agent/intents.json
 ```
 
-默认走六步级联的前置确定性层(会话短路 → 精确规则,零成本、零依赖);
-LLM 只是兜底——灰区消歧与复杂语义才调用,且只看粗筛后的 Top-K
-候选,不看全量工具集。给 server 进程设三个环境变量即可启用兜底,
-任意 OpenAI 兼容接口都行(DeepSeek / 通义 / 本地 vLLM):
+## 客户端配置
 
-```bash
-INTENTKIT_LLM_BASE_URL=https://api.deepseek.com
-INTENTKIT_LLM_MODEL=deepseek-flash
-INTENTKIT_LLM_API_KEY=...        # 只进 server 进程环境,不经工具参数
-```
-
-## 客户端配置(通用形状)
-
-Hermes、OpenClaw 等 MCP 客户端的配置字段名随版本变化,按你装的版本
-文档对号入座;要填的内容就是这三样:command、args、env。
+下面的配置假设客户端会把密钥传给子进程。按实际安装位置替换可执行文件和意图库的绝对路径。使用不继承环境的客户端时，在其安全配置中显式映射变量，不要提交带密钥的配置。
 
 ```json
 {
   "mcpServers": {
     "intentkit": {
-      "command": "python3",
-      "args": ["-m", "intentkit.adapters.mcp",
-               "--taxonomy", "/path/to/intentkit/examples/general-agent/intents.json"],
-      "env": {
-        "PYTHONPATH": "/path/to/intentkit/src",
-        "INTENTKIT_LLM_BASE_URL": "https://api.deepseek.com",
-        "INTENTKIT_LLM_MODEL": "deepseek-flash",
-        "INTENTKIT_LLM_API_KEY": "..."
-      }
+      "command": "python",
+      "args": ["-m", "intentkit.adapters.mcp", "--taxonomy", "/path/to/intents.json"]
     }
   }
 }
 ```
 
-## 工具契约
+默认只用规则。若同时提供 `INTENTKIT_LLM_BASE_URL` 和 `INTENTKIT_LLM_MODEL`，命令行入口会启用主后端，向基础 URL 追加 `/chat/completions`。可通过 `INTENTKIT_LLM_API_KEY` 提供 Bearer 凭证。调用外部模型前确认数据范围。
 
-- `recognize {text, state?, history?}` → 识别结果 JSON:intent(null =
-  unknown)、slots、confidence、action(execute / clarify / confirm /
-  fallback / human)、clarify_question、missing_slots、candidates、
-  intents(多意图子意图列表,含 depends_on / pending_slots 标记)、
-  next_state。字段语义与 Python API 一致,见 [API.md](API.md)。
-  调用方每轮把 `next_state` 按会话存下来,下一轮原样传回 `state`——
-  框架无状态,多轮补槽("想听歌"→"晴天")靠这个。
-- `list_intents {}` → 意图清单 JSON,给调用方建意图→工具映射表用。
+## 两个工具
 
-**state 安全(生产必须)**:`state` 是宿主模型填的工具参数,属于不可信
-输入。给 server 进程设环境变量 `INTENTKIT_STATE_SECRET=<随机长串>`,
-`next_state` 会带 HMAC 签名,伪造/篡改的 state 会被整包丢弃,伪造的
-`pending_confirm` 无法绕过确认直接执行高风险意图。
+- `list_intents` 返回意图定义，不传参数。
+- `recognize` 要求 `text`，可选 `state` 和 `history`。按会话保存 `next_state` 并在下一轮原样传回，按[六种动作](INTEGRATION.md)处理结果。
 
-## 边界
+适配器只返回识别结果，不执行工具。命令行不启用粗筛和多意图模式。自定义后端、粗筛或多意图交接需要在 Python 中装配 `Engine` 后传给 `MCPServer(engine)`。
 
-- 工具执行、回复生成、多步规划都在宿主那边,框架只出决策;
-- 换场景 = 换 `--taxonomy` 文件,不改代码;
-- 还没在真实 Hermes / OpenClaw 上跑过:协议层(initialize / tools/list /
-  tools/call / 多轮 state)有单元测试覆盖,宿主侧配置字段需按版本核对。
-
-## 与级联流水线的关系
-
-MCP 适配器只是传输层:内部装配的是同一个 `Engine`,六步级联
-(会话短路 → 精确规则 → 粗筛 Top-K → 分层抽参 → LLM 兜底 →
-确认门)照常运行。粗筛插件(SetFit / 向量 / BM25 / 决策模型)
-需在 Python 侧装配时注入,本适配器的命令行入口只装配规则 +
-可选 LLM 兜底;需要粗筛或产物包时,用 Python API 自行装配
-`Engine` 后再套 `MCPServer(engine)`。流水线定稿见
-[PIPELINE.md](PIPELINE.md)。
+单行请求默认最多 1,048,576 个字符，`--max-line-chars` 可调整上限。协议测试覆盖初始化、工具列表、调用和状态传递，具体客户端仍需联调。

@@ -223,7 +223,7 @@
       ],
       "risk": "high",
       "tool": "rollback_deployment",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "rollback_deployment",
@@ -317,7 +317,7 @@
       ],
       "risk": "high",
       "tool": "restart_service",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "restart_service",
@@ -523,7 +523,7 @@
       ],
       "risk": "low",
       "tool": "view_logs",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "view_logs",
@@ -1007,7 +1007,7 @@
       ],
       "risk": "low",
       "tool": "view_alerts",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "view_alerts",
@@ -1141,7 +1141,7 @@
       ],
       "risk": "medium",
       "tool": "silence_alert",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "silence_alert",
@@ -1245,7 +1245,7 @@
       ],
       "risk": "medium",
       "tool": "create_incident",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "create_incident",
@@ -1496,7 +1496,7 @@
       ],
       "risk": "low",
       "tool": "query_database",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "query_database",
@@ -2072,7 +2072,7 @@
       ],
       "risk": "high",
       "tool": "manage_dns",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "manage_dns",
@@ -2127,7 +2127,7 @@
       ],
       "risk": "medium",
       "tool": "renew_ssl_certificate",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "renew_ssl_certificate",
@@ -2275,7 +2275,7 @@
       ],
       "risk": "low",
       "tool": "view_ci_pipeline",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "view_ci_pipeline",
@@ -2502,7 +2502,7 @@
       ],
       "risk": "medium",
       "tool": "create_pull_request",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "create_pull_request",
@@ -2728,7 +2728,7 @@
       ],
       "risk": "low",
       "tool": "create_branch",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "create_branch",
@@ -2944,7 +2944,7 @@
       ],
       "risk": "high",
       "tool": "manage_env_vars",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "manage_env_vars",
@@ -3182,7 +3182,7 @@
       ],
       "risk": "high",
       "tool": "destroy_server",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "destroy_server",
@@ -3256,7 +3256,7 @@
       ],
       "risk": "high",
       "tool": "ssh_exec_command",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "ssh_exec_command",
@@ -3736,7 +3736,7 @@
       ],
       "risk": "high",
       "tool": "manage_firewall_rule",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "manage_firewall_rule",

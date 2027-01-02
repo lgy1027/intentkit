@@ -9,19 +9,22 @@ entries go (file, queue, database) is the caller's choice;
 file sink, and the same tools module turns logs back into
 evaluation samples and enrich example candidates.
 
-Privacy: logging is OFF by default. Entries contain the user's raw
-utterance and slot values, so enabling a sink is a data-retention
-decision the caller must make explicitly. ``mask_fn`` rewrites
-text/slot strings before they reach the sink. The state HMAC
-signature (``_sig``) is never logged.
+Privacy: logging is OFF by default, and masked by default when on.
+Enabling a sink is a data-retention decision the caller must make
+explicitly; entries then carry utterance/slot strings rewritten by
+``default_mask`` unless the host passes its own ``mask_fn`` -- raw
+retention requires the explicit opt-in ``mask_fn=False``. The
+state HMAC signature (``_sig``) is never logged.
 """
 from __future__ import annotations
 
 import contextvars
+import hashlib
 import json
 import logging
 import os
 import queue
+import re
 import threading
 import uuid
 from pathlib import Path
@@ -156,6 +159,91 @@ class LogSink(Protocol):
 # Rewrites a raw string (utterance, slot value, ...) before logging.
 MaskFn = Callable[[str], str]
 
+# default_mask patterns, most specific first. Typed placeholders
+# keep the slot's presence/type visible for offline annotation
+# (the annotator can tell a phone/order slot existed) while the
+# value itself is unrecoverable -- such rows still count for
+# tool-hit (intent/action) review, not for slot-exact gold.
+# Bounded quantifiers throughout: unbounded [\w.+-]+@... is
+# quadratic on long word-char runs (50k chars -> seconds), and
+# default_mask caps input length before any pattern runs.
+_MASK_MAX_CHARS = 8192
+_MASK_PATTERNS = (
+    # email / url (query strings routinely carry tokens)
+    (re.compile(r"[\w.+-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63}){1,4}"),
+     "[email]"),
+    (re.compile(r"https?://\S{1,2048}"), "[url]"),
+    # scheme-less www URL (bare domains without www/path survive:
+    # they are usually mentions, not token carriers)
+    (re.compile(r"www\.[\w-]{1,63}(?:\.[\w-]{1,63}){1,4}"
+                r"(?:/\S{0,2048})?"), "[url]"),
+    # CN resident id: 17 digits + check char (before phone/long-run)
+    (re.compile(r"(?<!\d)\d{17}[\dXx](?!\d)"), "[id]"),
+    # CN mobile, optional +86 and space/dash/dot grouping
+    (re.compile(r"(?<!\d)(?:\+?86[ .-]?)?1[3-9]\d(?:[ .-]?\d){8}"
+                r"(?!\d)"), "[phone]"),
+    # CN landline with area code (010-12345678)
+    (re.compile(r"(?<!\d)0\d{2,3}[- ]\d{7,8}(?!\d)"), "[phone]"),
+    # alphanumeric id token carrying >=6 digits (order/ticket ids);
+    # short codes like flight CA1832 survive
+    (re.compile(r"(?<![A-Za-z0-9])[A-Za-z]{1,4}[-_]?\d{6,}"
+                r"(?![A-Za-z0-9])"), "[id]"),
+    # grouped long number (bank card 6222 0212 3456 7890,
+    # dotted 6222.0212.3456.7890)
+    (re.compile(r"(?<!\d)\d{4}(?:[ .-]\d{4}){2,3}(?!\d)"),
+     "[number]"),
+    # any remaining long digit run (bank card, landline, long
+    # account/amount): >=7 contiguous digits. Short numbers --
+    # quantities, times, separated dates -- survive,
+    # so slot completeness stays annotatable for those.
+    (re.compile(r"(?<!\d)\d{7,}(?!\d)"), "[number]"),
+)
+
+
+def default_mask(text: str) -> str:
+    """Conservative regex ``mask_fn`` floor for shadow logging.
+
+    Masks email, URL, CN resident id, CN mobile, alphanumeric
+    ids with >=6 digits, and digit runs >=7, as typed
+    placeholders (``[phone]`` / ``[id]`` / ...). This is a
+    floor, not a compliance guarantee: names, addresses and
+    other free-text identifiers are not regex-detectable, so
+    hosts with those in traffic must wrap/extend it. Masking
+    runs before the sink on text, slots, state, trace detail
+    and feedback notes; a host mask that must preserve a slot
+    value for annotation should keep its format (e.g. last 4)
+    deliberately, not drop masking."""
+    out = text or ""
+    truncated = len(out) > _MASK_MAX_CHARS
+    if truncated:
+        # Length cap: shadow rows are utterances/slot values, not
+        # documents. The tail is dropped, never logged unmasked.
+        out = out[:_MASK_MAX_CHARS]
+    for pattern, placeholder in _MASK_PATTERNS:
+        out = pattern.sub(placeholder, out)
+    if truncated:
+        out += "[truncated]"
+    return out
+
+
+def resolve_mask_fn(mask_fn: Any) -> Optional[MaskFn]:
+    """Normalize a host ``mask_fn`` argument to the internal form.
+
+    ``None`` (the default) -> ``default_mask``: turning a sink on
+    must not silently retain raw utterances. ``False`` -> ``None``
+    internally, i.e. raw retention, only on explicit opt-in. A
+    callable passes through. Anything else is a host bug and
+    raises instead of guessing."""
+    if mask_fn is None:
+        return default_mask
+    if mask_fn is False:
+        return None
+    if callable(mask_fn):
+        return mask_fn
+    raise TypeError(
+        "mask_fn must be None (default_mask), False (raw, explicit "
+        f"opt-in) or a callable, got {type(mask_fn).__name__}")
+
 
 def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
@@ -174,9 +262,33 @@ def _json_safe(value: Any) -> Any:
         return repr(value)
 
 
+def _mask_session_id(session_id: Any,
+                     mask_fn: Optional[MaskFn]) -> str:
+    """Session ids correlate offline sequences but are identity:
+    with a mask set, log a stable hash (correlation preserved,
+    raw id unrecoverable); without, keep the host's value."""
+    raw = str(session_id)
+    if mask_fn is None:
+        return raw
+    digest = hashlib.sha256(raw.encode("utf-8")).hexdigest()
+    return f"sess:{digest[:16]}"
+
+
 def _mask_value(value: Any, mask_fn: Optional[MaskFn]) -> Any:
     if mask_fn is None:
         return value
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        # Numeric slots (phone as int, long id) bypassed the
+        # string mask entirely. Run the mask over the decimal
+        # form; unchanged short quantities stay numeric for
+        # slot annotation, masked ones become the placeholder.
+        try:
+            masked = mask_fn(repr(value))
+        except Exception:
+            return "[mask-error]"
+        return value if masked == repr(value) else masked
     if isinstance(value, str):
         try:
             return mask_fn(value)
@@ -236,7 +348,7 @@ def build_log_entry(
     metadata: Optional[dict[str, Any]],
     result: RecognitionResult,
     latency_ms: float,
-    mask_fn: Optional[MaskFn] = None,
+    mask_fn: Optional[MaskFn] = default_mask,
     namespace: Optional[str] = None,
     turn_id: Optional[str] = None,
 ) -> dict[str, Any]:
@@ -253,6 +365,9 @@ def build_log_entry(
         **_observation_fields(text),
         "expanded": any("expanded=true" in (t.detail or "")
                         for t in result.trace),
+        # Structured cost field for report llm_calls_per_turn;
+        # absent on legacy logs (never inferred from trace).
+        "llm_calls": result.metadata.get("llm_calls"),
         # Forced namespace tag: log-feedback streams of different
         # namespaces must never mix (enrich backfill is per-space).
         "namespace": namespace or "default",
@@ -289,13 +404,16 @@ def build_log_entry(
                     "confidence": s.confidence,
                     "slots": _mask_value(_json_safe(s.slots), mask_fn),
                     "missing_slots": list(s.missing_slots),
-                    "depends_on": s.depends_on,
                 }
                 for s in result.intents
             ],
         },
+        # Trace detail can embed raw slot values (e.g. slot
+        # normalization failures quote the value): mask it too,
+        # or mask_fn is bypassed through the trace.
         "trace": [
-            {"stage": t.stage, "detail": t.detail,
+            {"stage": t.stage,
+             "detail": _mask_value(t.detail, mask_fn),
              "latency_ms": t.latency_ms}
             for t in result.trace
         ],
@@ -305,7 +423,8 @@ def build_log_entry(
     # fallback-then-restate sequences; only carried when the caller
     # put it in metadata (we never invent identity).
     if isinstance(metadata, dict) and metadata.get("session_id") is not None:
-        entry["session_id"] = str(metadata["session_id"])
+        entry["session_id"] = _mask_session_id(
+            metadata["session_id"], mask_fn)
     return entry
 
 
@@ -317,6 +436,7 @@ def build_feedback_entry(
     note: Optional[str] = None,
     namespace: Optional[str] = None,
     turn_id: Optional[str] = None,
+    mask_fn: Optional[MaskFn] = default_mask,
 ) -> dict[str, Any]:
     entry: dict[str, Any] = {
         "kind": LOG_KIND_FEEDBACK,
@@ -336,7 +456,8 @@ def build_feedback_entry(
     if correct_intent is not None:
         entry["correct_intent"] = correct_intent
     if note is not None:
-        entry["note"] = note
+        # Free-text note: same masking as utterance/slots.
+        entry["note"] = _mask_value(note, mask_fn)
     return entry
 
 
@@ -357,14 +478,16 @@ def build_router_log_entry(
     latency_ms: float = 0.0,
     namespace: Optional[str] = None,
     session_id: Optional[str] = None,
-    mask_fn: Optional[MaskFn] = None,
+    mask_fn: Optional[MaskFn] = default_mask,
     error: Optional[str] = None,
 ) -> dict[str, Any]:
     """One Step 2 router decision for the real-log reflux loop
     (Step 4 定稿). Offline, join on ``id`` with the recognition /
     feedback entries to label gray-zone and false-direct samples:
     ``final_intent`` / ``outcome`` are filled by that join, never
-    guessed here. Raw text is masked when ``mask_fn`` is set."""
+    guessed here. Text is masked by ``default_mask`` unless the
+    caller passes ``mask_fn=None`` (raw, explicit opt-in -- the
+    Engine/SetFit ``mask_fn=False`` form resolves to this)."""
     top = candidates[0] if candidates else None
     second = candidates[1] if len(candidates) > 1 else None
     entry: dict[str, Any] = {
@@ -403,9 +526,9 @@ def build_router_log_entry(
         "outcome": None,
     }
     if session_id is not None:
-        entry["session_id"] = str(session_id)
+        entry["session_id"] = _mask_session_id(session_id, mask_fn)
     if error:
-        entry["error"] = error
+        entry["error"] = _mask_value(error, mask_fn)
     return entry
 
 

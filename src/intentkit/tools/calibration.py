@@ -88,7 +88,7 @@ class PlattCalibrator:
         return _sigmoid(self.a * _logit(confidence) + self.b)
 
     def applies_to(self, candidate: Candidate) -> bool:
-        if candidate.source == "state":
+        if candidate.source in ("state", "context"):
             return False  # context hard-coded scores are not backend scores
         return self.sources is None or candidate.source in self.sources
 
@@ -142,13 +142,13 @@ def fit_platt(
     n = len(pairs)
     for _ in range(iterations):
         ga = gb = 0.0
-        for x, y in zip(xs, ys):
+        for x, y in zip(xs, ys, strict=False):
             err = _sigmoid(a * x + b) - y
             ga += err * x
             gb += err
         ga = ga / n + l2 * (a - 1.0) / n
         gb = gb / n + l2 * b / n
-        # Projected gradient: a >= 0 always (audit #12). Without this,
+        # Projected gradient: a >= 0 always. Without this,
         # anti-correlated pairs fit a negative slope and flip semantics.
         a = max(0.0, a - lr * ga)
         b -= lr * gb
@@ -187,7 +187,7 @@ def _collect(engine, examples):
         if result.intent is None:
             coverage["dropped_no_prediction"] += 1
             continue
-        if result.source == "state":
+        if result.source in ("state", "context"):
             # Confirm replies / slot fills carry hard-coded confidences
             # (0.95/0.98), not backend scores -- never fit on them.
             coverage["dropped_context"] += 1

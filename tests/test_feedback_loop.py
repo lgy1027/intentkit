@@ -73,7 +73,10 @@ def feedback_entry(log_id, outcome, correct_intent=None):
 class LogRecordingTests(unittest.TestCase):
     def test_entry_completeness_and_log_id(self):
         entries = []
-        eng = Engine(make_taxonomy(), log_sink=entries.append)
+        # mask_fn=False: raw retention is explicit opt-in now;
+        # this test asserts the raw entry shape.
+        eng = Engine(make_taxonomy(), log_sink=entries.append,
+                     mask_fn=False)
         result = eng.recognize("放一首晴天",
                                metadata={"session_id": "s1"})
         self.assertEqual(len(entries), 1)
@@ -286,6 +289,9 @@ class AnnotationMergeTests(unittest.TestCase):
             for row in rows:
                 if row["text"].startswith("今天股票"):
                     row["intent"] = None
+                # Human labeled: flip needs_review or merge
+                # whitelist refuses the row (shadow/DoS group).
+                row["_feedback"]["needs_review"] = False
             dataset = Path(tmp) / "dataset.jsonl"
             dataset.write_text(
                 json.dumps({"text": "播报新闻", "intent": "play_news"},
@@ -300,8 +306,13 @@ class AnnotationMergeTests(unittest.TestCase):
             self.assertEqual((report2.added, report2.duplicates), (0, 2))
             merged = load_dataset(dataset)
             self.assertTrue(all("_feedback" not in r for r in merged))
-            self.assertIn({"text": "播报新闻", "intent": "play_music"},
-                          merged)
+            corrected = [r for r in merged
+                         if r["intent"] == "play_music"]
+            self.assertEqual(len(corrected), 1)
+            self.assertEqual(corrected[0]["text"], "播报新闻")
+            # action/misexecuted gold survive the merge.
+            self.assertEqual(corrected[0]["action"], "execute")
+            self.assertIs(corrected[0]["misexecuted"], True)
 
     def test_annotation_rows_prefill(self):
         entries = [
@@ -374,6 +385,8 @@ class JsonlSinkAndLoopTests(unittest.TestCase):
         suspects = find_suspects(entries)
         self.assertEqual(len(suspects), 1)
         rows = annotation_rows(suspects)
+        for row in rows:  # human confirmed the gold
+            row["_feedback"]["needs_review"] = False
         before = [{"text": "播报新闻", "intent": "play_news"}]
         with tempfile.TemporaryDirectory() as tmp:
             dataset = Path(tmp) / "dataset.jsonl"

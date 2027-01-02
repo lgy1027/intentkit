@@ -34,7 +34,7 @@ def taxonomy():
 
 # v0.3-issued state: v1 shape, no envelope keys.
 V03_STATE = {"v": 1, "context": {
-    "active_intent": "play_music", "slots": {},
+    "clarify_kind": "slot_fill", "active_intent": "play_music", "slots": {},
     "awaiting_slot": "song", "attempts": 0}}
 
 
@@ -90,26 +90,35 @@ class TestSecureDefaults(unittest.TestCase):
         with self.assertWarns(UserWarning):
             Engine(taxonomy(), state_secret="changeme")
 
-    def test_adapters_warn_without_secret(self):
+    def test_adapters_refuse_without_secret(self):
+        # Fail closed (audit 2026-12-25): warning-only let forged
+        # state through in production; explicit opt-in warns.
         env = {k: v for k, v in os.environ.items()
                if k != "INTENTKIT_STATE_SECRET"}
         with unittest.mock.patch.dict(os.environ, env, clear=True):
-            with self.assertWarns(UserWarning):
+            with self.assertRaises(ValueError):
                 make_wsgi_app(Engine(taxonomy()))
-            with self.assertWarns(UserWarning):
+            with self.assertRaises(ValueError):
                 MCPServer(Engine(taxonomy()))
+            with self.assertWarns(UserWarning):
+                make_wsgi_app(Engine(taxonomy()),
+                              allow_unsigned_state=True)
+            with self.assertWarns(UserWarning):
+                MCPServer(Engine(taxonomy()),
+                          allow_unsigned_state=True)
 
     def test_mcp_server_version_matches_package(self):
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            server = MCPServer(Engine(taxonomy()))
+            server = MCPServer(Engine(taxonomy()),
+                               allow_unsigned_state=True)
         self.assertEqual(server.version, intentkit.__version__)
 
 
 class TestPublicApi(unittest.TestCase):
     def test_internal_names_not_exported(self):
         for name in ("NamespaceSnapshot", "SessionState",
-                     "schema_hash", "resolve_groups",
+                     "schema_hash", "IntentGroup",
                      "enrich_cache_key", "ENRICH_PROMPT_VERSION",
                      "RULE_FAST_PATH_LEVELS", "META_ENRICHED_BY"):
             self.assertNotIn(name, intentkit.__all__)
@@ -120,7 +129,7 @@ class TestPublicApi(unittest.TestCase):
         match = re.search(r'^version = "([^"]+)"', text, re.M)
         self.assertIsNotNone(match)
         self.assertEqual(match.group(1), intentkit.__version__)
-        self.assertEqual(intentkit.__version__, "0.6.6")
+        self.assertEqual(intentkit.__version__, "0.7.0")
 
 
 if __name__ == "__main__":

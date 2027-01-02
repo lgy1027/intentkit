@@ -9,11 +9,10 @@ Per-intent fast-path levels (IntentSpec.rule_fast_path; default
 a whole-utterance verbatim example; keyword / example-substring /
 pattern hits score capped and merely boost the intent into the
 LLM Top-K pool (engine force-include, LLM may veto). "guarded"
-never directs, boost only. "full" (True) is host-explicit opt-in:
+never directs, boost only. "full" is host-explicit opt-in:
 multi-keyword hits may direct, a single keyword still only boosts
-(SINGLE_KEYWORD_CAP). "off" (False) never matches here (control
-plane confirm/cancel/negation lives outside this stage; the
-residual probe still sees examples/keywords as signals).
+(SINGLE_KEYWORD_CAP). "off" never matches here (control
+plane confirm/cancel/negation lives outside this stage).
 
 Negation (audit #5): a substring hit inside a negated clause ("我不要
 退款") must not fast-path to execute. When every match for an intent is
@@ -24,25 +23,18 @@ inside the matched span itself don't count, so intents whose own
 phrasing contains a negation word ("取消订单", "别放了", "订单不要了")
 are not hurt -- only a negation *before* the match negates it.
 
-Group narrowing (validation fix #4, opt-in ``group_narrowing``,
-default off): on very large taxonomies the per-intent substring
-scans dominate rule-stage cost. When enabled, only intents in the
-top groups by keyword affinity are fully scored -- plus any intent
-with an exact-example or pattern hit, which are never narrowed
-away. An intent reachable only by an example substring in a
-non-top group can be missed; that recall/compute trade is the
-caller's explicit choice, so the default path is unchanged.
 """
 from __future__ import annotations
 
+import hashlib
 import re
 import threading
+from collections import deque
 
 from ..feedback import record_gate, set_rule_hit_kind
-from ..groups import resolve_groups
 from ..language import is_negated_before
 from ..models import Candidate, IntentSpec, RecognitionRequest
-from ..slots import compile_pattern
+from ..patterns import compile_pattern
 from ..taxonomy import Taxonomy
 from .base import StageResult
 
@@ -95,10 +87,9 @@ GUARDED_KEYWORD_HINT_SCORE = 0.44
 SHARED_STEM_MIN_DF = 4
 SHARED_STEM_HINT_SCORE = 0.44
 
-# Negation definitions live in intentkit.language (single
-# source shared with the residual probe; semantic negation and
-# control stop words are separate lists there). Alias kept for
-# readability at the call sites below.
+# Negation definitions live in intentkit.language (semantic
+# negation and control stop words are separate lists there).
+# Alias kept for readability at the call sites below.
 _is_negated = is_negated_before
 
 
@@ -126,24 +117,131 @@ def evidence_hit_kind(evidence: str) -> str:
     return "none"
 
 
-def is_strong_hit(candidate) -> bool:
-    """Internal "strong different-intent signal" test for probe /
-    switch decisions. Historically proxied by confidence >= 0.86
-    (the old one-keyword score); since a lone keyword is capped
-    at SINGLE_KEYWORD_CAP for execution purposes, the score no
-    longer encodes signal strength -- the evidence kind does.
-    A capped, unguarded single keyword is a strong *signal*
-    (it may switch/split/probe) while remaining unable to
-    execute on its own. Guarded and negated hits never count.
+def _all_keyword_df(all_specs: list[IntentSpec]) -> list[dict]:
+    """Cross-intent document frequency per keyword, for all specs.
+
+    Definition (unchanged): df(spec, keyword) counts OTHER specs
+    (different name) where the keyword occurs in one of their
+    keywords/examples, or one of their keywords occurs inside it.
+
+    The naive form is O(specs^2 x keywords x examples) substring
+    scans -- 2.4s cold at 500 tools. This computes the same sets
+    with one Aho-Corasick automaton over the distinct keywords:
+    scanning every keyword/example text once yields, per keyword,
+    the specs whose texts contain it; scanning each keyword once
+    yields the specs owning a keyword contained in it. Union
+    minus same-name specs is exactly the definition, including
+    empty keywords ("" occurs in any text; only "" occurs in "").
     """
-    if candidate is None:
-        return False
-    if candidate.confidence >= 0.86:
-        return True
-    evidence = candidate.evidence or ""
-    return (candidate.confidence >= SINGLE_KEYWORD_CAP
-            and evidence_hit_kind(evidence) == "single_kw"
-            and not evidence.startswith(("guarded ", "negated: ")))
+    patterns: list[str] = []
+    pattern_id: dict[str, int] = {}
+    # Spec sets are int bitmasks: union/count stay fast when a
+    # shared stem is owned by hundreds of specs.
+    owners: list[int] = []          # pattern -> owning spec mask
+    empty_owners = 0                # specs owning the "" keyword
+    specs_with_text = 0             # specs with any keyword/example
+    for i, spec in enumerate(all_specs):
+        bit = 1 << i
+        if spec.keywords or spec.examples:
+            specs_with_text |= bit
+        for keyword in spec.keywords:
+            if keyword == "":
+                empty_owners |= bit
+                continue
+            pid = pattern_id.get(keyword)
+            if pid is None:
+                pid = len(patterns)
+                pattern_id[keyword] = pid
+                patterns.append(keyword)
+                owners.append(0)
+            owners[pid] |= bit
+
+    # Aho-Corasick build: children / fail / output pattern ids.
+    children: list[dict] = [{}]
+    fail = [0]
+    output: list[list] = [[]]
+    for pid, pattern in enumerate(patterns):
+        node = 0
+        for ch in pattern:
+            nxt = children[node].get(ch)
+            if nxt is None:
+                nxt = len(children)
+                children[node][ch] = nxt
+                children.append({})
+                fail.append(0)
+                output.append([])
+            node = nxt
+        output[node].append(pid)
+    queue = deque()
+    for nxt in children[0].values():
+        queue.append(nxt)
+    while queue:
+        node = queue.popleft()
+        for ch, nxt in children[node].items():
+            state = fail[node]
+            while state and ch not in children[state]:
+                state = fail[state]
+            fail[nxt] = children[state].get(ch, 0)
+            output[nxt] = output[nxt] + output[fail[nxt]]
+            queue.append(nxt)
+
+    def scan(text: str, matched: set) -> None:
+        state = 0
+        for ch in text:
+            nxt = children[state].get(ch)
+            while nxt is None and state:
+                state = fail[state]
+                nxt = children[state].get(ch)
+            state = nxt or 0
+            if output[state]:
+                matched.update(output[state])
+
+    # pattern_matches[pid]: keywords occurring inside this keyword.
+    # Scanning a spec's own keyword texts would recompute exactly
+    # this, so occurs_in reuses it instead of rescanning.
+    pattern_matches: list[set] = []
+    for pattern in patterns:
+        matched: set = set()
+        scan(pattern, matched)
+        pattern_matches.append(matched)
+    # contained[pid]: specs owning a keyword that occurs inside
+    # this keyword ("" keyword owners count for every keyword).
+    contained: list[int] = []
+    for matched in pattern_matches:
+        specs_hit = empty_owners
+        for pid in matched:
+            specs_hit |= owners[pid]
+        contained.append(specs_hit)
+    # occurs_in[pid]: specs whose keyword/example text contains it.
+    occurs_in: list[int] = [0] * len(patterns)
+    for pid, matched in enumerate(pattern_matches):
+        for qid in matched:
+            occurs_in[qid] |= owners[pid]
+    for i, spec in enumerate(all_specs):
+        seen: set = set()
+        for text in spec.examples:
+            if text:
+                scan(text, seen)
+        bit = 1 << i
+        for pid in seen:
+            occurs_in[pid] |= bit
+
+    same_name: dict[str, int] = {}
+    for i, spec in enumerate(all_specs):
+        same_name[spec.name] = same_name.get(spec.name, 0) | (1 << i)
+    result: list[dict] = []
+    for _i, spec in enumerate(all_specs):
+        excluded = same_name[spec.name]
+        df: dict[str, int] = {}
+        for keyword in spec.keywords:
+            if keyword == "":
+                mask = specs_with_text | empty_owners
+            else:
+                pid = pattern_id[keyword]
+                mask = occurs_in[pid] | contained[pid]
+            df[keyword] = (mask & ~excluded).bit_count()
+        result.append(df)
+    return result
 
 
 class _SpecIndex:
@@ -156,19 +254,32 @@ class _SpecIndex:
     __slots__ = ("spec", "exact", "substring_examples", "keywords",
                  "keyword_df")
 
-    def __init__(self, spec: IntentSpec, all_specs: list[IntentSpec]):
+    def __init__(self, spec: IntentSpec, all_specs: list[IntentSpec],
+                 keyword_df: dict | None = None):
         self.spec = spec
         self.exact = frozenset(spec.examples)
         self.substring_examples = [e for e in spec.examples if len(e) >= 2]
-        self.keywords = [(k, k.lower()) for k in spec.keywords]
-        self.keyword_df = {}
-        for keyword in spec.keywords:
-            self.keyword_df[keyword] = sum(
-                1 for other in all_specs
-                if other.name != spec.name and (
-                    any(keyword in k or k in keyword
-                        for k in other.keywords)
-                    or any(keyword in e for e in other.examples)))
+        # Dedup exact repeats and drop empty keywords: ["退款",
+        # "退款"] must not count as multi-keyword evidence, and
+        # "" matches every utterance.
+        seen_kw: set[str] = set()
+        self.keywords = []
+        for k in spec.keywords:
+            if not k or not k.strip() or k.lower() in seen_kw:
+                continue
+            seen_kw.add(k.lower())
+            self.keywords.append((k, k.lower()))
+        if keyword_df is None:
+            # Standalone construction: same definition, one spec.
+            keyword_df = {}
+            for keyword in spec.keywords:
+                keyword_df[keyword] = sum(
+                    1 for other in all_specs
+                    if other.name != spec.name and (
+                        any(keyword in k or k in keyword
+                            for k in other.keywords)
+                        or any(keyword in e for e in other.examples)))
+        self.keyword_df = keyword_df
 
 
 class RuleRecognizer:
@@ -189,13 +300,11 @@ class RuleRecognizer:
         self,
         accept_confidence: float = 0.90,
         accept_margin: float = 0.08,
-        group_narrowing: bool = False,
-        group_narrowing_top_groups: int = 3,
         keyword_direct: bool = False,
     ) -> None:
         self.accept_confidence = accept_confidence
         self.accept_margin = accept_margin
-        # Recall-boost mode (2026-12-21, default): fuzzy keyword /
+        # Recall-boost mode: fuzzy keyword /
         # example-substring hits never accept (skip the backend);
         # the engine force-includes them in the LLM Top-K pool
         # where the LLM can veto. Only exact-example / pattern
@@ -203,32 +312,45 @@ class RuleRecognizer:
         # restore it with keyword_direct=True (Engine:
         # rule_keyword_direct=True).
         self.keyword_direct = keyword_direct
-        self.group_narrowing = group_narrowing
-        self.group_narrowing_top_groups = max(
-            1, int(group_narrowing_top_groups))
-        # Single-entry index cache keyed on taxonomy identity +
-        # version_counter (register() invalidates). Lock-guarded;
-        # the index itself is immutable once built.
-        self._index_key: tuple | None = None
+        # Single-entry index cache keyed on a content fingerprint
+        # of the rule material (高7: id(taxonomy) is reused after a
+        # taxonomy is released, so an identity key can false-hit a
+        # stale index for a different taxonomy; in-place mutation
+        # without touch() was the same hole). Lock-guarded; the
+        # index itself is immutable once built.
+        self._index_key: str | None = None
         self._index: list[_SpecIndex] = []
         self._index_lock = threading.Lock()
-        self._groups_key: tuple | None = None
-        self._groups: list = []
+
+    @staticmethod
+    def _fingerprint(all_specs: list[IntentSpec]) -> str:
+        """Content fingerprint of everything recognize() reads from
+        a spec (name/level/risk/examples/keywords/patterns), same
+        shape as plugins.common.seed_fingerprint."""
+        parts = []
+        for spec in all_specs:
+            parts.append("\0".join((
+                spec.name, spec.fast_path_level, spec.risk,
+                "\x01".join(spec.examples),
+                "\x01".join(spec.keywords),
+                "\x01".join(spec.patterns),
+            )))
+        return hashlib.sha256(
+            "\x02".join(parts).encode("utf-8")).hexdigest()
 
     def _indexed(self, taxonomy: Taxonomy) -> list[_SpecIndex]:
-        key = (id(taxonomy), getattr(taxonomy, "version_counter", None))
+        all_specs = taxonomy.all()
+        key = self._fingerprint(all_specs)
         with self._index_lock:
             if self._index_key == key:
                 return self._index
         # "off" intents route through the main backend only; their
-        # weak rules must not misfire. (The residual probe still
-        # sees their examples/keywords as signals, so a second
-        # request is detected and clarified / LLM-recognized rather
-        # than silently dropped.) Guarded/exact intents stay in the
-        # index with restricted scoring (see recognize()).
-        all_specs = taxonomy.all()
+        # weak rules must not misfire. Guarded/exact intents stay
+        # in the index with restricted scoring (see recognize()).
+        dfs = _all_keyword_df(all_specs)
         index = [
-            _SpecIndex(spec, all_specs) for spec in all_specs
+            _SpecIndex(spec, all_specs, dfs[i])
+            for i, spec in enumerate(all_specs)
             if spec.fast_path_level != "off"
         ]
         with self._index_lock:
@@ -236,65 +358,12 @@ class RuleRecognizer:
             self._index = index
         return index
 
-    def _narrowed(
-        self, entries: list[_SpecIndex], taxonomy: Taxonomy,
-        text: str, lowered: str,
-    ) -> list[_SpecIndex]:
-        """Opt-in group narrowing: fully score only the top groups
-        by keyword affinity, plus exact-example / pattern hits
-        anywhere. No keyword signal at all -> score everything
-        (narrowing must never turn a miss into a blind spot)."""
-        if not self.group_narrowing or len(entries) <= 16:
-            return entries
-        key = (id(taxonomy), getattr(taxonomy, "version_counter", None))
-        with self._index_lock:
-            if self._groups_key != key:
-                self._groups = resolve_groups(taxonomy)
-                self._groups_key = key
-            groups = self._groups
-        if len(groups) < 3:
-            return entries
-        group_of = {
-            name: group.name
-            for group in groups for name in group.intents
-        }
-        affinity: dict[str, int] = {}
-        always: set[str] = set()
-        for entry in entries:
-            spec = entry.spec
-            if text in entry.exact or any(
-                    compile_pattern(p, re.IGNORECASE).search(text)
-                    for p in spec.patterns):
-                always.add(spec.name)
-            if spec.fast_path_level == "exact":
-                continue
-            hits = sum(
-                1 for _k, k_lower in entry.keywords
-                if k_lower in lowered)
-            if hits:
-                group = group_of.get(spec.name)
-                if group is not None:
-                    affinity[group] = affinity.get(group, 0) + hits
-        if not affinity:
-            return entries
-        top_groups = {
-            name for name, _ in sorted(
-                affinity.items(), key=lambda kv: -kv[1]
-            )[: self.group_narrowing_top_groups]
-        }
-        return [
-            entry for entry in entries
-            if entry.spec.name in always
-            or group_of.get(entry.spec.name) in top_groups
-        ]
-
     def recognize(self, request: RecognitionRequest, taxonomy: Taxonomy) -> StageResult:
         text = request.text.strip()
         lowered = text.lower()
         candidates: list[Candidate] = []
 
-        for entry in self._narrowed(
-                self._indexed(taxonomy), taxonomy, text, lowered):
+        for entry in self._indexed(taxonomy):
             spec = entry.spec
             if not request.allows(spec.name):
                 continue
@@ -320,11 +389,24 @@ class RuleRecognizer:
                     score = GUARDED_CAP if level == "guarded" else 0.98
                     hits.append((score, f"pattern: {pattern}", m.start()))
             if True:
-                keyword_hits = []
+                raw_hits = []
                 for keyword, keyword_lower in entry.keywords:
                     idx = lowered.find(keyword_lower)
                     if idx >= 0:
-                        keyword_hits.append((keyword, idx))
+                        raw_hits.append((keyword, idx))
+                # Nested/overlapping hits are one piece of
+                # evidence: ["退款", "退"] on "退款" is a single
+                # keyword mention, not multi (longest span wins).
+                keyword_hits = []
+                for keyword, idx in sorted(
+                        raw_hits, key=lambda h: -len(h[0])):
+                    span = (idx, idx + len(keyword))
+                    if any(span[0] < k_idx + len(k)
+                           and k_idx < span[1]
+                           for k, k_idx in keyword_hits):
+                        continue
+                    keyword_hits.append((keyword, idx))
+                keyword_hits.sort(key=lambda h: h[1])
                 if keyword_hits:
                     if level in ("full", "exact"):
                         # One keyword hit is a hint, hard-capped

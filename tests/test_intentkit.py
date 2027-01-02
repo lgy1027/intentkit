@@ -79,7 +79,7 @@ class TestRuleStage(unittest.TestCase):
     def test_slot_inheritance(self):
         r = self.engine.recognize(
             "明天吧",
-            state={"v": 1, "context": {"active_intent": "book_flight", "slots": {"city": "北京"}}},
+            state={"v": 1, "context": {"clarify_kind": "slot_fill", "active_intent": "book_flight", "awaiting_slot": "date", "slots": {"city": "北京"}}},
         )
         self.assertEqual(r.intent, "book_flight")
         self.assertEqual(r.action, Action.EXECUTE)
@@ -106,7 +106,7 @@ class TestContext(unittest.TestCase):
 
     def test_free_text_prefix_stripped(self):
         r1 = self.engine.recognize("我想听歌")
-        r2 = self.engine.recognize("就听周杰伦的晴天吧", state=r1.next_state)
+        r2 = self.engine.recognize("就选周杰伦的晴天吧", state=r1.next_state)
         self.assertEqual(r2.slots, {"song": "周杰伦的晴天"})
 
     def test_cancel_breaks_out(self):
@@ -126,6 +126,58 @@ class TestContext(unittest.TestCase):
         r2 = self.engine.recognize("我要退款", state=r1.next_state)
         self.assertEqual(r2.intent, "refund")  # not song="我要退款"
 
+    def test_inheritable_slot_carried_across_turns(self):
+        from datetime import datetime, timedelta
+        now = [datetime(2026, 12, 22, 10, 0, 0)]
+        tax = Taxonomy([
+            IntentSpec(
+                name="query_news", description="查新闻",
+                examples=["查科技新闻", "还有别的吗"], keywords=["新闻", "别的"],
+                slots=[SlotSpec(name="topic", required=True, inheritable=True,
+                                pattern=r"(科技|财经|体育)", prompt="看哪方面新闻?")],
+            ),
+            IntentSpec(
+                name="summarize_news", description="总结新闻",
+                examples=["总结一下"], keywords=["总结"],
+                slots=[SlotSpec(name="topic", required=True, inheritable=True,
+                                pattern=r"(科技|财经|体育)", prompt="总结哪方面?")],
+            ),
+        ])
+        class Backend:
+            name = "fake_llm"
+            def recognize(self, request, taxonomy, restrict_to=None):
+                from intentkit.models import Candidate
+                from intentkit.recognizers.base import StageResult
+                intent = ("summarize_news" if "总结" in request.text
+                          else "query_news")
+                slots = {"topic": "科技"} if "科技" in request.text else {}
+                return StageResult(
+                    candidates=[Candidate(intent, 0.95, self.name)],
+                    slots=slots,
+                    slots_raw={k: str(v) for k, v in slots.items()})
+        eng = Engine(tax, recognizer=Backend(),
+                     now_fn=lambda: now[0])
+        r1 = eng.recognize("查科技新闻")
+        self.assertEqual(r1.action, Action.EXECUTE)
+        self.assertEqual(r1.slots.get("topic"), "科技")
+        # Same-intent follow-up within 300s inherits topic
+        now[0] += timedelta(seconds=120)
+        r2 = eng.recognize("还有别的吗", state=r1.next_state)
+        self.assertEqual(r2.intent, "query_news")
+        self.assertEqual(r2.action, Action.EXECUTE)
+        self.assertEqual(r2.slots.get("topic"), "科技")
+        # Cross-intent does NOT inherit by bare slot name
+        r_cross = eng.recognize("总结一下", state=r1.next_state)
+        self.assertEqual(r_cross.intent, "summarize_news")
+        self.assertEqual(r_cross.action, Action.CLARIFY)
+        self.assertNotIn("topic", r_cross.slots)
+        # Same-intent after >300s expires
+        now[0] += timedelta(seconds=301)
+        r3 = eng.recognize("还有别的吗", state=r2.next_state)
+        self.assertEqual(r3.intent, "query_news")
+        self.assertEqual(r3.action, Action.CLARIFY)
+        self.assertNotIn("topic", r3.slots)
+
     def test_confirmation_reply(self):
         state = {"v": 1, "context": {"pending_confirm": {
             "intent": "refund", "slots": {"order_id": "A123"}}}}
@@ -138,7 +190,7 @@ class TestContext(unittest.TestCase):
     def test_clarify_attempts_capped(self):
         # Awaiting a structured slot the user never provides
         state = {"v": 1, "context": {
-            "active_intent": "order_status", "slots": {},
+            "clarify_kind": "slot_fill", "active_intent": "order_status", "slots": {},
             "awaiting_slot": "order_id", "attempts": 0}}
         r = self.engine.recognize("嗯嗯", state=state)
         self.assertEqual(r.action, Action.CLARIFY)
@@ -171,7 +223,8 @@ class TestCascadeAndLLM(unittest.TestCase):
 
         r = engine.recognize("我的包裹到哪了")    # falls through to LLM
         self.assertEqual(r.intent, "order_status")
-        self.assertEqual(r.slots["order_id"], "C789")
+        self.assertNotIn("order_id", r.slots)  # C789 only occurs in the model response.
+        self.assertEqual(r.action, Action.CLARIFY)
         self.assertEqual(len(calls), 1)
 
     def test_llm_hallucinated_label_dropped(self):
@@ -260,7 +313,7 @@ class TestAdaptersAndEval(unittest.TestCase):
         self.assertEqual(route(state), "order_agent")
 
     def test_wsgi(self):
-        app = make_wsgi_app(self.engine)
+        app = make_wsgi_app(self.engine, allow_unsigned_state=True)
         body = json.dumps({"text": "查订单 A123"}).encode()
         environ = {
             "PATH_INFO": "/recognize", "REQUEST_METHOD": "POST",
@@ -324,19 +377,23 @@ class TestTaxonomyFormat(unittest.TestCase):
 
 
 class TestFourStepFlow(unittest.TestCase):
-    def test_rule_fast_path_skips_llm(self):
+    def test_slotted_rule_hit_goes_to_llm(self):
+        # Per-scenario split: refund needs order_id, so the rule
+        # hit only nominates; the LLM decides + extracts.
         calls = []
 
         def fake_llm(system, user):
             calls.append(user)
-            return json.dumps({"candidates": [{"intent": "unknown",
-                                               "confidence": 0.9}], "slots": {}})
+            return json.dumps({"candidates": [{"intent": "refund",
+                                               "confidence": 0.9}],
+                               "slots": {}})
 
         engine = Engine(make_taxonomy(), recognizer=LLMRecognizer(fake_llm))
-        r = engine.recognize("我要退款")  # exact example -> rule accepts
-        self.assertEqual(r.source, "rule")
-        self.assertEqual(calls, [])
-        self.assertEqual([s.stage for s in r.trace], ["rule", "step5"])
+        r = engine.recognize("我要退款")  # exact example -> rule nominates
+        self.assertEqual(r.source, "llm")
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(r.action, Action.CLARIFY)
+        self.assertEqual(r.missing_slots, ["order_id"])
 
     def test_llm_main_when_rule_unsure(self):
         def fake_llm(system, user):
@@ -350,7 +407,8 @@ class TestFourStepFlow(unittest.TestCase):
         self.assertEqual((r.intent, r.source), ("order_status", "llm"))
         self.assertEqual([s.stage for s in r.trace],
                          ["rule", "llm", "step5"])
-        self.assertEqual(r.slots["order_id"], "C789")
+        self.assertNotIn("order_id", r.slots)  # C789 only occurs in the model response.
+        self.assertEqual(r.action, Action.CLARIFY)
 
     def test_rule_only_mode_and_contract_shape(self):
         engine = Engine(make_taxonomy())  # no recognizer -> rule only
@@ -379,7 +437,7 @@ class TestEvaluateAndReferenceScenario(unittest.TestCase):
             {"text": "查订单 A123", "intent": "order_status",
              "slots": {"order_id": "A123"}, "action": "execute"},
             {"text": "晴天", "intent": "play_music", "slots": {"song": "晴天"},
-             "state": {"v": 1, "context": {"active_intent": "play_music", "awaiting_slot": "song"}}},
+             "state": {"v": 1, "context": {"clarify_kind": "slot_fill", "active_intent": "play_music", "awaiting_slot": "song"}}},
             {"text": "讲笑话", "intent": None},
             {"text": "我要退款", "intent": "order_status"},  # deliberate error
         ])
@@ -404,6 +462,113 @@ class TestEvaluateAndReferenceScenario(unittest.TestCase):
         # the real numbers and why they are optimistic.
         self.assertGreater(report.accuracy, 0.85)
         self.assertEqual(report.unknown_correct, report.unknown_total)
+
+
+class TestEscalateMulti(unittest.TestCase):
+    def _setup(self, *, escalate_multi: bool):
+        from intentkit.models import Candidate
+        from intentkit.recognizers.base import GRAY_ZONE, StageResult
+
+        tax = Taxonomy([
+            IntentSpec(name=f"t{i}", description=f"工具{i}")
+            for i in range(10)
+        ])
+
+        class GrayCoarse:
+            name = "coarse"
+
+            def recognize(self, req, taxonomy):
+                return StageResult(
+                    candidates=[Candidate("t1", 0.7, "coarse"), Candidate("t2", 0.6, "coarse")],
+                    decision=GRAY_ZONE,
+                )
+
+        prompts = []
+
+        def chat(system, user):
+            prompts.append(system)
+            return json.dumps({"intent": "t1", "confidence": 0.85, "slots": {}, "multi": True})
+
+        async def async_chat(system, user):
+            return chat(system, user)
+
+        eng = Engine(
+            tax,
+            recognizer=LLMRecognizer(chat=chat, async_chat=async_chat),
+            coarse_retriever=GrayCoarse(),
+            escalate_multi=escalate_multi,
+        )
+        return eng, prompts
+
+    def test_escalate_multi_default_off(self):
+        eng, prompts = self._setup(escalate_multi=False)
+        res = eng.recognize("帮我做第一件和第二件事")
+        self.assertEqual(res.action, Action.EXECUTE)
+        self.assertEqual(res.intent, "t1")
+        self.assertNotIn('"multi": true', prompts[0])
+
+    def test_escalate_multi_on_returns_escalate_and_topk(self):
+        import asyncio
+        eng, prompts = self._setup(escalate_multi=True)
+        res = eng.recognize("帮我做第一件和第二件事")
+        self.assertEqual(res.action, Action.ESCALATE)
+        self.assertIsNone(res.intent)
+        self.assertEqual(res.next_state, {})
+        self.assertEqual(res.metadata.get("escalate_reason"), "multi_intent")
+        self.assertEqual({c.intent for c in res.candidates}, {"t1", "t2"})
+        self.assertIn('"multi": true', prompts[0])
+
+        res_async = asyncio.run(eng.recognize_async("帮我做第一件和第二件事"))
+        self.assertEqual(res_async.action, Action.ESCALATE)
+        self.assertEqual({c.intent for c in res_async.candidates}, {"t1", "t2"})
+
+    def test_all_adapters_handle_escalate(self):
+        from intentkit.adapters import Dispatcher, make_router, make_triage_node, make_wsgi_app
+        from intentkit.adapters.mcp import MCPServer
+
+        eng, _ = self._setup(escalate_multi=True)
+        res = eng.recognize("帮我做第一件和第二件事")
+
+        # 1. Dispatcher
+        d_esc = Dispatcher(escalate=lambda r, c: ("esc", [x.intent for x in r.candidates]))
+        self.assertEqual(d_esc.dispatch(res), ("esc", ["t1", "t2"]))
+        d_fb = Dispatcher(fallback=lambda r, c: "fb")
+        self.assertEqual(d_fb.dispatch(res), "fb")
+
+        [(sub, outcome)] = d_esc.dispatch_all(res)
+        self.assertEqual(sub.action, Action.ESCALATE)
+        self.assertEqual(outcome, ("esc", ["t1", "t2"]))
+        self.assertEqual(d_fb.dispatch_all(res)[0][1], "fb")
+
+        # 2. LangGraph
+        node = make_triage_node(eng)
+        state = node({"messages": [{"content": "帮我做第一件和第二件事"}]})
+        self.assertEqual(state["intent_action"], "escalate")
+        self.assertEqual(len(state["candidates"]), 2)
+        router = make_router({"__escalate__": "planner_node"})
+        self.assertEqual(router(state), "planner_node")
+
+        # 3. MCPServer
+        mcp = MCPServer(eng, version="0.7.0", allow_unsigned_state=True)
+        reply = mcp.handle({
+            "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+            "params": {"name": "recognize", "arguments": {"text": "帮我做第一件和第二件事"}},
+        })
+        payload = json.loads(reply["result"]["content"][0]["text"])
+        self.assertEqual(payload["action"], "escalate")
+        self.assertEqual(len(payload["candidates"]), 2)
+
+        # 4. WSGI
+        app = make_wsgi_app(eng, allow_unsigned_state=True)
+        body = json.dumps({"text": "帮我做第一件和第二件事"}).encode("utf-8")
+        status_holder = []
+        raw = app({
+            "PATH_INFO": "/recognize", "REQUEST_METHOD": "POST",
+            "CONTENT_LENGTH": str(len(body)), "wsgi.input": __import__("io").BytesIO(body),
+        }, lambda s, h: status_holder.append(s))
+        wsgi_payload = json.loads(b"".join(raw).decode("utf-8"))
+        self.assertEqual(wsgi_payload["action"], "escalate")
+        self.assertEqual(len(wsgi_payload["candidates"]), 2)
 
 
 if __name__ == "__main__":

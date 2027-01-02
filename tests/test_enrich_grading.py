@@ -17,24 +17,18 @@ from intentkit.tools import enrich_taxonomy, grade_rule_fast_path
 from intentkit.tools.enrich import BOUNDARY_MARKER, near_synonyms
 
 
-def _spec(name, level=True, **kw):
+def _spec(name, level="full", **kw):
     return IntentSpec(name=name, rule_fast_path=level, **kw)
 
 
 class LevelFieldTest(unittest.TestCase):
-    def test_bool_json_still_loads_and_round_trips(self):
-        tax = Taxonomy.from_dict({"intents": [
-            {"name": "a", "rule_fast_path": True},
-            {"name": "b", "rule_fast_path": False},
-            {"name": "c"},  # absent -> exact (2026-12-21 default)
-        ]})
-        self.assertIs(tax.get("a").rule_fast_path, True)
-        self.assertIs(tax.get("b").rule_fast_path, False)
-        self.assertEqual(tax.get("c").fast_path_level, "exact")
-        again = Taxonomy.from_dict(tax.to_dict())
-        self.assertIs(again.get("b").rule_fast_path, False)
+    def test_bool_json_rejected(self):
+        for value in (True, False):
+            with self.assertRaisesRegex(ValueError, "rule_fast_path"):
+                Taxonomy.from_dict({"intents": [{"name": "a", "rule_fast_path": value}]})
+        self.assertEqual(Taxonomy.from_dict({"intents": [{"name":"c"}]}).get("c").fast_path_level, "exact")
 
-    def test_graded_levels_load_and_fold(self):
+    def test_graded_levels_round_trip(self):
         tax = Taxonomy.from_dict({"intents": [
             {"name": "a", "rule_fast_path": "guarded"},
             {"name": "b", "rule_fast_path": "exact"},
@@ -43,8 +37,8 @@ class LevelFieldTest(unittest.TestCase):
         ]})
         self.assertEqual(tax.get("a").rule_fast_path, "guarded")
         self.assertEqual(tax.get("b").fast_path_level, "exact")
-        self.assertIs(tax.get("c").rule_fast_path, True)
-        self.assertIs(tax.get("d").rule_fast_path, False)
+        self.assertEqual(tax.get("c").rule_fast_path, "full")
+        self.assertEqual(tax.get("d").rule_fast_path, "off")
         again = Taxonomy.from_dict(tax.to_dict())
         self.assertEqual(again.get("a").rule_fast_path, "guarded")
 
@@ -58,13 +52,13 @@ class LevelFieldTest(unittest.TestCase):
 class TierScoringTest(unittest.TestCase):
     def _tax(self):
         return Taxonomy([
-            _spec("full_intent", True, examples=["开票"],
+            _spec("full_intent", "full", examples=["开票"],
                   keywords=["开发票", "票"]),
             _spec("guarded_intent", "guarded", examples=["退货"],
                   keywords=["申请退货", "退"]),
             _spec("exact_intent", "exact", examples=["换货"],
                   keywords=["申请换货", "换"]),
-            _spec("off_intent", False, examples=["维修"],
+            _spec("off_intent", "off", examples=["维修"],
                   keywords=["申请维修"]),
         ])
 
@@ -169,10 +163,10 @@ class GradingTest(unittest.TestCase):
         self.assertEqual(tax.get("apply_invoice").rule_fast_path,
                          "guarded")
         self.assertEqual(decisions["query_invoice"].level, "full")
-        meta = tax.get("apply_invoice").metadata["enrich_self_check"]
-        self.assertEqual(meta["level"], "guarded")
-        self.assertEqual(meta["crossfire"],
-                         decisions["apply_invoice"].crossfire)
+        # Self-check numbers live in the decision/report, not in
+        # exported metadata.
+        self.assertNotIn("enrich_self_check",
+                         tax.get("apply_invoice").metadata)
 
     def test_no_generalization_is_exact_with_pruned_subset(self):
         tax = _invoice_tax()
@@ -202,7 +196,7 @@ class GradingTest(unittest.TestCase):
         tax.touch()
         decisions = grade_rule_fast_path(tax)
         self.assertEqual(decisions["apply_invoice"].level, "off")
-        self.assertIs(apply_spec.rule_fast_path, False)
+        self.assertEqual(apply_spec.rule_fast_path, "off")
 
     def test_no_examples_is_off(self):
         tax = Taxonomy([_spec("empty", metadata={"enriched_by": "llm"})])
@@ -214,7 +208,7 @@ class GradingTest(unittest.TestCase):
         tax.get("apply_invoice").metadata = {}
         decisions = grade_rule_fast_path(tax)
         self.assertNotIn("apply_invoice", decisions)
-        self.assertIs(tax.get("apply_invoice").rule_fast_path, True)
+        self.assertEqual(tax.get("apply_invoice").rule_fast_path, "full")
         # Explicit names override the llm-only default.
         decisions = grade_rule_fast_path(tax, ["apply_invoice"])
         self.assertEqual(decisions["apply_invoice"].level, "guarded")
@@ -263,9 +257,7 @@ class BoundaryTest(unittest.TestCase):
         spec = tax.get("apply_invoice")
         self.assertIn(BOUNDARY_MARKER, spec.description)
         self.assertIn("query_invoice", spec.description)
-        self.assertEqual(
-            spec.metadata["enrich_boundary"]["neighbors"],
-            ["query_invoice"])
+        self.assertNotIn("enrich_boundary", spec.metadata)
         by_intent = {r.intent: r for r in report.intents}
         self.assertTrue(by_intent["apply_invoice"].boundary_added)
         # Prompt carries colloquial requirements + neighbor section.

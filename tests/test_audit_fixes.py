@@ -145,11 +145,17 @@ class TestConfirmMatching(unittest.TestCase):
             self.assertNotEqual(r.action, Action.EXECUTE, text)
 
     def test_plain_affirmations_still_confirm(self):
-        # Bare "好" is deliberately absent: high-risk confirm no
-        # longer accepts it (see test_structural_fixes).
-        for text in ("好的。", "确认", "可以", "嗯", "就这个"):
+        for text in ("好的。", "确认", "可以", "就这个"):
             r = self.engine.recognize(text, state=dict(self.state))
             self.assertEqual(r.action, Action.EXECUTE, text)
+
+    def test_weak_affirm_reasks_high_risk(self):
+        # P0-A weak-affirm grading: "嗯" is acknowledgement noise,
+        # not an explicit yes for a high-risk confirm. Pending
+        # state is kept and re-asked, never executed.
+        r = self.engine.recognize("嗯", state=dict(self.state))
+        self.assertEqual(r.action, Action.CONFIRM)
+        self.assertIn("pending_confirm", r.next_state["context"])
 
     def test_denials_cancel(self):
         for text in ("不要", "不行", "算了", "好像不要了"):
@@ -179,7 +185,7 @@ class TestSlotFillReentersPolicy(unittest.TestCase):
         # Backend guessed refund at 0.46 and asked for the order id;
         # filling it must not become a silent execute.
         state = {"v": 1, "context": {
-            "active_intent": "apply_refund", "slots": {},
+            "clarify_kind": "slot_fill", "active_intent": "apply_refund", "slots": {},
             "awaiting_slot": "order_id", "attempts": 0,
             "confidence": 0.46}}
         r = self.engine.recognize("AB123456", state=state)
@@ -187,7 +193,7 @@ class TestSlotFillReentersPolicy(unittest.TestCase):
 
     def test_low_risk_fill_still_executes(self):
         state = {"v": 1, "context": {
-            "active_intent": "query_order", "slots": {},
+            "clarify_kind": "slot_fill", "active_intent": "query_order", "slots": {},
             "awaiting_slot": "order_id", "attempts": 0,
             "confidence": 0.9}}
         r = self.engine.recognize("AB123456", state=state)
@@ -200,7 +206,7 @@ class TestStructuredFillHijack(unittest.TestCase):
     def setUp(self):
         self.engine = Engine(make_taxonomy())
         self.state = {"v": 1, "context": {
-            "active_intent": "apply_refund", "slots": {},
+            "clarify_kind": "slot_fill", "active_intent": "apply_refund", "slots": {},
             "awaiting_slot": "order_id", "attempts": 0,
             "confidence": 0.9}}
 
@@ -213,7 +219,7 @@ class TestStructuredFillHijack(unittest.TestCase):
         ])
         engine = Engine(tax)
         state = {"v": 1, "context": {
-            "active_intent": "refund", "slots": {},
+            "clarify_kind": "slot_fill", "active_intent": "refund", "slots": {},
             "awaiting_slot": "order_id", "attempts": 0}}
         r = engine.recognize("查一下123456号航班", state=state)
         self.assertNotEqual(r.action, Action.EXECUTE)
@@ -397,53 +403,6 @@ class TestPromptInjectionFencing(unittest.TestCase):
         self.assertLess(len(desc_line), 400)
 
 
-class TestAmbiguityState(unittest.TestCase):
-    """Audit #9: disambiguation question can be answered."""
-
-    def _engine(self):
-        def fake_llm(system, user):
-            return json.dumps({"candidates": [
-                {"intent": "apply_refund", "confidence": 0.80},
-                {"intent": "query_order", "confidence": 0.78},
-            ], "slots": {}})
-
-        return Engine(make_taxonomy(), recognizer=LLMRecognizer(fake_llm))
-
-    def test_ambiguity_saved_and_answered(self):
-        engine = self._engine()
-        r1 = engine.recognize("订单 AB123456 怎么处理")
-        self.assertEqual(r1.action, Action.CLARIFY)
-        self.assertIn("还是", r1.clarify_question)
-        self.assertIn("pending_clarify", r1.next_state["context"])
-        # "第二个" -> query_order, slots carried from the original text.
-        r2 = engine.recognize("第二个", state=r1.next_state)
-        self.assertEqual(r2.intent, "query_order")
-        self.assertEqual(r2.action, Action.EXECUTE)
-        self.assertEqual(r2.slots.get("order_id"), "AB123456")
-        # "前者" -> apply_refund (high risk -> confirm).
-        r3 = engine.recognize("前者", state=r1.next_state)
-        self.assertEqual(r3.intent, "apply_refund")
-        self.assertEqual(r3.action, Action.CONFIRM)
-        # Intent name also answers.
-        r4 = engine.recognize("query_order", state=r1.next_state)
-        self.assertEqual(r4.intent, "query_order")
-
-    def test_ambiguity_asked_before_missing_slots(self):
-        def fake_llm(system, user):
-            return json.dumps({"candidates": [
-                {"intent": "apply_refund", "confidence": 0.80},
-                {"intent": "query_order", "confidence": 0.78},
-            ], "slots": {}})
-
-        engine = Engine(make_taxonomy(), recognizer=LLMRecognizer(fake_llm))
-        r1 = engine.recognize("这个订单怎么处理")  # both missing order_id
-        self.assertIn("还是", r1.clarify_question)
-        r2 = engine.recognize("第一个", state=r1.next_state)
-        self.assertEqual(r2.intent, "apply_refund")
-        self.assertEqual(r2.action, Action.CLARIFY)  # now collect order_id
-        self.assertEqual(r2.missing_slots, ["order_id"])
-
-
 class TestTaxonomyTypeValidation(unittest.TestCase):
     """Audit #11: string-instead-of-list config fails loudly."""
 
@@ -469,9 +428,10 @@ class TestCandidateNormalization(unittest.TestCase):
             Candidate("a", 0.7), Candidate("c", float("nan")),
             Candidate("d", 1.5),
         ])
-        self.assertEqual([c.intent for c in stage.candidates], ["d", "a", "b"])
-        self.assertEqual(stage.candidates[0].confidence, 1.0)
-        self.assertEqual(stage.candidates[1].confidence, 0.9)
+        # Fail-closed (2026-12-24): out-of-range 1.5 is dropped,
+        # never clamped to 1.0.
+        self.assertEqual([c.intent for c in stage.candidates], ["a", "b"])
+        self.assertEqual(stage.candidates[0].confidence, 0.9)
 
     def test_unknown_first_near_tie_adopts_real_intent(self):
         def fake_llm(system, user):
@@ -524,9 +484,9 @@ class TestInputValidation(unittest.TestCase):
 
     def test_bad_state_contents(self):
         for context in (
-            {"active_intent": "query_order", "slots": "junk",
+            {"clarify_kind": "slot_fill", "active_intent": "query_order", "slots": "junk",
              "awaiting_slot": "order_id", "attempts": "x"},
-            {"active_intent": "query_order", "slots": {},
+            {"clarify_kind": "slot_fill", "active_intent": "query_order", "slots": {},
              "awaiting_slot": 42, "attempts": [1]},
             {"pending_confirm": "junk"},
             {"pending_clarify": {"candidates": "junk"}},

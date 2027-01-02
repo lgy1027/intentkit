@@ -1,8 +1,8 @@
-"""Fair benchmark: Strong Native FC vs intentkit (full / routed).
+"""Fair benchmark: Strong Native FC vs intentkit.
 
 Finalized spec (discussed with Gemini, 2026-12-14):
 
-- Three arms, same model (deepseek-flash, temperature 0):
+- Two arms, same model (deepseek-flash, temperature 0):
   fc_strong   main agent picks a tool directly via native Function
               Calling, with a strong system prompt (ask instead of
               fabricating missing params; high-risk tool names are
@@ -11,9 +11,7 @@ Finalized spec (discussed with Gemini, 2026-12-14):
               prerequisite queries are softened -- ask first unless
               a lookup is truly required). No examples are stuffed
               into the FC prompt.
-  ik_full     Engine(rule fast path + LLM, routing="off")
-  ik_routed   Engine(rule fast path + LLM, routing="auto")
-              (two-stage group routing)
+  ik_full     Engine(rule fast path + LLM, one classification call)
 
 - Unified tool descriptions: the FC arm registers tools with the
   *enriched* taxonomy descriptions (boundary clauses included),
@@ -279,10 +277,9 @@ def run_one(name, job):
             pred, executed, action = run_fc(
                 ex["text"], tools, system, tool_names)
         else:
-            routing = "off" if name == "ik_full" else "auto"
             engine = Engine(
                 taxonomy, now_fn=FIXED_NOW,
-                recognizer=LLMRecognizer(chat, routing=routing))
+                recognizer=LLMRecognizer(chat))
             result = engine.recognize(ex["text"])
             pred, action = result.intent, result.action.value
             executed = action == "execute"
@@ -407,7 +404,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--concurrency", type=int, default=4)
     parser.add_argument("--out", default="")
-    parser.add_argument("--arms", default="fc_strong,ik_full,ik_routed")
+    parser.add_argument("--arms", default="fc_strong,ik_full")
     parser.add_argument("--skip-latency", action="store_true")
     parser.add_argument("--rescore", default="",
                         help="recompute metrics from a saved results "

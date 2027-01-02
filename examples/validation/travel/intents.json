@@ -104,7 +104,7 @@
       ],
       "risk": "low",
       "tool": "search_flights",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "search_flights",
@@ -934,7 +934,7 @@
       ],
       "risk": "low",
       "tool": "search_hotels",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "search_hotels",
@@ -1207,7 +1207,7 @@
       ],
       "risk": "low",
       "tool": "search_attractions",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "search_attractions",
@@ -1379,7 +1379,7 @@
       ],
       "risk": "low",
       "tool": "plan_itinerary",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "plan_itinerary",
@@ -1452,7 +1452,7 @@
       ],
       "risk": "low",
       "tool": "get_weather",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "get_weather",
@@ -1546,7 +1546,7 @@
       ],
       "risk": "low",
       "tool": "search_restaurants",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "search_restaurants",
@@ -1729,7 +1729,7 @@
       ],
       "risk": "medium",
       "tool": "cancel_restaurant",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "cancel_restaurant",
@@ -1838,7 +1838,7 @@
       ],
       "risk": "medium",
       "tool": "hail_ride",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "hail_ride",
@@ -1990,7 +1990,7 @@
       ],
       "risk": "medium",
       "tool": "rent_car",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "rent_car",
@@ -2261,7 +2261,7 @@
       ],
       "risk": "medium",
       "tool": "apply_visa",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "apply_visa",
@@ -2442,7 +2442,7 @@
       ],
       "risk": "high",
       "tool": "buy_travel_insurance",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "buy_travel_insurance",
@@ -2527,7 +2527,7 @@
       ],
       "risk": "low",
       "tool": "currency_convert",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "currency_convert",
@@ -2593,7 +2593,7 @@
       ],
       "risk": "low",
       "tool": "translate_phrase",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "translate_phrase",
@@ -2767,7 +2767,7 @@
       ],
       "risk": "low",
       "tool": "check_traffic",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "check_traffic",
@@ -2853,7 +2853,7 @@
       ],
       "risk": "low",
       "tool": "find_nearby",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "find_nearby",
@@ -2927,7 +2927,7 @@
       ],
       "risk": "low",
       "tool": "set_travel_reminder",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "set_travel_reminder",
@@ -3089,7 +3089,7 @@
       ],
       "risk": "low",
       "tool": "get_order_detail",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "get_order_detail",
@@ -3235,7 +3235,7 @@
       ],
       "risk": "medium",
       "tool": "contact_customer_service",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "contact_customer_service",
@@ -3309,7 +3309,7 @@
       ],
       "risk": "low",
       "tool": "search_travel_guides",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "search_travel_guides",
@@ -3452,7 +3452,7 @@
       ],
       "risk": "medium",
       "tool": "book_airport_transfer",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "book_airport_transfer",
@@ -3545,7 +3545,7 @@
       ],
       "risk": "low",
       "tool": "check_baggage_policy",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "check_baggage_policy",
@@ -3640,7 +3640,7 @@
       ],
       "risk": "medium",
       "tool": "add_travel_companion",
-      "rule_fast_path": true,
+      "rule_fast_path": "full",
       "group": null,
       "metadata": {
         "imported_from_tool": "add_travel_companion",
