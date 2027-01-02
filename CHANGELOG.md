@@ -3,7 +3,7 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 格式，
 版本号遵循语义化版本。0.x 阶段 API 可能有破坏性变更，会在此标注。
 
-## [Unreleased]
+## [0.6.7] - 2027-01-02
 
 ### Documentation
 - 以当前实现重写入门、接入和架构指南，增加[多轮会话](docs/MULTI-TURN.md)和[验证方法](docs/VALIDATION.md)。旧设计、迁移说明和评测快照移入[历史归档](docs/archive/README.md)。
@@ -36,7 +36,6 @@
 ### Fixed
 - 修复语义可选参数漏提、非法时间默认值、枚举别名重新分配冲突和部分口语数量绑定问题。
 
-## [0.7.0] - 2026-12-22
 
 ### Added
 - **充分性契约**：`SlotSpec.requires_any_of` 声明伴随槽（提醒 content 需 time/location 至少一个），缺失降 clarify 不薄执行；语义必填 free-text 槽值恰等于工具触发词时视为信息量为零追问。全可选槽工具不算“需要参数”可直达，但本轮实际说了可选值仍走 LLM 抽取。

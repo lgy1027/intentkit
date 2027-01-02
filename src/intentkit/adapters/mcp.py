@@ -101,7 +101,7 @@ class MCPServer:
     """Transport-agnostic MCP request handler around one Engine."""
 
     def __init__(self, engine: Engine, name: str = "intentkit",
-                 version: str = "0.7.0", *,
+                 version: str = "0.6.7", *,
                  allow_unsigned_state: bool = False):
         ensure_adapter_secret(
             engine, allow_unsigned_state=allow_unsigned_state,

@@ -129,7 +129,7 @@ class TestPublicApi(unittest.TestCase):
         match = re.search(r'^version = "([^"]+)"', text, re.M)
         self.assertIsNotNone(match)
         self.assertEqual(match.group(1), intentkit.__version__)
-        self.assertEqual(intentkit.__version__, "0.7.0")
+        self.assertEqual(intentkit.__version__, "0.6.7")
 
 
 if __name__ == "__main__":

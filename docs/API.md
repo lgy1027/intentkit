@@ -1,6 +1,6 @@
 # intentkit 接口文档
 
-当前仓库源码（版本字段为 0.7.0，含未发布变更） · Python ≥ 3.10 · 核心零依赖 · MIT
+当前仓库源码（版本 0.6.7） · Python ≥ 3.10 · 核心零依赖 · MIT
 
 一句话进来，结构化决策出去：调哪个工具、参数是什么、能不能直接执行。
 用法叙事见 [USAGE.md](USAGE.md)，设计见 [PIPELINE.md](PIPELINE.md)。
