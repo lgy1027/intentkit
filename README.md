@@ -12,7 +12,7 @@ IntentKit 是一个 Python 意图识别库。输入一句用户请求，得到�
 
 发行包名为 `pyintentkit`，导入名为 `intentkit`。在仓库根目录运行 `python -m pip install -e .` 可使用当前源码。安装发行版用 `python -m pip install pyintentkit`。
 
-本文介绍当前仓库实现，包含[尚未发布的变更](CHANGELOG.md)。要使用混合召回、逐级精排和索引预热，请按上面的源码方式安装。
+当前版本 0.6.7，变更见 [CHANGELOG](CHANGELOG.md)。
 
 下面的例子无需模型或网络。用户先要后天送机，随后改成明天接机，最后补充机场。
 
